@@ -3,11 +3,11 @@ package ru.macstudio.colorpicker;
 import javax.swing.SwingUtilities;
 import java.nio.file.Path;
 
+import ru.macstudio.colorpicker.app.CliOptions;
+import ru.macstudio.colorpicker.app.CliRunner;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
-import ru.macstudio.colorpicker.domain.exception.StorageException;
-import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
@@ -17,73 +17,24 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 
 /**
- * Точка входа.
- * Без аргументов — GUI; --test — автономные проверки логики без GUI;
- * --out <файл|папка> — переопределить путь сохранения colors.json.
+ * Тонкий composition root: разбор CLI, ручная сборка зависимостей слоёв
+ * (data → domain → presentation) и запуск GUI в EDT. Единственный класс в корневом пакете.
  */
 public final class ColorPickerApp {
-    public static final String VERSION = "1.0";
+    public static final String VERSION = CliRunner.VERSION;
 
     private ColorPickerApp() {
     }
 
     public static void main(String[] args) {
-        String outArg = null;
-        boolean test = false;
-        boolean help = false;
-        boolean example = false;
-        boolean badArg = false;
-        for (int i = 0; i < args.length; i++) {
-            String a = args[i];
-            switch (a) {
-                case "--test", "--selftest" -> test = true;
-                case "--example" -> example = true;
-                case "--help", "-h" -> help = true;
-                case "--out" -> {
-                    if (i + 1 < args.length) {
-                        outArg = args[++i];
-                    } else {
-                        System.err.println("Аргумент --out требует путь к файлу или папке");
-                        badArg = true;
-                    }
-                }
-                default -> {
-                    if (a.startsWith("--out=")) {
-                        outArg = a.substring("--out=".length());
-                    } else {
-                        System.err.println("Неизвестный аргумент: " + a);
-                        badArg = true;
-                    }
-                }
-            }
-        }
-        if (help || badArg) {
-            printUsage();
-            return;
-        }
-        if (test) {
-            System.exit(SelfTest.run());
-        }
         PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
-        if (example) {
-            Path examplePath = OutputPathResolver.resolveExample(outArg);
-            ColorState st = new ColorState(paletteService.resolve(248, 38, 142));   // B1 Малина — основной
-            st.addSelected(paletteService.resolve(140, 230, 255));                 // A1 Ледяной голубой
-            st.addSelected(paletteService.resolve(255, 126, 74));                  // B2 Коралл
-            st.addSelected(paletteService.resolve(150, 40, 210));                  // B6 Фиолетовый bloom
-            ColorStateRepository exampleRepository = new JsonColorStateRepository(examplePath, paletteService);
-            try {
-                exampleRepository.save(st);
-                System.out.println("Example written: " + exampleRepository.locationDescription()
-                        + " (cycle: 3 colors, 44 windows)");
-            } catch (StorageException ex) {
-                System.err.println("Не удалось записать пример: " + ex.getMessage());
-                System.exit(1);
-            }
-            return;
+        CliOptions options = CliOptions.parse(args);
+        Integer cliExit = new CliRunner(paletteService).run(options, System.out, System.err);
+        if (cliExit != null) {
+            System.exit(cliExit);
         }
 
-        Path outputPath = OutputPathResolver.resolve(outArg);
+        Path outputPath = OutputPathResolver.resolve(options.outArg());
         ColorStateRepository repository = new JsonColorStateRepository(outputPath, paletteService);
         ColorSelectionService selection = new ColorSelectionService(repository, paletteService);
         ColorSelectionService.LoadResult load = selection.loadOrDefault();
@@ -101,16 +52,5 @@ public final class ColorPickerApp {
             controller.attachView(frame);
             frame.setVisible(true);
         });
-    }
-
-    private static void printUsage() {
-        System.out.println("Color Picker " + VERSION + " — выбор цветов 44 окон подставки Mac Studio");
-        System.out.println("Использование:");
-        System.out.println("  java -jar color-picker.jar                 запустить GUI");
-        System.out.println("  java -jar color-picker.jar --test          автономные проверки логики (без GUI)");
-        System.out.println("  java -jar color-picker.jar --example       записать пример colors.example.json (3 цвета)");
-        System.out.println("  java -jar color-picker.jar --out <путь>    сохранять в указанный .json или папку");
-        System.out.println("Переменная окружения COLOR_PICKER_OUT задаёт путь сохранения вместо --out.");
-        System.out.println("По умолчанию: <рабочая папка запуска>/colors.json");
     }
 }
