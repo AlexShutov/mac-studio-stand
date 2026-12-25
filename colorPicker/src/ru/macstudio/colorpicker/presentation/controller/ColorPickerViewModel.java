@@ -12,6 +12,7 @@ import ru.macstudio.colorpicker.domain.model.HsvColor;
  */
 public record ColorPickerViewModel(
         AppColor mainColor,
+        AppColor editedColor,
         List<AppColor> selectedColors,
         boolean mainSelected,
         int selectedSmallIndex,

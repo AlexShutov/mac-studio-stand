@@ -29,10 +29,11 @@ import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
 import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 
 /**
- * Карточка «Цвет»: пикер SV/Hue, превью основного цвета, поля HEX/RGB/HSV и кнопка
- * «Добавить в список». Только отрисовывает снимок и передаёт действия контроллеру.
+ * Карточка «Цвет»: пикер SV/Hue, превью редактируемого слота (основного или выбранного
+ * второстепенного), поля HEX/RGB/HSV и кнопка «Добавить в список». Только отрисовывает
+ * снимок и передаёт действия контроллеру.
  */
-public final class MainColorCard extends CardPanel {
+public final class ColorPickerCard extends CardPanel {
 
     private final ColorPickerController controller;
     private final ColorPickerPanel picker;
@@ -47,7 +48,7 @@ public final class MainColorCard extends CardPanel {
     private final JLabel mainNameLabel;
     private boolean syncing;
 
-    public MainColorCard(ColorPickerController controller) {
+    public ColorPickerCard(ColorPickerController controller) {
         super(new BorderLayout());
         this.controller = controller;
         ColorPickerViewModel vm = controller.viewModel();
@@ -64,7 +65,7 @@ public final class MainColorCard extends CardPanel {
         JLabel title = new JLabel("Цвет");
         title.setFont(UiTheme.font(Font.BOLD, 15));
         title.setForeground(UiTheme.TEXT);
-        mainNameLabel = new JLabel(vm.mainColor().fullLabel());
+        mainNameLabel = new JLabel(vm.editedColor().fullLabel());
         mainNameLabel.setFont(UiTheme.font(Font.PLAIN, 12));
         mainNameLabel.setForeground(UiTheme.ICE);
         titles.add(title);
@@ -75,7 +76,7 @@ public final class MainColorCard extends CardPanel {
         JPanel controls = new JPanel();
         controls.setOpaque(false);
         controls.setLayout(new BoxLayout(controls, BoxLayout.X_AXIS));
-        hexField = new JTextField(vm.mainColor().hex(), 9);
+        hexField = new JTextField(vm.editedColor().hex(), 9);
         hexField.setFont(UiTheme.mono(Font.BOLD, 16));
         hexField.setHorizontalAlignment(JTextField.CENTER);
         hexField.setPreferredSize(new Dimension(116, 40));
@@ -95,7 +96,7 @@ public final class MainColorCard extends CardPanel {
         addButton.setPreferredSize(new Dimension(196, 40));
         addButton.setMaximumSize(new Dimension(196, 40));
         addButton.setMinimumSize(new Dimension(196, 40));
-        addButton.setToolTipText("Добавить текущий цвет в конец списка выбранных цветов");
+        addButton.setToolTipText("Добавить основной цвет в конец списка выбранных цветов");
         addButton.addActionListener(e -> controller.onAddCurrentClicked());
         controls.add(addButton);
         header.add(controls, BorderLayout.EAST);
@@ -103,7 +104,7 @@ public final class MainColorCard extends CardPanel {
 
         JPanel content = new JPanel(new BorderLayout(14, 0));
         content.setOpaque(false);
-        picker = new ColorPickerPanel(vm.mainColor());
+        picker = new ColorPickerPanel(vm.editedColor());
         picker.setOnColorChanged(c -> {
             if (!syncing) {
                 controller.onPickerColorChanged(c, picker.getHueDegrees(),
@@ -116,7 +117,7 @@ public final class MainColorCard extends CardPanel {
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.Y_AXIS));
         east.setPreferredSize(new Dimension(232, 200));
-        mainSwatch = new MainSwatch(vm.mainColor());
+        mainSwatch = new MainSwatch(vm.editedColor());
         mainSwatch.setPreferredSize(new Dimension(232, 84));
         mainSwatch.setMinimumSize(new Dimension(180, 70));
         mainSwatch.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
@@ -156,8 +157,8 @@ public final class MainColorCard extends CardPanel {
         add(inner, BorderLayout.CENTER);
     }
 
-    /** Отрисовка основного цвета и точного HSV из снимка без пересчёта оттенка. */
-    public void setMainColor(AppColor c, HsvColor hsv) {
+    /** Отрисовка редактируемого цвета и точного HSV из снимка без пересчёта оттенка. */
+    public void showEditedColor(AppColor c, HsvColor hsv) {
         syncing = true;
         try {
             picker.setHsv(hsv, c);

@@ -22,6 +22,10 @@ public final class ColorSelectionService {
     public record ColorChange(AppColor color, boolean changed) {
     }
 
+    /** Правка выбранного слота: slotIndex = -1 для основного цвета, иначе позиция в списке. */
+    public record SlotEdit(AppColor color, boolean changed, int slotIndex) {
+    }
+
     public record AddResult(boolean added, int position, int duplicateIndex) {
     }
 
@@ -83,17 +87,32 @@ public final class ColorSelectionService {
         state().selectMain();
     }
 
-    /** Клик по маленькому свотчу: копирует его цвет в основной и выделяет SMALL; свотч не меняется. */
+    /** Клик по маленькому свотчу: выделяет его для правки в пикере; цвета не меняются. */
     public AppColor selectSmall(int index) {
         ColorState st = state();
         List<AppColor> sel = st.getSelectedColors();
         if (index < 0 || index >= sel.size()) {
             return null;
         }
-        AppColor c = sel.get(index);
         st.selectSmall(index);
-        st.setMainColor(c);
-        return c;
+        return sel.get(index);
+    }
+
+    /** Цвет, который сейчас редактируется пикером: выбранный маленький слот или основной при NONE/MAIN. */
+    public AppColor editTargetColor() {
+        ColorState st = state();
+        int idx = st.smallSelectedIndex();
+        if (idx >= 0 && idx < st.getSelectedColors().size()) {
+            return st.getSelectedColors().get(idx);
+        }
+        return st.getMainColor();
+    }
+
+    /** Индекс редактируемого маленького слота или -1, если редактируется основной цвет. */
+    public int editTargetIndex() {
+        ColorState st = state();
+        int idx = st.smallSelectedIndex();
+        return idx >= 0 && idx < st.getSelectedColors().size() ? idx : -1;
     }
 
     /** Правка основного цвета из пикера/полей: меняет ТОЛЬКО основной цвет (с распознаванием палитры). */
@@ -108,8 +127,46 @@ public final class ColorSelectionService {
         return new ColorChange(resolved, changed);
     }
 
+    /**
+     * Правка цвета в пикере/полях: меняет ТОЛЬКО текущий выбранный слот — выбранный маленький
+     * свотч, либо основной цвет при выделении MAIN/NONE. Остальные цвета и палитра не меняются.
+     */
+    public SlotEdit editSelectedSlot(AppColor rawColor) {
+        ColorState st = state();
+        List<AppColor> sel = st.getSelectedColors();
+        int idx = st.smallSelectedIndex();
+        if (idx < 0 || idx >= sel.size()) {
+            idx = -1;
+        }
+        AppColor current = idx >= 0 ? sel.get(idx) : st.getMainColor();
+        if (rawColor == null) {
+            return new SlotEdit(current, false, idx);
+        }
+        AppColor resolved = paletteService.resolve(rawColor.r, rawColor.g, rawColor.b);
+        boolean changed = !current.sameRgb(resolved);
+        if (idx >= 0) {
+            st.setSelected(idx, resolved);
+        } else {
+            st.setMainColor(resolved);
+        }
+        return new SlotEdit(resolved, changed, idx);
+    }
+
     /** Добавляет текущий основной цвет в конец списка; точный RGB-дубль отклоняется. */
     public AddResult addCurrentToSelected() {
+        return appendMainColor();
+    }
+
+    /** Пустой последний слот: добавляет основной цвет в конец и делает новый слот редактируемым. */
+    public AddResult addNewSlotFromMain() {
+        AddResult result = appendMainColor();
+        if (result.added()) {
+            state().selectSmall(result.position() - 1);
+        }
+        return result;
+    }
+
+    private AddResult appendMainColor() {
         ColorState st = state();
         AppColor c = st.getMainColor();
         int existing = st.indexOfRgb(c.r, c.g, c.b);

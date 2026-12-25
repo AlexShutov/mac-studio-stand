@@ -14,23 +14,24 @@ import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
-import ru.macstudio.colorpicker.presentation.view.component.BigSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
+import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
+import ru.macstudio.colorpicker.presentation.view.component.ColorSlot;
 import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
-import ru.macstudio.colorpicker.presentation.view.component.SelectedSwatch;
-import ru.macstudio.colorpicker.presentation.view.component.SwatchWrapPanel;
 
 /**
- * Карточка «Список выбранных цветов»: большой свотч текущего цвета слева (1.5× маленьких)
- * и сетка маленьких свотчей справа с переносом строк по ширине. Карточка растягивается
- * по ширине правой колонки и имеет высоту по содержимому.
+ * Карточка «Список выбранных цветов»: большой основной {@link ColorSlot} слева (1.5× маленьких)
+ * и контейнер второстепенных слотов {@link ColorSequence} справа с отступом 0.5 см.
+ * Последний элемент последовательности — пустой ColorSlot для добавления нового цвета.
+ * Карточка растягивается по ширине правой колонки и имеет высоту по содержимому.
  */
 public final class SelectedColorsCard extends CardPanel {
 
     private final ColorPickerController controller;
-    private final List<SelectedSwatch> selectedSwatches = new ArrayList<>();
-    private final BigSwatch bigSwatch;
-    private final SwatchWrapPanel swatchPanel;
+    private final ColorSlot mainSlot;
+    private final ColorSequence sequence;
+    private final ColorSlot emptySlot;
+    private final List<ColorSlot> secondarySlots = new ArrayList<>();
     private final RoundButton clearButton;
     private List<AppColor> renderedSelected = List.of();
 
@@ -51,20 +52,25 @@ public final class SelectedColorsCard extends CardPanel {
         header.add(title, BorderLayout.WEST);
         clearButton = new RoundButton("Очистить список", UiTheme.CORAL, true);
         clearButton.setPreferredSize(new Dimension(140, 28));
-        clearButton.setToolTipText("Удалить все цвета из списка (предпросмотр вернётся к текущему цвету)");
+        clearButton.setToolTipText("Удалить все цвета из списка (предпросмотр вернётся к основному цвету)");
         clearButton.addActionListener(e -> controller.onClearClicked());
         header.add(clearButton, BorderLayout.EAST);
         inner.add(header, BorderLayout.NORTH);
 
-        bigSwatch = new BigSwatch(vm.mainColor());
-        bigSwatch.setOnClick(() -> controller.onBigSwatchClicked());
-        swatchPanel = new SwatchWrapPanel();
-        swatchPanel.setBig(bigSwatch);
-        inner.add(swatchPanel, BorderLayout.CENTER);
+        mainSlot = ColorSlot.main(vm.mainColor(), () -> controller.onBigSwatchClicked());
+        emptySlot = ColorSlot.empty(() -> controller.onEmptySlotClicked());
+        sequence = new ColorSequence();
+        sequence.setSlots(List.of(), emptySlot);
+
+        JPanel body = new JPanel(new BorderLayout(ColorSequence.MAIN_TO_LIST_GAP, 0));
+        body.setOpaque(false);
+        body.add(mainSlot, BorderLayout.WEST);
+        body.add(sequence, BorderLayout.CENTER);
+        inner.add(body, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
     }
 
-    /** Отрисовка списка, выделения и основного свотча по снимку контроллера. */
+    /** Отрисовка списка, выделения и основного слота по снимку контроллера. */
     public void render(List<AppColor> selected, boolean mainSelected, int smallSelectedIndex,
                        AppColor mainColor, boolean canClear) {
         boolean same = selected.size() == renderedSelected.size();
@@ -78,24 +84,25 @@ public final class SelectedColorsCard extends CardPanel {
         }
         if (!same) {
             renderedSelected = List.copyOf(selected);
-            selectedSwatches.clear();
+            secondarySlots.clear();
             for (int i = 0; i < selected.size(); i++) {
                 final int idx = i;
-                selectedSwatches.add(new SelectedSwatch(i, selected.size(), selected.get(i),
+                secondarySlots.add(ColorSlot.secondary(i, selected.size(), selected.get(i),
                         () -> controller.onSelectedSwatchClicked(idx),
                         () -> controller.onMoveSwatch(idx, -1),
                         () -> controller.onMoveSwatch(idx, 1),
                         () -> controller.onRemoveSwatch(idx)));
             }
-            swatchPanel.setSmall(new ArrayList<>(selectedSwatches));
+            sequence.setSlots(new ArrayList<>(secondarySlots), emptySlot);
         }
-        for (int i = 0; i < selectedSwatches.size(); i++) {
-            selectedSwatches.get(i).setActive(i == smallSelectedIndex);
+        for (int i = 0; i < secondarySlots.size(); i++) {
+            secondarySlots.get(i).setSelected(i == smallSelectedIndex);
         }
-        bigSwatch.setColor(mainColor);
-        bigSwatch.setSelected(mainSelected);
+        mainSlot.setColor(mainColor);
+        mainSlot.setSelected(mainSelected);
         clearButton.setEnabled(canClear);
-        swatchPanel.revalidate();
-        swatchPanel.repaint();
+        sequence.revalidate();
+        sequence.repaint();
+        mainSlot.repaint();
     }
 }

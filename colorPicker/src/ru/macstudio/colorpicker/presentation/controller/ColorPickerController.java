@@ -76,11 +76,8 @@ public final class ColorPickerController {
         if (preset == null) {
             return;
         }
-        AppColor previous = selection.state().getMainColor();
         AppColor picked = selection.copyPalettePreset(preset.r, preset.g, preset.b);
-        if (!previous.sameRgb(picked)) {
-            syncHsvFromMain(picked);
-        }
+        syncHsvFromColor(picked);
         render();
         persistNow("Текущий цвет: " + picked.fullLabel() + " " + picked.hex() + " · из палитры проекта");
     }
@@ -88,27 +85,44 @@ public final class ColorPickerController {
     /** Клик по большому свотчу: выделение MAIN; цвет не меняется. */
     public void onBigSwatchClicked() {
         selection.selectMain();
+        syncHsvFromColor(selection.editTargetColor());
         render();
-        setStatus(StatusMessage.info("Выделен основной цвет — правки пикера меняют только его"));
+        setStatus(StatusMessage.info("Выделен основной цвет — правки пикера меняют его"));
     }
 
-    /** Клик по маленькому свотчу: копирует цвет в основной, выделение SMALL, свотч не меняется. */
+    /** Клик по маленькому свотчу: делает его редактируемым; цвета и файл не меняются. */
     public void onSelectedSwatchClicked(int index) {
-        AppColor previous = selection.state().getMainColor();
-        AppColor copied = selection.selectSmall(index);
-        if (copied == null) {
+        AppColor chosen = selection.selectSmall(index);
+        if (chosen == null) {
             return;
         }
-        if (!previous.sameRgb(copied)) {
-            syncHsvFromMain(copied);
-        }
         int total = selection.state().getSelectedColors().size();
+        syncHsvFromColor(chosen);
         render();
-        persistNow("Текущий цвет: " + copied.fullLabel() + " " + copied.hex() + " · скопирован из позиции "
-                + (index + 1) + " из " + total + " (свотч списка не меняется)");
+        setStatus(StatusMessage.info("Выделен цвет позиции " + (index + 1) + " из " + total
+                + " — правки пикера меняют его"));
     }
 
-    /** Изменение цвета в пикере (SV-канвас / полоса Hue): меняет только основной цвет. */
+    /** Клик по пустому последнему слоту: добавляет основной цвет в конец и выделяет новый слот. */
+    public void onEmptySlotClicked() {
+        AppColor c = selection.state().getMainColor();
+        ColorSelectionService.AddResult result = selection.addNewSlotFromMain();
+        if (!result.added()) {
+            if (view != null) {
+                view.beep();
+            }
+            render();
+            setStatus(StatusMessage.warn("Цвет " + c.fullLabel() + " " + c.hex() + " уже есть в списке (позиция "
+                    + (result.duplicateIndex() + 1) + ") — дубль не добавлен"));
+            return;
+        }
+        syncHsvFromColor(c);
+        render();
+        persistNow("Новый цвет " + c.fullLabel() + " " + c.hex() + " добавлен и выделен (позиция "
+                + result.position() + " из " + selection.state().cycleLength() + ")");
+    }
+
+    /** Изменение цвета в пикере (SV-канвас / полоса Hue): меняет текущий выбранный слот. */
     public void onPickerColorChanged(AppColor rawColor, float hueDeg, float saturationPercent, float valuePercent) {
         if (rawColor == null) {
             return;
@@ -116,10 +130,10 @@ public final class ColorPickerController {
         hsv = new HsvColor(clamp(hueDeg, 0f, 360f),
                 clamp(saturationPercent, 0f, 100f) / 100f,
                 clamp(valuePercent, 0f, 100f) / 100f);
-        ColorSelectionService.ColorChange change = selection.setMainColor(rawColor);
+        ColorSelectionService.SlotEdit change = selection.editSelectedSlot(rawColor);
         render();
         if (change.changed()) {
-            persistNow("Текущий цвет: " + change.color().fullLabel() + " " + change.color().hex());
+            persistNow(actionMessage(change));
         }
     }
 
@@ -129,7 +143,7 @@ public final class ColorPickerController {
         if (parsed == null) {
             render();
             setStatus(StatusMessage.warn("HEX должен быть вида #RRGGBB — оставлено прежнее значение "
-                    + selection.state().getMainColor().hex()));
+                    + selection.editTargetColor().hex()));
             return;
         }
         applyExternalColor(parsed);
@@ -137,7 +151,7 @@ public final class ColorPickerController {
 
     /** Ввод полей R/G/B с зажимом 0..255 и возвратом к прежнему значению при ошибке ввода. */
     public void onRgbSubmitted(String rText, String gText, String bText) {
-        AppColor cur = selection.state().getMainColor();
+        AppColor cur = selection.editTargetColor();
         int r = ColorInputParser.readClamped(rText, cur.r, 0, 255);
         int g = ColorInputParser.readClamped(gText, cur.g, 0, 255);
         int b = ColorInputParser.readClamped(bText, cur.b, 0, 255);
@@ -155,14 +169,14 @@ public final class ColorPickerController {
         HsvColor entered = new HsvColor(h, s / 100f, v / 100f);
         int[] rgb = HsvColor.hsvToRgb(h, s / 100f, v / 100f);
         hsv = entered;
-        ColorSelectionService.ColorChange change = selection.setMainColor(AppColor.rgb(rgb[0], rgb[1], rgb[2]));
+        ColorSelectionService.SlotEdit change = selection.editSelectedSlot(AppColor.rgb(rgb[0], rgb[1], rgb[2]));
         render();
         if (change.changed()) {
-            persistNow("Текущий цвет: " + change.color().fullLabel() + " " + change.color().hex());
+            persistNow(actionMessage(change));
         }
     }
 
-    /** Кнопка «Добавить в список»: добавляет текущий цвет в конец; дубль → beep + предупреждение. */
+    /** Кнопка «Добавить в список»: добавляет текущий основной цвет в конец; дубль → beep + предупреждение. */
     public void onAddCurrentClicked() {
         AppColor c = selection.state().getMainColor();
         ColorSelectionService.AddResult result = selection.addCurrentToSelected();
@@ -199,6 +213,7 @@ public final class ColorPickerController {
             return;
         }
         int remaining = selection.state().getSelectedColors().size();
+        syncHsvToTargetIfDiffers();
         render();
         persistNow("Цвет " + removed.fullLabel() + " " + removed.hex() + " удалён из списка · осталось "
                 + remaining + " " + RussianPlural.colorsWord(remaining));
@@ -209,6 +224,7 @@ public final class ColorPickerController {
         if (!selection.clearSelected()) {
             return;
         }
+        syncHsvToTargetIfDiffers();
         render();
         persistNow("Список выбранных цветов очищен — используется текущий цвет как один цвет цикла");
     }
@@ -216,21 +232,32 @@ public final class ColorPickerController {
     // ------------------------------------------------------------- внутреннее
 
     private void applyExternalColor(AppColor rawColor) {
-        AppColor previous = selection.state().getMainColor();
-        ColorSelectionService.ColorChange change = selection.setMainColor(rawColor);
+        ColorSelectionService.SlotEdit change = selection.editSelectedSlot(rawColor);
         if (change.changed()) {
-            syncHsvFromMain(change.color());
-        } else if (!previous.sameRgb(selection.state().getMainColor())) {
-            syncHsvFromMain(selection.state().getMainColor());
+            syncHsvFromColor(change.color());
         }
         render();
         if (change.changed()) {
-            persistNow("Текущий цвет: " + change.color().fullLabel() + " " + change.color().hex());
+            persistNow(actionMessage(change));
         }
     }
 
-    /** Как пикер при внешней смене цвета: серые/чёрные не сбрасывают выбранный оттенок. */
-    private void syncHsvFromMain(AppColor c) {
+    /** Текст действия для статуса: основной слот или конкретная позиция списка. */
+    private static String actionMessage(ColorSelectionService.SlotEdit edit) {
+        String prefix = edit.slotIndex() >= 0 ? "Цвет позиции " + (edit.slotIndex() + 1) + ": " : "Текущий цвет: ";
+        return prefix + edit.color().fullLabel() + " " + edit.color().hex();
+    }
+
+    /** Синхронизация HSV с новым редактируемым слотом без потери оттенка для серых цветов. */
+    private void syncHsvToTargetIfDiffers() {
+        AppColor target = selection.editTargetColor();
+        int[] rgb = HsvColor.hsvToRgb(hsv.hue(), hsv.saturation(), hsv.value());
+        if (rgb[0] != target.r || rgb[1] != target.g || rgb[2] != target.b) {
+            syncHsvFromColor(target);
+        }
+    }
+
+    private void syncHsvFromColor(AppColor c) {
         float[] raw = HsvColor.rgbToHsv(c.r, c.g, c.b);
         float newHue = (raw[1] > 1e-5f && raw[2] > 1e-5f) ? raw[0] : hsv.hue();
         hsv = new HsvColor(newHue, raw[1], raw[2]);
@@ -278,6 +305,7 @@ public final class ColorPickerController {
         List<Assignment.Entry> entries = assignmentService.assignment(st);
         return new ColorPickerViewModel(
                 st.getMainColor(),
+                selection.editTargetColor(),
                 selected,
                 st.isMainSelected(),
                 st.smallSelectedIndex(),

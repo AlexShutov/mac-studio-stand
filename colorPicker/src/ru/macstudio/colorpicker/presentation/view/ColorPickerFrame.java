@@ -23,7 +23,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = true;
 
-    private MainColorCard mainColorCard;
+    private ColorPickerCard colorPickerCard;
     private SelectedColorsCard selectedColorsCard;
     private AssignmentCard assignmentCard;
     private final StatusBarPanel statusBar;
@@ -73,8 +73,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         gc.weightx = 1.0;
         gc.fill = GridBagConstraints.HORIZONTAL;
         gc.insets = new Insets(0, 0, 12, 0);
-        mainColorCard = new MainColorCard(controller);
-        col.add(mainColorCard, gc);
+        colorPickerCard = new ColorPickerCard(controller);
+        col.add(colorPickerCard, gc);
 
         gc.gridy = 1;
         gc.weighty = 0.0;
@@ -108,7 +108,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         if (vm == null) {
             return;
         }
-        mainColorCard.setMainColor(vm.mainColor(), vm.hsv());
+        colorPickerCard.showEditedColor(vm.editedColor(), vm.hsv());
         selectedColorsCard.render(vm.selectedColors(), vm.mainSelected(), vm.selectedSmallIndex(),
                 vm.mainColor(), vm.canClearSelected());
         assignmentCard.update(vm);

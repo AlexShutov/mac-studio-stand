@@ -36,8 +36,8 @@ public final class DomainSelfTest extends TestSuite {
         test("state: setSelected by index allows duplicates, bounds; active index rule", this::testSetSelectedAndActiveIndex);
         test("selection: none by default; main/small mutually exclusive; palette clears; move/remove rules", this::testSelection);
         test("state selection aggregate: palette clears, add keeps, move/remove/clear rules", this::testStateSelection);
-        test("independence: main edits/copies never mutate selected swatches or palette presets", this::testMainIndependence);
-        test("services: PaletteService/AssignmentService/ColorSelectionService use cases via port", this::testServices);
+        test("independence: main edits never mutate selected swatches or palette presets", this::testMainIndependence);
+        test("services: palette/assignment/selection use cases, slot edit targets selected slot", this::testServices);
     }
 
     private void testPalette() {
@@ -391,7 +391,7 @@ public final class DomainSelfTest extends TestSuite {
 
         AppColor fromList = st.getSelectedColors().get(1);
         st.setMainColor(fromList);
-        eq(b2, st.getMainColor(), "selected swatch click copies its color to main");
+        eq(b2, st.getMainColor(), "copying swatch color to main");
         eq(snapshot, st.getSelectedColors(), "selected swatch itself stays unchanged");
 
         for (int i = 0; i < 3; i++) {
@@ -467,20 +467,44 @@ public final class DomainSelfTest extends TestSuite {
         service.state().addSelected(a1);
         service.state().addSelected(b2);
         service.state().clearSelection();
-        AppColor copied = service.selectSmall(1);
-        eq(b2, copied, "selectSmall returns swatch color");
+        service.setMainColor(b1);
+        AppColor chosen = service.selectSmall(1);
+        eq(b2, chosen, "selectSmall returns swatch color");
         eq(SwatchSelection.Kind.SMALL, service.state().selectionKind(), "small selection");
         eq(1, service.state().smallSelectedIndex(), "small index");
-        eq(b2, service.state().getMainColor(), "small click copies to main");
+        eq(b1, service.state().getMainColor(), "small click does not copy to main");
         eq(a1, service.state().getSelectedColors().get(0), "other swatch unchanged");
+        eq(1, service.editTargetIndex(), "edit target is selected small slot");
+        eq(b2, service.editTargetColor(), "edit target color is selected swatch");
 
-        ColorSelectionService.ColorChange custom = service.setMainColor(AppColor.rgb(17, 34, 51));
+        AppColor customColor = AppColor.rgb(17, 34, 51);
+        ColorSelectionService.SlotEdit smallEdit = service.editSelectedSlot(customColor);
+        check(smallEdit.changed(), "selected slot edit changed");
+        eq(1, smallEdit.slotIndex(), "edited slot index");
+        eq("#112233", smallEdit.color().hex(), "edited slot hex");
+        eq(b1, service.state().getMainColor(), "selected slot edit keeps main");
+        eq(a1, service.state().getSelectedColors().get(0), "first swatch unchanged");
+        eq(customColor, service.state().getSelectedColors().get(1), "selected slot updated only");
+        eq(customColor, service.editTargetColor(), "edit target now edited color");
+        ColorSelectionService.SlotEdit again = service.editSelectedSlot(customColor);
+        check(!again.changed(), "same selected slot color not changed");
+
+        service.selectMain();
+        eq(-1, service.editTargetIndex(), "main selected -> edit target main");
+        eq(b1, service.editTargetColor(), "main edit target color");
+        ColorSelectionService.SlotEdit mainEdit = service.editSelectedSlot(customColor);
+        check(mainEdit.changed(), "selected main edit changed");
+        eq(-1, mainEdit.slotIndex(), "edited main slot index");
+        eq(customColor, service.state().getMainColor(), "main slot updated");
+        eq(List.of(a1, customColor), service.state().getSelectedColors(), "main edit keeps selected list");
+
+        ColorSelectionService.ColorChange custom = service.setMainColor(AppColor.rgb(9, 8, 7));
         check(custom.changed(), "new main color changed");
-        eq("#112233", custom.color().hex(), "custom main hex");
-        ColorSelectionService.ColorChange same = service.setMainColor(AppColor.rgb(17, 34, 51));
+        eq("#090807", custom.color().hex(), "custom main hex");
+        ColorSelectionService.ColorChange same = service.setMainColor(AppColor.rgb(9, 8, 7));
         check(!same.changed(), "same color not changed");
-        eq(List.of(a1, b2), service.state().getSelectedColors(), "main edit keeps list");
-        eq(SwatchSelection.Kind.SMALL, service.state().selectionKind(), "main edit keeps selection");
+        eq(List.of(a1, customColor), service.state().getSelectedColors(), "main edit keeps list");
+        eq(SwatchSelection.Kind.MAIN, service.state().selectionKind(), "main edit keeps selection");
 
         // add / duplicate / move / remove / clear
         service.state().clearSelected();

@@ -36,9 +36,9 @@ PASS, 1 — FAIL). Правила перенесены из референса `
 |-------|---------------|-------------|
 | `DomainSelfTest` | палитра/цвета/HEX/яркость, `ColorState` и `SwatchSelection`, назначение 44 окон, HSV↔RGB, `PaletteService`, `AssignmentService`, сценарии `ColorSelectionService` с фейковым репозиторием | без файлов, Swing и таймеров |
 | `DataSelfTest` | JSON-формат и `ColorJsonMapper`, round-trip save→load, `palette: []`, legacy-палитра, битый JSON → `StorageException`, отсутствие файла → `Optional.empty()`, `OutputPathResolver`, немедленная запись | временные каталоги |
-| `PresentationSelfTest` | `ColorPickerController` через фейковую `ColorPickerView` (выделение NONE/MAIN/SMALL, независимость цветов, дубль, перемещение/удаление/очистка, HEX/RGB/HSV с зажимом и ошибками, немедленная запись, статусы) + `ColorInputParser`, `RussianPlural`, отрисовка свотчей в BufferedImage | без создания `JFrame` |
+| `PresentationSelfTest` | `ColorPickerController` через фейковую `ColorPickerView` (выделение NONE/MAIN/SMALL как цель правки пикера, правка только выбранного слота, пустой слот добавляет и выделяет новый цвет, независимость пресетов палитры, дубль, перемещение/удаление/очистка, HEX/RGB/HSV с зажимом и ошибками, немедленная запись, статусы) + `ColorInputParser`, `RussianPlural`, отрисовка `ColorSlot` в BufferedImage (ICE-обводка, пустой серый слот), раскладка `ColorSequence` (1.5×, 0.5 см, wrap-grid, пустой слот последним) | без создания `JFrame` |
 | `ArchitectureGuard` | запреты импортов между слоями, один public top-level класс на файл, отсутствие wildcard-импортов, отсутствие статических сервисов/синглтонов, запрет `System.out/err` в domain/data | читает исходники `src` |
-| Smoke (вручную) | запуск GUI, палитра, пикер, список/выделение ICE, независимость цветов, немедленное сохранение, видимое назначение окон 1–44 (4×11 плиток) | после сборки |
+| Smoke (вручную) | запуск GUI, палитра, пикер, `ColorSlot`/`ColorSequence` и пустой последний слот, правка выбранного слота пикером, ICE-выделение, независимость пресетов палитры, немедленное сохранение, видимое назначение окон 1–44 (4×11 плиток) | после сборки |
 
 `SelfTest` — агрегатор: печатает `[OK]`/`[FAIL]` для каждой проверки и итог
 `SELF-TEST RESULT: PASS (N/N tests)`.

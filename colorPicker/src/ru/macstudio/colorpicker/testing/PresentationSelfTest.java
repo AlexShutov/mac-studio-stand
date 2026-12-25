@@ -34,12 +34,11 @@ import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
-import ru.macstudio.colorpicker.presentation.view.component.BigSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
+import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
+import ru.macstudio.colorpicker.presentation.view.component.ColorSlot;
 import ru.macstudio.colorpicker.presentation.view.component.CornerLabel;
 import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
-import ru.macstudio.colorpicker.presentation.view.component.SelectedSwatch;
-import ru.macstudio.colorpicker.presentation.view.component.SwatchWrapPanel;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /** Проверки слоя представления без Swing-окна: контроллер+фейковая view, парсеры, отрисовка, раскладка. */
@@ -51,85 +50,102 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     public void run() {
-        test("selected list layout: 1.5x main swatch, 0.5 cm gap, wrap grid, wrap_content height", this::testSwatchLayout);
+        test("ColorSequence layout: 1.5x main slot, 0.5 cm gap, wrap grid, trailing empty slot, wrap height", this::testSwatchLayout);
         test("palette strip width: exactly 3 swatches (206 px), swatch 54 px", this::testPaletteStripWidth);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
-        test("selection outline paint: clean light-blue ICE only when selected, no pink glow", this::testSelectionOutlinePaint);
+        test("ColorSlot paint: clean light-blue ICE outline only selected, empty slot gray fill + outline", this::testSelectionOutlinePaint);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", this::testHsvConversionAndHuePreservation);
         test("input helpers: ColorInputParser clamp/fallback and RussianPlural", this::testInputHelpers);
         test("controller: initial view-model, statuses and no auto-selection", this::testControllerInitial);
         test("controller: palette click copies preset, clears selection, persists", this::testControllerPaletteClick);
-        test("controller: main/small clicks, mutually exclusive selection, small click persists", this::testControllerSwatchClicks);
-        test("controller: picker edit changes only main color, preserves HSV, persists on change", this::testControllerPickerEdit);
+        test("controller: main/small clicks select edit target, mutually exclusive, no write on click", this::testControllerSwatchClicks);
+        test("controller: picker edit changes selected slot only, preserves HSV, persists on change", this::testControllerPickerEdit);
         test("controller: HEX/RGB/HSV fields parse, clamp, warn on bad HEX, keep hue", this::testControllerFields);
         test("controller: add duplicate beep, add, move/remove/clear selection rules, persist", this::testControllerListActions);
+        test("controller: empty slot adds new color, selects it, edits only new slot", this::testControllerEmptySlot);
         test("controller: save failure -> warning status, UI state still applied", this::testControllerSaveError);
     }
 
     // ------------------------------------------------------------- component checks
 
     private void testSwatchLayout() {
-        eq(64, SwatchWrapPanel.SWATCH_W, "small swatch width");
-        eq(44, SwatchWrapPanel.SWATCH_H, "small swatch height");
-        eq(96, SwatchWrapPanel.BIG_W, "main swatch width is 1.5x");
-        eq(66, SwatchWrapPanel.BIG_H, "main swatch height is 1.5x");
-        check(SwatchWrapPanel.BIG_W * 2 == SwatchWrapPanel.SWATCH_W * 3, "width ratio 1.5");
-        check(SwatchWrapPanel.BIG_H * 2 == SwatchWrapPanel.SWATCH_H * 3, "height ratio 1.5");
-        eq(19, SwatchWrapPanel.MAIN_TO_LIST_GAP, "0.5 cm at 96 dpi is 19 px");
-        eq(19, SwatchWrapPanel.cmToPx(0.5), "cm to px converter");
+        eq(64, ColorSlot.SMALL_W, "small slot width");
+        eq(44, ColorSlot.SMALL_H, "small slot height");
+        eq(96, ColorSlot.MAIN_W, "main slot width is 1.5x");
+        eq(66, ColorSlot.MAIN_H, "main slot height is 1.5x");
+        check(ColorSlot.MAIN_W * 2 == ColorSlot.SMALL_W * 3, "width ratio 1.5");
+        check(ColorSlot.MAIN_H * 2 == ColorSlot.SMALL_H * 3, "height ratio 1.5");
+        eq(19, ColorSequence.MAIN_TO_LIST_GAP, "0.5 cm at 96 dpi is 19 px");
+        eq(19, ColorSequence.cmToPx(0.5), "cm to px converter");
+        eq(8, ColorSequence.HGAP, "sequence horizontal gap");
+        eq(10, ColorSequence.VGAP, "sequence vertical gap");
 
-        SwatchWrapPanel panel = new SwatchWrapPanel();
-        JComponent big = new JComponent() {
-        };
-        panel.setBig(big);
-        List<JComponent> small = new ArrayList<>();
+        AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
+        ColorSequence sequence = new ColorSequence();
+        List<ColorSlot> secondary = new ArrayList<>();
         for (int i = 0; i < 12; i++) {
-            small.add(new JComponent() {
-            });
+            secondary.add(ColorSlot.secondary(i, 12, gray, () -> { }, () -> { }, () -> { }, () -> { }));
         }
-        panel.setSmall(small);
-        panel.setSize(800, 100);
-        panel.getLayout().layoutContainer(panel);
-        eq(0, big.getX(), "main swatch pinned to left");
-        eq(0, big.getY(), "main swatch pinned to top");
-        eq(96, big.getWidth(), "main swatch width");
-        eq(66, big.getHeight(), "main swatch height");
-        int firstX = SwatchWrapPanel.BIG_W + SwatchWrapPanel.MAIN_TO_LIST_GAP;
-        eq(firstX, small.get(0).getX(), "grid starts 0.5 cm right of main swatch");
-        eq(0, small.get(0).getY(), "grid starts on the same top line as main swatch");
-        eq(64, small.get(0).getWidth(), "grid swatch width fixed");
-        eq(44, small.get(0).getHeight(), "grid swatch height fixed");
-        int cols800 = panel.columnsForWidth(800);
-        check(cols800 >= 3, "wide panel fits several columns: " + cols800);
-        check(12 > cols800, "12 colors must wrap at width 800");
-        eq(0, small.get(cols800 - 1).getY(), "last first-row swatch stays on row 0");
-        eq(firstX, small.get(cols800).getX(), "second row starts at same left edge");
-        eq(SwatchWrapPanel.SWATCH_H + SwatchWrapPanel.SWATCH_VGAP, small.get(cols800).getY(), "second row vertical step");
-        eq(small.get(0).getX() + (cols800 - 1) * (SwatchWrapPanel.SWATCH_W + SwatchWrapPanel.SWATCH_HGAP),
-                small.get(cols800 - 1).getX(), "equal columns with fixed gap");
-        int prefH800 = panel.getPreferredSize().height;
-        eq(panel.contentHeightForWidth(800), prefH800, "preferred height at width 800");
-        eq(2 * SwatchWrapPanel.SWATCH_H + SwatchWrapPanel.SWATCH_VGAP, prefH800, "two rows height");
+        ColorSlot emptySlot = ColorSlot.empty(() -> { });
+        sequence.setSlots(secondary, emptySlot);
+        eq(13, sequence.getSlots().size(), "12 secondary slots plus trailing empty slot");
+        check(sequence.getEmptySlot() == emptySlot, "empty slot is last in sequence");
+        eq(13, sequence.getComponentCount(), "sequence hosts 13 ColorSlot views");
+        check(sequence.getComponent(12) == emptySlot, "empty ColorSlot is last child component");
+        check(emptySlot.isEmpty(), "trailing slot reports empty");
+        eq(64, emptySlot.getPreferredSize().width, "empty slot width equals small slot");
+        eq(44, emptySlot.getPreferredSize().height, "empty slot height equals small slot");
 
-        panel.setSize(320, 100);
-        int cols320 = panel.columnsForWidth(320);
-        check(cols320 < cols800, "narrow panel fits fewer columns: " + cols320);
-        int prefH320 = panel.getPreferredSize().height;
-        eq(panel.contentHeightForWidth(320), prefH320, "preferred height recalculated for width 320");
-        check(prefH320 > prefH800, "narrow width increases wrap_content height");
-        int rows320 = (12 + cols320 - 1) / cols320;
-        eq(rows320 * SwatchWrapPanel.SWATCH_H + (rows320 - 1) * SwatchWrapPanel.SWATCH_VGAP, prefH320,
-                "height equals rows * swatch height + gaps");
-        panel.getLayout().layoutContainer(panel);
-        eq(firstX, small.get(cols320).getX(), "narrow panel wraps at first column");
-        eq(64, small.get(cols320).getWidth(), "narrow panel keeps swatch width");
-        eq(44, small.get(cols320).getHeight(), "narrow panel keeps swatch height");
+        sequence.setSize(800, 100);
+        sequence.getLayout().layoutContainer(sequence);
+        int cols800 = sequence.columnsForWidth(800);
+        check(cols800 >= 6, "wide sequence fits several columns: " + cols800);
+        check(13 > cols800, "13 slots must wrap at width 800");
+        eq(0, secondary.get(0).getX(), "first secondary slot starts at left edge");
+        eq(0, secondary.get(0).getY(), "first secondary slot starts at top");
+        eq(64, secondary.get(0).getWidth(), "secondary slot width fixed");
+        eq(44, secondary.get(0).getHeight(), "secondary slot height fixed");
+        eq(ColorSlot.SMALL_W + ColorSequence.HGAP, secondary.get(1).getX(), "horizontal grid step");
+        eq(0, secondary.get(cols800 - 1).getY(), "last first-row slot stays on row 0");
+        eq(0, secondary.get(cols800).getX(), "second row starts at same left edge");
+        eq(ColorSlot.SMALL_H + ColorSequence.VGAP, secondary.get(cols800).getY(), "second row vertical step");
+        eq(secondary.get(0).getX() + (cols800 - 1) * (ColorSlot.SMALL_W + ColorSequence.HGAP),
+                secondary.get(cols800 - 1).getX(), "equal columns with fixed gap");
+        eq((12 % cols800) * (ColorSlot.SMALL_W + ColorSequence.HGAP), emptySlot.getX(),
+                "empty slot is laid out at the end of the wrapped sequence");
+        eq((12 / cols800) * (ColorSlot.SMALL_H + ColorSequence.VGAP), emptySlot.getY(),
+                "empty slot occupies the last grid cell");
 
-        SwatchWrapPanel empty = new SwatchWrapPanel();
-        empty.setBig(new JComponent() {
-        });
-        empty.setSize(800, 100);
-        eq(SwatchWrapPanel.BIG_H, empty.getPreferredSize().height, "empty list height equals main swatch height");
+        int prefH800 = sequence.getPreferredSize().height;
+        eq(sequence.contentHeightForWidth(800), prefH800, "preferred height at width 800");
+        int rows800 = (13 + cols800 - 1) / cols800;
+        eq(rows800 * ColorSlot.SMALL_H + (rows800 - 1) * ColorSequence.VGAP, prefH800,
+                "wrap_content height equals rows * slot height + gaps");
+
+        sequence.setSize(320, 100);
+        int cols320 = sequence.columnsForWidth(320);
+        check(cols320 < cols800, "narrow sequence fits fewer columns: " + cols320);
+        int prefH320 = sequence.getPreferredSize().height;
+        eq(sequence.contentHeightForWidth(320), prefH320, "preferred height recalculated for width 320");
+        check(prefH320 > prefH800, "narrow width increases wrap height");
+        int rows320 = (13 + cols320 - 1) / cols320;
+        eq(rows320 * ColorSlot.SMALL_H + (rows320 - 1) * ColorSequence.VGAP, prefH320,
+                "height equals rows * slot height + gaps");
+        sequence.getLayout().layoutContainer(sequence);
+        eq(0, secondary.get(cols320).getX(), "narrow sequence wraps at first column");
+        eq(64, secondary.get(cols320).getWidth(), "narrow sequence keeps slot width");
+        eq(44, secondary.get(cols320).getHeight(), "narrow sequence keeps slot height");
+        eq((12 % cols320) * (ColorSlot.SMALL_W + ColorSequence.HGAP), emptySlot.getX(),
+                "empty slot remains last after wrapping");
+        eq((12 / cols320) * (ColorSlot.SMALL_H + ColorSequence.VGAP), emptySlot.getY(),
+                "empty slot still occupies last grid cell");
+
+        ColorSequence onlyEmpty = new ColorSequence();
+        onlyEmpty.setSlots(List.of(), emptySlot);
+        eq(1, onlyEmpty.getSlots().size(), "empty list -> only trailing empty slot");
+        check(onlyEmpty.getEmptySlot() == emptySlot, "only slot is empty");
+        onlyEmpty.setSize(800, 100);
+        eq(ColorSlot.SMALL_H, onlyEmpty.getPreferredSize().height, "empty-only sequence height is one slot");
     }
 
     private void testPaletteStripWidth() {
@@ -187,33 +203,51 @@ public final class PresentationSelfTest extends TestSuite {
 
     private void testSelectionOutlinePaint() {
         AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
-        SelectedSwatch small = new SelectedSwatch(0, 1, gray, null, null, null, null);
-        small.setSize(SwatchWrapPanel.SWATCH_W, SwatchWrapPanel.SWATCH_H);
+        ColorSlot small = ColorSlot.secondary(0, 1, gray, null, null, null, null);
+        small.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
         BufferedImage idleSmall = render(small);
         int bg = idleSmall.getRGB(small.getWidth() / 2, 1) & 0xFFFFFF;
-        small.setActive(true);
+        small.setSelected(true);
         BufferedImage activeSmall = render(small);
         int smallEdge = activeSmall.getRGB(small.getWidth() / 2, 1);
-        check((smallEdge & 0xFFFFFF) != bg, "selected small swatch must show outline");
-        check(isLightBlueIce(smallEdge), "small outline must be clean light-blue ICE, got " + hexColor(smallEdge));
-        checkNoPink(activeSmall, "small outline");
-        small.setActive(false);
+        check((smallEdge & 0xFFFFFF) != bg, "selected secondary ColorSlot must show outline");
+        check(isLightBlueIce(smallEdge), "secondary outline must be clean light-blue ICE, got " + hexColor(smallEdge));
+        checkNoPink(activeSmall, "secondary outline");
+        small.setSelected(false);
         check((render(small).getRGB(small.getWidth() / 2, 1) & 0xFFFFFF) == bg,
-                "inactive small swatch has no outline");
+                "inactive secondary ColorSlot has no outline");
 
-        BigSwatch big = new BigSwatch(gray);
-        big.setSize(SwatchWrapPanel.BIG_W, SwatchWrapPanel.BIG_H);
+        ColorSlot big = ColorSlot.main(gray, null);
+        big.setSize(ColorSlot.MAIN_W, ColorSlot.MAIN_H);
         BufferedImage idleBig = render(big);
         int bigBg = idleBig.getRGB(big.getWidth() / 2, 2) & 0xFFFFFF;
         big.setSelected(true);
         BufferedImage activeBig = render(big);
         int bigEdge = activeBig.getRGB(big.getWidth() / 2, 2);
-        check((bigEdge & 0xFFFFFF) != bigBg, "selected main swatch must show outline");
+        check((bigEdge & 0xFFFFFF) != bigBg, "selected main ColorSlot must show outline");
         check(isLightBlueIce(bigEdge), "main outline must be clean light-blue ICE, got " + hexColor(bigEdge));
         checkNoPink(activeBig, "main outline");
         big.setSelected(false);
         check((render(big).getRGB(big.getWidth() / 2, 2) & 0xFFFFFF) == bigBg,
-                "inactive main swatch has no outline");
+                "inactive main ColorSlot has no outline");
+
+        ColorSlot empty = ColorSlot.empty(() -> { });
+        empty.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+        BufferedImage emptyImg = render(empty);
+        int center = emptyImg.getRGB(empty.getWidth() / 2, empty.getHeight() / 2);
+        int outline = emptyImg.getRGB(empty.getWidth() / 2, 4);
+        int darkBg = new Color(10, 6, 20).getRGB();
+        check((center & 0xFFFFFF) != (darkBg & 0xFFFFFF), "empty slot paints translucent gray fill over dark bg");
+        int cr = (center >> 16) & 0xFF;
+        int cg = (center >> 8) & 0xFF;
+        int cb = center & 0xFF;
+        check(cr >= 25 && cg >= 25 && cb >= 25 && Math.abs(cr - cg) <= 25 && Math.abs(cb - cg) <= 25,
+                "empty slot center is translucent gray, got " + hexColor(center));
+        int er = (outline >> 16) & 0xFF;
+        int eb = outline & 0xFF;
+        check((outline & 0xFFFFFF) != (center & 0xFFFFFF) && eb - er >= 20,
+                "empty slot draws visible outline, got " + hexColor(outline));
+        checkNoPink(emptyImg, "empty slot");
     }
 
     private static boolean isLightBlueIce(int argb) {
@@ -550,34 +584,41 @@ public final class PresentationSelfTest extends TestSuite {
             st.addSelected(PALETTE_SERVICE.all().get(7));
         });
         try {
+            AppColor b1 = PALETTE_SERVICE.all().get(6);
+            AppColor a1 = PALETTE_SERVICE.all().get(0);
             int saves0 = h.repo.saves;
             h.controller.onBigSwatchClicked();
             check(h.controller.viewModel().mainSelected(), "big click selects MAIN");
             eq(-1, h.controller.viewModel().selectedSmallIndex(), "big click clears small selection");
+            eq(b1, h.controller.viewModel().editedColor(), "main click makes main editable");
             eq(saves0, h.repo.saves, "big click does not write file");
             eq(StatusMessage.Level.INFO, h.view.lastStatus.level(), "big click info status");
             check(h.view.lastStatus.text().contains("Выделен основной цвет"), "big click status text");
 
-            AppColor a1 = PALETTE_SERVICE.all().get(0);
             h.controller.onSelectedSwatchClicked(0);
             ColorPickerViewModel vm = h.controller.viewModel();
-            eq(a1, vm.mainColor(), "small click copies its color to main");
+            eq(b1, vm.mainColor(), "small click does not copy its color to main");
+            eq(a1, vm.editedColor(), "small click makes selected slot editable");
             check(!vm.mainSelected(), "small click clears main selection");
             eq(0, vm.selectedSmallIndex(), "small click selects SMALL 0");
             eq(List.of(a1, PALETTE_SERVICE.all().get(7)), vm.selectedColors(), "selected swatch unchanged");
-            eq(saves0 + 1, h.repo.saves, "small click persists");
-            eq(StatusMessage.Level.OK, h.view.lastStatus.level(), "small click saved status");
-            check(h.view.lastStatus.text().contains("скопирован из позиции 1 из 2"), "small click status text");
-            eq("#8CE6FF", ((Map<String, Object>) readJson(h.file).get("main_color")).get("hex"),
-                    "file main updated after small click");
+            eq(saves0, h.repo.saves, "small click does not write file");
+            eq(StatusMessage.Level.INFO, h.view.lastStatus.level(), "small click info status");
+            check(h.view.lastStatus.text().contains("Выделен цвет позиции 1 из 2"), "small click status text");
+            float hueA1 = HsvColor.rgbToHsv(a1.r, a1.g, a1.b)[0];
+            check(Math.abs(vm.hsv().hue() - hueA1) < 0.01f, "picker HSV synced to selected slot color");
 
             h.controller.onSelectedSwatchClicked(7);
-            eq(StatusMessage.Level.OK, h.view.lastStatus.level(), "out-of-range small click ignored");
-            eq(saves0 + 1, h.repo.saves, "out-of-range click does not save");
+            eq(StatusMessage.Level.INFO, h.view.lastStatus.level(), "out-of-range small click ignored");
+            eq(saves0, h.repo.saves, "out-of-range click does not save");
+            eq(0, h.controller.viewModel().selectedSmallIndex(), "out-of-range keeps previous selection");
 
             h.controller.onBigSwatchClicked();
             check(h.controller.viewModel().mainSelected(), "big click again selects main");
             eq(-1, h.controller.viewModel().selectedSmallIndex(), "small selection cleared again");
+            eq(b1, h.controller.viewModel().editedColor(), "main editable again");
+            float hueB1 = HsvColor.rgbToHsv(b1.r, b1.g, b1.b)[0];
+            check(Math.abs(h.controller.viewModel().hsv().hue() - hueB1) < 0.01f, "HSV synced back to main color");
         } finally {
             deleteTree(tmpDir(h));
         }
@@ -590,16 +631,17 @@ public final class PresentationSelfTest extends TestSuite {
             st.addSelected(PALETTE_SERVICE.all().get(7));
         });
         try {
+            AppColor a1 = PALETTE_SERVICE.all().get(0);
+            AppColor b1 = PALETTE_SERVICE.all().get(6);
             h.controller.onSelectedSwatchClicked(1);
             int saves0 = h.repo.saves;
             AppColor edited = AppColor.rgb(17, 34, 51);
             h.controller.onPickerColorChanged(edited, 210f, 60f, 80f);
             ColorPickerViewModel vm = h.controller.viewModel();
-            eq("#112233", vm.mainColor().hex(), "picker edit updates main");
-            check(!vm.mainColor().isPalette(), "custom edit is not palette");
-            eq(List.of(PALETTE_SERVICE.all().get(0), PALETTE_SERVICE.all().get(7)), vm.selectedColors(),
-                    "picker edit does not mutate selected swatches");
-            eq("B2", vm.selectedColors().get(1).code, "selected swatch keeps B2 preset");
+            eq(b1, vm.mainColor(), "picker edit does not touch main color");
+            eq("#112233", vm.editedColor().hex(), "picker edit updates selected slot color");
+            check(!vm.editedColor().isPalette(), "custom edit is not palette");
+            eq(List.of(a1, edited), vm.selectedColors(), "picker edit mutates only selected slot");
             eq(1, vm.selectedSmallIndex(), "selection stays on small swatch");
             eq(210f, vm.hsv().hue(), "vm hsv hue");
             eq(0.6f, vm.hsv().saturation(), "vm hsv saturation");
@@ -607,24 +649,36 @@ public final class PresentationSelfTest extends TestSuite {
             eq(PALETTE_SERVICE.all().get(7), PALETTE_SERVICE.findByRgb(255, 126, 74), "palette preset unchanged");
             eq(saves0 + 1, h.repo.saves, "picker edit persists when changed");
             Map<String, Object> json = readJson(h.file);
-            eq("#112233", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main edited");
-            eq("#FF7E4A", ((Map<String, Object>) ((List<Object>) json.get("selected_colors")).get(1)).get("hex"),
-                    "file selected swatch unchanged");
+            eq("#F8268E", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main unchanged");
+            eq("#112233", ((Map<String, Object>) ((List<Object>) json.get("selected_colors")).get(1)).get("hex"),
+                    "file selected slot edited");
             eq(StatusMessage.Level.OK, h.view.lastStatus.level(), "picker edit saved status");
-            check(h.view.lastStatus.text().contains("Текущий цвет: Пользовательский #112233"), "picker status action");
+            check(h.view.lastStatus.text().contains("Цвет позиции 2: Пользовательский #112233"), "picker status action");
 
             h.controller.onPickerColorChanged(AppColor.rgb(17, 34, 51), 210f, 60f, 80f);
             eq(saves0 + 1, h.repo.saves, "same color does not persist again");
 
             h.controller.onPickerColorChanged(AppColor.rgb(128, 128, 128), 210f, 0f, 50f);
             eq(210f, h.controller.viewModel().hsv().hue(), "gray picker keeps hue 210");
-            eq("#808080", h.controller.viewModel().mainColor().hex(), "gray main color");
+            eq("#808080", h.controller.viewModel().editedColor().hex(), "gray selected slot color");
+            eq(b1, h.controller.viewModel().mainColor(), "gray edit keeps main");
             eq(saves0 + 2, h.repo.saves, "gray change persisted");
 
             h.controller.onPickerColorChanged(AppColor.rgb(248, 38, 142), 330f, 85f, 97f);
-            eq("B1", h.controller.viewModel().mainColor().code, "picker color recognized as palette B1");
-            eq("Малина", h.controller.viewModel().mainColor().name, "palette name preserved");
+            eq("B1", h.controller.viewModel().editedColor().code, "picker color recognized as palette B1");
+            eq("Малина", h.controller.viewModel().editedColor().name, "palette name preserved");
+            eq(b1, h.controller.viewModel().mainColor(), "preset edit still keeps main");
+            eq("B1", h.controller.viewModel().selectedColors().get(1).code, "selected slot got palette resolution");
             eq(saves0 + 3, h.repo.saves, "preset color change persisted");
+
+            h.controller.onBigSwatchClicked();
+            h.controller.onPickerColorChanged(AppColor.rgb(1, 2, 3), 100f, 50f, 50f);
+            vm = h.controller.viewModel();
+            eq("#010203", vm.mainColor().hex(), "main click + picker edits main only");
+            eq("#010203", vm.editedColor().hex(), "edited target is main");
+            eq("B1", vm.selectedColors().get(1).code, "selected slot stays B1 while main edited");
+            eq(saves0 + 4, h.repo.saves, "main edit persisted");
+            check(h.view.lastStatus.text().contains("Текущий цвет: Пользовательский #010203"), "main edit status action");
         } finally {
             deleteTree(tmpDir(h));
         }
@@ -701,10 +755,15 @@ public final class PresentationSelfTest extends TestSuite {
 
     @SuppressWarnings("unchecked")
     private void testControllerListActions() throws IOException {
-        Harness h = freshWithState(st -> st.addSelected(PALETTE_SERVICE.all().get(7)));
+        Harness h = freshWithState(st -> {
+            st.setMainColor(PALETTE_SERVICE.all().get(7));
+            st.addSelected(PALETTE_SERVICE.all().get(7));
+        });
         try {
-            // main A1? loaded main B1 in freshWithState; duplicate B2? make main match selected B2
-            h.controller.onSelectedSwatchClicked(0); // main B2, selection SMALL 0
+            AppColor b2 = PALETTE_SERVICE.all().get(7);
+            AppColor custom = AppColor.rgb(17, 34, 51);
+            h.controller.onSelectedSwatchClicked(0);
+            eq(b2, h.controller.viewModel().editedColor(), "small slot selected for editing");
             int saves = h.repo.saves;
             h.controller.onAddCurrentClicked();
             eq(1, h.view.beeps, "duplicate add beeps");
@@ -713,28 +772,35 @@ public final class PresentationSelfTest extends TestSuite {
                     "duplicate text: " + h.view.lastStatus.text());
             eq(saves, h.repo.saves, "duplicate add does not persist");
             eq(1, h.controller.viewModel().selectedColors().size(), "duplicate not added");
-            eq(PALETTE_SERVICE.all().get(7), h.controller.viewModel().mainColor(), "duplicate add keeps main");
+            eq(b2, h.controller.viewModel().mainColor(), "duplicate add keeps main");
 
-            h.controller.onPickerColorChanged(AppColor.rgb(17, 34, 51), 210f, 60f, 80f);
-            eq(saves + 1, h.repo.saves, "color edit persisted before add");
-            h.controller.onAddCurrentClicked();
+            h.controller.onPickerColorChanged(custom, 210f, 60f, 80f);
+            eq(saves + 1, h.repo.saves, "color edit of selected slot persisted before add");
             ColorPickerViewModel vm = h.controller.viewModel();
-            eq(List.of(PALETTE_SERVICE.all().get(7), AppColor.rgb(17, 34, 51)), vm.selectedColors(),
-                    "add current main at end");
+            eq(b2, vm.mainColor(), "editing selected slot keeps main B2");
+            eq(List.of(custom), vm.selectedColors(), "selected slot itself edited");
+            h.controller.onAddCurrentClicked();
+            vm = h.controller.viewModel();
+            eq(List.of(custom, b2), vm.selectedColors(), "add main B2 at end after slot edit");
             eq(0, vm.selectedSmallIndex(), "add does not move selection automatically");
             eq(saves + 2, h.repo.saves, "add persists immediately");
             check(h.view.lastStatus.text().contains("добавлен в список (позиция 2 из 2)"), "add status text");
             eq(2, ((List<Object>) readJson(h.file).get("selected_colors")).size(), "file selected 2 after add");
+            eq("#FF7E4A", ((Map<String, Object>) readJson(h.file).get("main_color")).get("hex"), "file main stays B2");
 
-            // select added swatch then move up -> selection follows
+            // select added swatch then move up -> selection follows, no save on plain select
+            int savesAfterAdd = h.repo.saves;
             h.controller.onSelectedSwatchClicked(1);
             eq(1, h.controller.viewModel().selectedSmallIndex(), "selected added swatch");
+            eq(b2, h.controller.viewModel().editedColor(), "added swatch editable");
+            eq(savesAfterAdd, h.repo.saves, "plain small click does not persist");
             h.controller.onMoveSwatch(1, -1);
             vm = h.controller.viewModel();
-            eq(List.of(AppColor.rgb(17, 34, 51), PALETTE_SERVICE.all().get(7)), vm.selectedColors(), "move up reorders");
+            eq(List.of(b2, custom), vm.selectedColors(), "move up reorders");
             eq(0, vm.selectedSmallIndex(), "selection follows moved element");
-            eq(saves + 4, h.repo.saves, "move click + move persist (small click and move)");
-            eq("#112233", ((Map<String, Object>) ((List<Object>) readJson(h.file).get("selected_colors")).get(0)).get("hex"),
+            eq(b2, vm.editedColor(), "edited color follows selection");
+            eq(savesAfterAdd + 1, h.repo.saves, "move persists");
+            eq("#FF7E4A", ((Map<String, Object>) ((List<Object>) readJson(h.file).get("selected_colors")).get(0)).get("hex"),
                     "file order after move");
 
             int savesBeforeNoMove = h.repo.saves;
@@ -746,8 +812,9 @@ public final class PresentationSelfTest extends TestSuite {
             vm = h.controller.viewModel();
             eq(1, vm.selectedColors().size(), "remove leaves one color");
             check(!vm.mainSelected() && vm.selectedSmallIndex() == -1, "removing selected clears outline (NONE)");
-            eq("#112233", vm.mainColor().hex(), "removing swatch keeps main color");
-            eq(saves + 5, h.repo.saves, "remove persists (saves incremented)");
+            eq(b2, vm.mainColor(), "removing swatch keeps main color");
+            eq(b2, vm.editedColor(), "selection cleared -> main editable");
+            eq(savesBeforeNoMove + 1, h.repo.saves, "remove persists (saves incremented)");
             check(h.view.lastStatus.text().contains("осталось 1 цвет"), "remove status word");
             eq(1, ((List<Object>) readJson(h.file).get("selected_colors")).size(), "file selected 1 after remove");
 
@@ -758,9 +825,10 @@ public final class PresentationSelfTest extends TestSuite {
             check(vm.fallbackCycle(), "clear -> fallback cycle");
             eq(1, vm.cycleLength(), "fallback cycle length 1");
             check(!vm.mainSelected() && vm.selectedSmallIndex() == -1, "clear keeps NONE selection");
-            eq("#112233", vm.mainColor().hex(), "clear keeps main color");
+            eq(b2, vm.mainColor(), "clear keeps main color");
+            eq(b2, vm.editedColor(), "clear leaves main editable");
             eq(44, vm.assignment().size(), "assignment still 44 windows");
-            eq(AppColor.rgb(17, 34, 51), vm.assignment().get(0).color(), "fallback assignment uses main");
+            eq(b2, vm.assignment().get(0).color(), "fallback assignment uses main");
             eq(savesBeforeClear + 1, h.repo.saves, "clear persists");
             check(h.view.lastStatus.text().contains("Список выбранных цветов очищен"), "clear status text");
             check(h.controller.status().text().startsWith("Сохранено: "), "clear saved status prefix");
@@ -770,6 +838,56 @@ public final class PresentationSelfTest extends TestSuite {
 
             h.controller.onClearClicked();
             eq(savesBeforeClear + 1, h.repo.saves, "second clear is no-op");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void testControllerEmptySlot() throws IOException {
+        Harness h = fresh();
+        try {
+            AppColor a1 = PALETTE_SERVICE.all().get(0);
+            AppColor custom = AppColor.rgb(17, 34, 51);
+            int saves = h.repo.saves;
+            h.controller.onEmptySlotClicked();
+            ColorPickerViewModel vm = h.controller.viewModel();
+            eq(List.of(a1), vm.selectedColors(), "empty slot adds main color");
+            eq(0, vm.selectedSmallIndex(), "new slot is selected for editing");
+            check(!vm.mainSelected(), "main outline cleared after adding via empty slot");
+            eq(a1, vm.mainColor(), "adding from empty slot keeps main A1");
+            eq(a1, vm.editedColor(), "new slot is edit target");
+            eq(saves + 1, h.repo.saves, "empty slot add persists");
+            check(h.view.lastStatus.text().contains("добавлен и выделен (позиция 1 из 1)"),
+                    "empty slot status: " + h.view.lastStatus.text());
+
+            h.controller.onPickerColorChanged(custom, 210f, 60f, 80f);
+            vm = h.controller.viewModel();
+            eq(a1, vm.mainColor(), "new slot edit keeps main A1");
+            eq(List.of(custom), vm.selectedColors(), "new slot edited to custom");
+            eq(custom, vm.editedColor(), "edited slot stays selected");
+            eq(saves + 2, h.repo.saves, "new slot edit persists");
+            Map<String, Object> json = readJson(h.file);
+            eq("#8CE6FF", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main still A1");
+            eq("#112233", ((Map<String, Object>) ((List<Object>) json.get("selected_colors")).get(0)).get("hex"),
+                    "file new slot custom");
+
+            h.controller.onEmptySlotClicked();
+            vm = h.controller.viewModel();
+            eq(List.of(custom, a1), vm.selectedColors(), "second empty slot click appends main color A1");
+            eq(1, vm.selectedSmallIndex(), "second added slot selected");
+            eq(a1, vm.editedColor(), "second added slot edit target");
+            eq(saves + 3, h.repo.saves, "second add persists");
+            eq(2, ((List<Object>) readJson(h.file).get("selected_colors")).size(), "file has 2 selected");
+
+            h.controller.onEmptySlotClicked();
+            eq(1, h.view.beeps, "duplicate via empty slot beeps");
+            eq(StatusMessage.Level.WARN, h.view.lastStatus.level(), "duplicate via empty slot warning");
+            check(h.view.lastStatus.text().contains("уже есть в списке (позиция 2) — дубль не добавлен"),
+                    "duplicate empty slot text: " + h.view.lastStatus.text());
+            eq(saves + 3, h.repo.saves, "duplicate empty slot does not persist");
+            eq(2, h.controller.viewModel().selectedColors().size(), "duplicate not added via empty slot");
+            eq(1, h.controller.viewModel().selectedSmallIndex(), "selection stays after duplicate click");
         } finally {
             deleteTree(tmpDir(h));
         }
