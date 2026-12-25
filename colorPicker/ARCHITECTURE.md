@@ -1,0 +1,262 @@
+# ARCHITECTURE.md — слоистая архитектура Color Picker
+
+Каркас извлечён из референса `RGiskard7/jylos` (MIT, JavaFX, слои `ui → service → data.dao`,
+порты `data.dao.interfaces`, guard-тесты зависимостей, ручная сборка зависимостей) и адаптирован
+под наше приложение: **Java 17 + Swing/Java2D + FlatLaf, сборка `build.bat`/`build.sh`,
+самописный `SelfTest` без Maven/Gradle**. Исследование и план P0–P5:
+`..\_architecture_ref\ОТЧЕТ.md`. Доменные правила приложения — в [`README.md`](README.md).
+
+## 1. Слои и направление зависимостей
+
+```
+                 ┌──────────────────────────────────────────────┐
+                 │  app (composition root, CLI, entry point)    │  знает всё
+                 └───────────────┬──────────────┬───────────────┘
+                                 │              │
+              ┌──────────────────▼───┐   ┌──────▼──────────────────┐
+              │  presentation         │   │  data                   │
+              │  controller, view,    │   │  repositories, sources, │
+              │  view-model, theme    │   │  mappers, JSON/storage  │
+              └──────────┬────────────┘   └──────┬──────────────────┘
+                         │                       │ implements ports
+                         │      depends on       │ depends on
+                         ▼                       ▼
+              ┌────────────────────────────────────────────────────┐
+              │  domain                                            │
+              │  model (values/aggregates), service (use cases),   │
+              │  port (interfaces), exception                      │
+              └────────────────────────────────────────────────────┘
+```
+
+| Слой | Может импортировать | Не должен импортировать |
+|------|---------------------|--------------------------|
+| `domain.*` | только JDK (коллекции, время, математика) | Swing/AWT/FlatLaf, `java.nio.file`, `java.io`, `data.*`, `presentation.*` |
+| `data.*` | `domain.*`, JDK I/O, внутренние классы `data.*` | `presentation.*`, Swing/AWT/FlatLaf |
+| `presentation.*` | `domain.*`, классы `presentation.*`, Swing/AWT/FlatLaf | `data.*` |
+| Корневой `ColorPickerApp`, `app.*` | все слои (единственное место создания конкретных адаптеров) | — |
+| `testing.*` | все слои (только тесты) | — |
+
+Правило проверяется `testing.ArchitectureGuard`, сканирующим исходники `src`. Нарушение лечится
+переносом зависимости за порт, а не ослаблением теста.
+
+## 2. Структура пакетов
+
+Корневой пакет — `ru.macstudio.colorpicker`. Точка входа остаётся в корне (чтобы не менять
+`Main-Class` fat-jar). В корне только он.
+
+```
+src/ru/macstudio/colorpicker/
+  ColorPickerApp.java                    # main + composition root (ручная сборка зависимостей)
+  app/
+    CliOptions.java                      # разбор аргументов (--out, --test/--selftest, --example, --help)
+    CliRunner.java                       # выполнение CLI-режимов без Swing
+  domain/
+    package-info.java
+    model/
+      AppColor.java                      # неизменяемый RGB-цвет (+ код/имя палитры), HEX, яркость
+      PaletteColor.java                  # запись палитры: группа, код, название, RGB
+      PaletteGroup.java                  # группа палитры: код и цвета
+      Palette.java                       # неизменяемый каталог палитры (группы, all, findByRgb)
+      ColorState.java                    # агрегат: main + selected + выделение (NONE/MAIN/SMALL)
+      SwatchSelection.java               # правила взаимоисключающего выделения свотчей
+      Assignment.java                    # нумерация 44 окон и циклическое назначение
+      HsvColor.java                      # HSV-значение и чистая конвертация HSV <-> RGB
+    service/
+      PaletteService.java                # распознавание RGB/HEX с учётом палитры (через порт)
+      AssignmentService.java             # расчёт назначения по состоянию (делегат Assignment)
+      ColorSelectionService.java         # use-case'ы состояния: загрузка/выбор/копирование/добавление/перемещение/удаление/очистка/сохранение
+    port/
+      ColorStateRepository.java          # загрузка/сохранение состояния
+      PaletteSource.java                 # источник данных палитры
+    exception/
+      StorageException.java              # unchecked-ошибка хранилища
+  data/
+    package-info.java
+    json/
+      Json.java                          # миниатюрный JSON-сериализатор/парсер
+      ColorJsonMapper.java               # домен -> документ JSON и обратно (схема формата)
+      JsonColorStateRepository.java      # реализация ColorStateRepository (файл, UTF-8)
+    palette/
+      BuiltInPaletteSource.java          # реализация PaletteSource: встроенные 18 цветов A/B/C
+    storage/
+      OutputPathResolver.java            # путь сохранения (COLOR_PICKER_OUT/--out/папка/файл/user.dir)
+  presentation/
+    package-info.java
+    controller/
+      ColorPickerController.java         # действия пользователя -> сервисы -> view-model/статус (без Swing)
+      ColorPickerViewModel.java          # неизменяемый снимок состояния для отрисовки
+      StatusMessage.java                 # текст статуса + уровень (INFO/OK/WARN)
+      ColorInputParser.java              # разбор/зажим HEX, RGB, HSV полей
+      RussianPlural.java                 # склонение «цвет/цвета/цветов»
+    view/
+      ColorPickerView.java               # узкий интерфейс отрисовки (порт окна для контроллера)
+      ColorPickerFrame.java              # тонкое окно: собирает панели, реализует ColorPickerView, EDT
+      HeaderPanel.java                   # шапка с градиентом и логотипом
+      BrandMark.java                     # логотип-знак
+      MainColorCard.java                 # карточка «Цвет»: пикер SV/Hue, свотч, поля HEX/RGB/HSV, «Добавить»
+      SelectedColorsCard.java            # карточка «Список выбранных цветов»: большой свотч + сетка
+      PaletteCard.java                   # узкая полоса палитры проекта (3 колонки, скролл)
+      PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
+      AssignmentCard.java                # скрытая карточка назначения окон 1–44 (SHOW_ASSIGNMENT=false)
+      StatusBarPanel.java                # нижняя строка статуса и цикла
+    view/component/
+      PaintUtils.java                    # rr(), paintSwatch(), truncateDraw(), paintSelectionOutline()
+      CardPanel.java, AccentButton.java, RoundButton.java, MainSwatch.java
+      PaletteSwatch.java, BigSwatch.java, SelectedSwatch.java, SwatchWrapPanel.java
+      PillLabel.java, CornerLabel.java, WindowTile.java
+      ColorPickerPanel.java              # SV-канвас + полоса Hue (отрисовка/ввод; HSV через HsvColor)
+    theme/
+      UiTheme.java                       # FlatLaf Dark + цвета/шрифты темы, awt(AppColor)
+  testing/
+    SelfTest.java                        # агрегатор проверок (--test), вывод [OK]/[FAIL], код 0/1
+    DomainSelfTest.java                  # палитра, цвета, циклы, состояние/выделение, HSV, сервисы
+    DataSelfTest.java                    # JSON-маппер/формат, репозиторий, пути, ошибки
+    PresentationSelfTest.java            # контроллер + фейковая view, парсеры полей, плюрализация
+    ArchitectureGuard.java               # запреты импортов/структуры по исходникам
+  (корень) ColorPickerApp.java           # composition root; ничего кроме него в корне нет
+```
+
+Компоненты, ставшие неиспользуемыми после фиксов 1–6 (старые `GradientSlider`, `GroupHeader`,
+`PaletteRow`, `SwatchBox`, `IndexBadge`, `SelectedRow`, `WrapLayout`), удалены, чтобы не тащить мусор.
+
+## 3. Порты и адаптеры (dependency inversion)
+
+### 3.1 `ColorStateRepository` (порт сохранения состояния)
+
+```java
+public interface ColorStateRepository {
+    Optional<ColorState> load() throws StorageException;
+    void save(ColorState state) throws StorageException;
+    String locationDescription();   // путь для статуса/диалога, без java.nio.Path в домене
+}
+```
+
+Адаптер `data.json.JsonColorStateRepository`:
+- создаётся с готовым путём (`data.storage.OutputPathResolver` или аргумент CLI) и `PaletteService`
+  для распознавания цветов палитры при чтении;
+- читает/пишет UTF-8, создаёт родительские каталоги;
+- домен ↔ JSON-документ преобразует `ColorJsonMapper` (схема/версия/поля — в data);
+- отсутствие файла → `Optional.empty()`; битый JSON/ошибка I/O → `StorageException`;
+- никаких Swing-типов и ссылок на presentation.
+
+### 3.2 `PaletteSource` (порт источника палитры)
+
+```java
+public interface PaletteSource {
+    List<PaletteColor> entries();
+}
+```
+
+`PaletteColor(group, code, name, r, g, b)` — неизменяемый доменный факт. Адаптер
+`data.palette.BuiltInPaletteSource` хранит 18 встроенных цветов групп A/B/C; `PaletteService`
+строит из порта неизменяемый `Palette` и даёт операции `resolve(r,g,b)`, `findByRgb`, `fromHex`.
+
+### 3.3 Контракт ошибок
+
+- Ошибки домена/данных — unchecked (`StorageException extends RuntimeException`) с сообщением и причиной.
+- «Чего-то нет» — не ошибка (`Optional.empty()`, пустой список).
+- Запись либо выполняется, либо бросает исключение (никогда не «молча пропускается»).
+- Presentation ловит исключение на границе действия (сохранение) и показывает статус; внутренние
+  слои не знают о диалогах/статусной строке.
+
+## 4. Use-case'ы и агрегат состояния
+
+- **Агрегат** `domain.model.ColorState` хранит текущий цвет (`mainColor`), упорядоченный список
+  цветов цикла и выделение (`SwatchSelection`: `NONE`/`MAIN`/`SMALL`). Инварианты:
+  дубли при добавлении отклоняются, `setSelected(index, color)` — низкоуровневая замена с
+  разрешёнными дублями, перемещение меняет порядок и ведёт выделение за элементом, удаление
+  выделенного сбрасывает выделение (без авто-выделения соседа), очистка сбрасывает маленькое
+  выделение и сохраняет основное, правка `mainColor` не меняет ни список, ни выделение.
+  По умолчанию и при загрузке выделение — `NONE`.
+- **Сервисы домена** (`domain.service.*`) содержат сценарии, которые раньше жили в окне:
+  `PaletteService` (распознавание цветов палитры), `AssignmentService` (назначение по окнам),
+  `ColorSelectionService` (`loadOrDefault`, `copyPalettePreset`, `selectMain`, `selectSmall`,
+  `applyMainColor`, `addCurrent`, `moveUp/moveDown`, `removeSelected`, `clearSelected`, `save`).
+  Возвращают данные/результаты (`AddResult`, `LoadResult`), а не строки интерфейса.
+- **Цвет и математика** — чистые value objects `AppColor` (HEX/яркость/контраст текста) и
+  `HsvColor` (HSV↔RGB из пикера). Никаких статических обращений к палитре из модели.
+- **Форматирование текстов** (склонения, статусы) — в `presentation.controller`/`RussianPlural`,
+  домен возвращает данные/коды, а не готовые фразы.
+
+## 5. Presentation: контроллер, view-model, окно
+
+```
+Swing widget ──event──▶ ColorPickerFrame ──delegate──▶ ColorPickerController
+                                                          │
+                                                          ├─▶ domain.service.*  (правила/сценарии)
+                                                          ├─▶ domain.port.ColorStateRepository (через сервис)
+                                                          └─▶ ColorPickerViewModel (immutable snapshot)
+                                                                  │
+ColorPickerFrame ◀────────────── render(viewModel) ◀─────────────┘
+```
+
+- **`ColorPickerController`** не импортирует Swing/AWT (чистая презентационная логика,
+  тестируется headless через фейковую `ColorPickerView`): принимает действия пользователя
+  (`onPaletteSwatchClicked`, `onBigSwatchClicked`, `onSelectedSwatchClicked`,
+  `onPickerColorChanged`, `onHexSubmitted`, `onRgbSubmitted`, `onHsvSubmitted`,
+  `onAddCurrentClicked`, `onMoveSwatch`, `onRemoveSwatch`, `onClearClicked`), вызывает доменные
+  сервисы, формирует неизменяемый `ColorPickerViewModel` и `StatusMessage`. Немедленное
+  сохранение выполняется синхронно в контроллере после каждого изменяющего действия
+  (`persistNow`); таймеров и отложенного автосохранения нет. Тексты статусов — здесь же.
+- **`ColorPickerViewModel`** — неизменяемый снимок: текущий цвет, список цветов, вид и индекс
+  выделения, признак резервного режима, длина цикла, назначение по 44 окнам, пресеты палитры,
+  описание пути сохранения, доступность кнопки очистки.
+- **`ColorPickerView`** — узкий интерфейс (`render(viewModel)`, `showStatus(StatusMessage)`,
+  `beep()`), реализуемый `ColorPickerFrame`. Контроллер не знает о `JFrame`/`JTextField`.
+- **Окно** собирает панели-карточки (HeaderPanel, PaletteCard, MainColorCard, SelectedColorsCard,
+  скрытая AssignmentCard, StatusBarPanel), подписывает виджеты на команды контроллера и только
+  отрисовывает снимок. Никаких JSON/путей/правил состояния в окне и компонентах.
+- **Компоненты** — один public-класс на файл в `presentation.view.component`; доменные типы
+  только как входные данные для отрисовки. `PaintUtils` — общие примитивы рисования
+  (скруглённый прямоугольник, свотч, обводка выделения ICE, обрезка текста).
+- **Тема** `UiTheme` — только presentation: FlatLaf Dark, цвета/шрифты, `awt(AppColor)`.
+
+## 6. Composition root и ручная сборка зависимостей
+
+Никаких DI-фреймворков и синглтонов. `ColorPickerApp.main` делает всё явно:
+
+```java
+CliOptions options = CliOptions.parse(args);
+ColorPickerApp  // app.CliRunner обрабатывает --help/--test/--example до Swing
+Path target = OutputPathResolver.resolve(options.out());
+PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
+ColorStateRepository repository = new JsonColorStateRepository(target, paletteService);
+ColorSelectionService selection = new ColorSelectionService(repository, paletteService);
+ColorSelectionService.LoadResult load = selection.loadOrDefault();
+ColorPickerController controller = new ColorPickerController(selection, paletteService, load);
+SwingUtilities.invokeLater(() -> {
+    ColorPickerFrame frame = new ColorPickerFrame(controller);
+    controller.attachView(frame);
+    frame.setVisible(true);
+});
+```
+
+- Конкретные классы `data.*` упоминаются только в `ColorPickerApp`, `app.CliRunner` (режим
+  `--example`) и тестах.
+- CLI-режимы (`--test`, `--example`, `--help`) обрабатываются в `app.CliRunner` до создания
+  Swing-окна; `--example` использует те же доменные сервисы/репозиторий, а не отдельную логику.
+- Назначение окон 1–44 скрыто: карточка строится и обновляется из view-model, но не добавляется
+  в компоновку (`SHOW_ASSIGNMENT=false` в `ColorPickerFrame`).
+
+## 7. Сборка и тесты без Maven/Gradle
+
+- `build.bat`/`build.sh` компилируют `src/**/*.java` с `--release 17 -encoding UTF-8`
+  и `-cp lib/flatlaf-3.8.jar`, упаковывают fat-jar с `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`.
+  Новые пакеты подхватываются автоматически.
+- Самописный `SelfTest` — единственный тестовый раннер (без JUnit): слоистые наборы
+  `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`, `ArchitectureGuard` и агрегатор
+  `SelfTest`, запуск `--test` с кодом возврата 0/1.
+- Guard-тест архитектуры читает исходники и проверяет запреты импортов/структуры; это
+  единственный допустимый тест «по тексту исходников».
+- Подробно — в [`TESTING.md`](TESTING.md) и [`BUILD.md`](BUILD.md).
+
+## 8. Антипаттерны (запрещено)
+
+- Домен, импортирующий Swing/AWT/FlatLaf/файлы/JSON.
+- Presentation, импортирующий `data.*` или читающий файлы/JSON напрямую.
+- Статические сервисы/репозитории, синглтоны, глобальные `EventBus.getInstance()`.
+- God-классы: окно, знающее формат файла; «компоненты», знающие бизнес-правила;
+  контроллер, строящий Swing-иерархию; сборник `UiComponents` с десятками вложенных классов.
+- Возврат `null`/`false` как «молчаливой» ошибки записи.
+- Тесты, зависящие от реального пользовательского файла/рабочей папки.
+- Новые зависимости и смена сборки без проверки `build.bat`, `--test` и запуска GUI.
