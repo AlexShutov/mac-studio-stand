@@ -13,7 +13,11 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import ru.macstudio.colorpicker.data.json.ColorJsonMapper;
+import ru.macstudio.colorpicker.data.json.Json;
+import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
+import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
@@ -69,6 +73,19 @@ public final class SelfTest {
             System.out.println("  FAILED: " + f);
         }
         return 1;
+    }
+
+    private static JsonColorStateRepository repository(Path path) {
+        return new JsonColorStateRepository(path, PALETTE_SERVICE);
+    }
+
+    private static Path save(ColorState state, Path path) {
+        repository(path).save(state);
+        return path.toAbsolutePath().normalize();
+    }
+
+    private static ColorState load(Path path) {
+        return repository(path).load().orElse(null);
     }
 
     private static void test(String name, ThrowingRunnable body) {
@@ -582,22 +599,22 @@ public final class SelfTest {
         try {
             Path file = dir.resolve("colors.json");
             ColorState st = new ColorState(PALETTE_SERVICE.all().get(0));
-            ColorStore.save(st, file);
-            ColorStore.save(st, file);
+            save(st, file);
+            save(st, file);
             Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             eq("#8CE6FF", ((Map<String, Object>) root.get("main_color")).get("hex"), "initial save main");
             eq(0, ((List<Object>) root.get("selected_colors")).size(), "initial save selected empty");
             eq(0, ((List<Object>) root.get("palette")).size(), "palette empty in JSON");
 
             st.setMainColor(PALETTE_SERVICE.resolve(255, 126, 74));
-            ColorStore.save(st, file);
+            save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             eq("#FF7E4A", ((Map<String, Object>) root.get("main_color")).get("hex"), "main edit persisted immediately");
             eq("B2", ((Map<String, Object>) root.get("main_color")).get("code"), "palette code resolved in JSON");
 
             st.addSelected(PALETTE_SERVICE.all().get(0));
             st.addSelected(PALETTE_SERVICE.all().get(11));
-            ColorStore.save(st, file);
+            save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             List<Object> selected = (List<Object>) root.get("selected_colors");
             eq(2, selected.size(), "added colors persisted immediately");
@@ -605,27 +622,27 @@ public final class SelfTest {
             eq("#9628D2", ((Map<String, Object>) selected.get(1)).get("hex"), "second added color in JSON");
 
             st.setMainColor(PALETTE_SERVICE.resolve(1, 2, 3));
-            ColorStore.save(st, file);
+            save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             eq("#010203", ((Map<String, Object>) root.get("main_color")).get("hex"), "picker edit persisted immediately");
             selected = (List<Object>) root.get("selected_colors");
             eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "selected kept after main edit in JSON");
 
             st.moveUp(1);
-            ColorStore.save(st, file);
+            save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             selected = (List<Object>) root.get("selected_colors");
             eq("#9628D2", ((Map<String, Object>) selected.get(0)).get("hex"), "move persisted immediately");
 
             st.removeSelected(0);
-            ColorStore.save(st, file);
+            save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             selected = (List<Object>) root.get("selected_colors");
             eq(1, selected.size(), "remove persisted immediately");
             eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "remaining color in JSON");
 
             st.clearSelected();
-            ColorStore.save(st, file);
+            save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             eq(0, ((List<Object>) root.get("selected_colors")).size(), "clear persisted immediately");
             eq(Boolean.TRUE, ((Map<String, Object>) root.get("cycle")).get("fallback_to_main_color"), "fallback flag");
@@ -710,7 +727,7 @@ public final class SelfTest {
             st.addSelected(PALETTE_SERVICE.all().get(0));  // A1
             st.addSelected(PALETTE_SERVICE.all().get(7));  // B2
             st.addSelected(PALETTE_SERVICE.all().get(11)); // B6
-            Path saved = ColorStore.save(st, file);
+            Path saved = save(st, file);
             eq(file.toAbsolutePath().normalize(), saved, "saved path");
             check(Files.exists(saved), "file exists");
             String text = Files.readString(saved, StandardCharsets.UTF_8);
@@ -775,7 +792,7 @@ public final class SelfTest {
                 eq(expected.hex(), node.get("hex"), "hex node " + w);
             }
 
-            ColorState loaded = ColorStore.load(saved, PALETTE_SERVICE);
+            ColorState loaded = load(saved);
             check(loaded != null, "loaded state");
             eq(st.getMainColor(), loaded.getMainColor(), "loaded main color");
             eq(st.getSelectedColors(), loaded.getSelectedColors(), "loaded selected colors");
@@ -796,7 +813,7 @@ public final class SelfTest {
         try {
             Path file = dir.resolve("colors.json");
             ColorState st = new ColorState(PALETTE_SERVICE.all().get(7)); // B2 Коралл
-            Path saved = ColorStore.save(st, file);
+            Path saved = save(st, file);
             Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(saved, StandardCharsets.UTF_8));
             Map<String, Object> cycle = (Map<String, Object>) root.get("cycle");
             eq(1, ((Number) cycle.get("length")).intValue(), "fallback cycle length");
@@ -815,7 +832,7 @@ public final class SelfTest {
                 eq("#FF7E4A", node.get("hex"), "fallback hex at " + w);
                 eq(0, ((Number) node.get("color_index_in_cycle")).intValue(), "fallback index at " + w);
             }
-            ColorState loaded = ColorStore.load(saved, PALETTE_SERVICE);
+            ColorState loaded = load(saved);
             eq(PALETTE_SERVICE.all().get(7), loaded.getMainColor(), "fallback loaded main");
             eq(0, loaded.getSelectedColors().size(), "fallback loaded selected");
             eq(1, loaded.cycleLength(), "fallback loaded cycle length");
@@ -832,7 +849,7 @@ public final class SelfTest {
             ColorState st = new ColorState(PALETTE_SERVICE.resolve(10, 20, 30));
             st.addSelected(PALETTE_SERVICE.resolve(11, 22, 33));
             st.addSelected(PALETTE_SERVICE.all().get(0));
-            Path saved = ColorStore.save(st, file);
+            Path saved = save(st, file);
             Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(saved, StandardCharsets.UTF_8));
             Map<String, Object> main = (Map<String, Object>) root.get("main_color");
             eq("#0A141E", main.get("hex"), "custom main hex");
@@ -844,7 +861,7 @@ public final class SelfTest {
             eq("Пользовательский", first.get("name"), "custom selected name");
             Map<String, Object> second = (Map<String, Object>) selected.get(1);
             eq("A1", second.get("code"), "palette selected keeps code");
-            ColorState loaded = ColorStore.load(saved, PALETTE_SERVICE);
+            ColorState loaded = load(saved);
             eq(10, loaded.getMainColor().r, "custom loaded r");
             eq(20, loaded.getMainColor().g, "custom loaded g");
             eq(30, loaded.getMainColor().b, "custom loaded b");
@@ -860,8 +877,8 @@ public final class SelfTest {
         Path dir = Files.createTempDirectory("cp-selftest-legacy-");
         try {
             Map<String, Object> root = new LinkedHashMap<>();
-            root.put("schema", ColorStore.SCHEMA);
-            root.put("schema_version", ColorStore.SCHEMA_VERSION);
+            root.put("schema", ColorJsonMapper.SCHEMA);
+            root.put("schema_version", ColorJsonMapper.SCHEMA_VERSION);
             List<Object> legacyPalette = new ArrayList<>();
             for (AppColor c : PALETTE_SERVICE.all()) {
                 Map<String, Object> node = new LinkedHashMap<>();
@@ -904,7 +921,7 @@ public final class SelfTest {
 
             Path file = dir.resolve("legacy_colors.json");
             Files.writeString(file, Json.stringify(root), StandardCharsets.UTF_8);
-            ColorState loaded = ColorStore.load(file, PALETTE_SERVICE);
+            ColorState loaded = load(file);
             check(loaded != null, "legacy file loaded");
             eq(PALETTE_SERVICE.all().get(6), loaded.getMainColor(), "legacy main loaded");
             eq(3, loaded.getSelectedColors().size(), "legacy selected loaded");
@@ -913,7 +930,7 @@ public final class SelfTest {
             eq(PALETTE_SERVICE.resolve(11, 22, 33), loaded.getSelectedColors().get(2), "legacy custom selected");
             eq(1, loaded.activeIndexForMain(), "legacy active index matches main at position 2");
 
-            Path resaved = ColorStore.save(loaded, dir.resolve("resaved.json"));
+            Path resaved = save(loaded, dir.resolve("resaved.json"));
             Map<String, Object> resavedRoot = (Map<String, Object>) Json.parse(
                     Files.readString(resaved, StandardCharsets.UTF_8));
             check(((List<Object>) resavedRoot.get("palette")).isEmpty(), "resaved palette is empty");
@@ -955,14 +972,14 @@ public final class SelfTest {
 
     private static void testOutputPath() {
         String cwd = System.getProperty("user.dir");
-        Path defaultPath = ColorStore.resolveOutputPath();
+        Path defaultPath = OutputPathResolver.resolveDefault();
         check(defaultPath.isAbsolute(), "default output path is absolute");
         if (System.getenv("COLOR_PICKER_OUT") == null) {
             eq(Path.of(cwd).resolve("colors.json").toAbsolutePath().normalize(), defaultPath, "default path under cwd");
         }
-        Path p1 = ColorStore.normalizeTarget(Path.of("C:", "temp", "my_colors.json"));
+        Path p1 = OutputPathResolver.normalizeTarget(Path.of("C:", "temp", "my_colors.json"));
         eq("my_colors.json", p1.getFileName().toString(), "json file name kept");
-        Path p2 = ColorStore.normalizeTarget(Path.of("C:", "temp", "colorPicker"));
+        Path p2 = OutputPathResolver.normalizeTarget(Path.of("C:", "temp", "colorPicker"));
         eq("colors.json", p2.getFileName().toString(), "directory gets colors.json");
         eq("colorPicker", p2.getParent().getFileName().toString(), "directory kept as parent");
     }

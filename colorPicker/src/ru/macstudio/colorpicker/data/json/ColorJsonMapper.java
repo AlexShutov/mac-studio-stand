@@ -1,59 +1,39 @@
-package ru.macstudio.colorpicker;
+package ru.macstudio.colorpicker.data.json;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
+import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
-/** Сохранение и загрузка colors.json, устойчивые к отсутствию файла и к мусору в нём. */
-public final class ColorStore {
+/**
+ * Маппинг домен ↔ JSON-документ схемы {@code macstudio.colorpicker.colors}.
+ * Формат и поля совместимы с прежним colors.json; палитра всегда пишется как [].
+ */
+public final class ColorJsonMapper {
     public static final String SCHEMA = "macstudio.colorpicker.colors";
     public static final String SCHEMA_VERSION = "1.0";
     public static final String PROJECT = "Mac Studio stand — угловые панели, окна под светодиоды WS2812B 5050";
     public static final String LED = "WS2812B 5050";
 
-    private ColorStore() {
-    }
+    private final PaletteService paletteService;
 
-    /**
-     * Путь сохранения по умолчанию:
-     * 1) COLOR_PICKER_OUT (полный путь к .json-файлу либо к папке — тогда внутри colors.json);
-     * 2) <рабочая папка запуска>/colors.json (лаунчер запускает из папки colorPicker).
-     */
-    public static Path resolveOutputPath() {
-        String env = System.getenv("COLOR_PICKER_OUT");
-        if (env != null && !env.isBlank()) {
-            return normalizeTarget(Paths.get(env.trim()));
+    public ColorJsonMapper(PaletteService paletteService) {
+        if (paletteService == null) {
+            throw new IllegalArgumentException("Сервис палитры не задан");
         }
-        return Paths.get(System.getProperty("user.dir"), "colors.json").toAbsolutePath().normalize();
+        this.paletteService = paletteService;
     }
 
-    /** Если путь заканчивается на .json — это файл; иначе это папка, в которой создаётся colors.json. */
-    public static Path normalizeTarget(Path target) {
-        Path abs = target.toAbsolutePath().normalize();
-        String name = abs.getFileName() == null ? "" : abs.getFileName().toString();
-        if (name.toLowerCase(Locale.ROOT).endsWith(".json")) {
-            return abs;
-        }
-        return abs.resolve("colors.json");
-    }
-
-    public static Map<String, Object> buildDocument(ColorState state) {
+    public Map<String, Object> buildDocument(ColorState state) {
         OffsetDateTime now = OffsetDateTime.now();
         List<Assignment.Entry> entries = state.assignment();
         List<AppColor> selected = state.getSelectedColors();
@@ -104,7 +84,35 @@ public final class ColorStore {
         return root;
     }
 
-    private static Map<String, Object> colorNode(AppColor c, boolean withPosition, int position) {
+    public String toJson(ColorState state) {
+        return Json.stringify(buildDocument(state));
+    }
+
+    /** Восстанавливает агрегат состояния из разобранного JSON-документа. */
+    public ColorState readState(Object rootObj) {
+        if (!(rootObj instanceof Map<?, ?> root)) {
+            throw new StorageException("Ожидался JSON-объект в корне файла");
+        }
+        AppColor main = readColor(root.get("main_color"));
+        if (main == null) {
+            main = paletteService.defaultColor();
+        }
+        List<AppColor> selected = new ArrayList<>();
+        Object selectedObj = root.get("selected_colors");
+        if (selectedObj instanceof List<?> list) {
+            for (Object item : list) {
+                AppColor c = readColor(item);
+                if (c != null && selected.stream().noneMatch(x -> x.sameRgb(c))) {
+                    selected.add(c);
+                }
+            }
+        }
+        ColorState state = new ColorState(main);
+        state.replaceSelected(selected);
+        return state;
+    }
+
+    private Map<String, Object> colorNode(AppColor c, boolean withPosition, int position) {
         Map<String, Object> node = new LinkedHashMap<>();
         if (withPosition) {
             node.put("position", position);
@@ -116,59 +124,11 @@ public final class ColorStore {
         return node;
     }
 
-    private static List<Integer> rgbList(AppColor c) {
+    private List<Integer> rgbList(AppColor c) {
         return List.of(c.r, c.g, c.b);
     }
 
-    public static String toJson(ColorState state) {
-        return Json.stringify(buildDocument(state));
-    }
-
-    /** Сохраняет документ в файл (родительские папки создаются). Возвращает абсолютный путь. */
-    public static Path save(ColorState state, Path path) throws IOException {
-        Path abs = path.toAbsolutePath().normalize();
-        if (abs.getParent() != null) {
-            Files.createDirectories(abs.getParent());
-        }
-        Files.writeString(abs, toJson(state), StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
-        return abs;
-    }
-
-    public static Path saveToOutput(ColorState state) throws IOException {
-        return save(state, resolveOutputPath());
-    }
-
-    /** Читает colors.json. Возвращает null, если файла нет. Бросает IOException при ошибке формата. */
-    public static ColorState load(Path path, PaletteService paletteService) throws IOException {
-        if (path == null || !Files.exists(path)) {
-            return null;
-        }
-        String text = Files.readString(path, StandardCharsets.UTF_8);
-        Object rootObj = Json.parse(text);
-        if (!(rootObj instanceof Map<?, ?> root)) {
-            throw new IOException("Ожидался JSON-объект в корне файла");
-        }
-        AppColor main = readColor(root.get("main_color"), paletteService);
-        if (main == null) {
-            main = paletteService.defaultColor();
-        }
-        List<AppColor> selected = new ArrayList<>();
-        Object selectedObj = root.get("selected_colors");
-        if (selectedObj instanceof List<?> list) {
-            for (Object item : list) {
-                AppColor c = readColor(item, paletteService);
-                if (c != null && selected.stream().noneMatch(x -> x.sameRgb(c))) {
-                    selected.add(c);
-                }
-            }
-        }
-        ColorState state = new ColorState(main);
-        state.replaceSelected(selected);
-        return state;
-    }
-
-    private static AppColor readColor(Object node, PaletteService paletteService) {
+    private AppColor readColor(Object node) {
         if (!(node instanceof Map<?, ?> map)) {
             return null;
         }
@@ -188,11 +148,11 @@ public final class ColorStore {
         return null;
     }
 
-    private static boolean inRange(int v) {
+    private boolean inRange(int v) {
         return v >= 0 && v <= 255;
     }
 
-    private static Integer toInt(Object value) {
+    private Integer toInt(Object value) {
         if (value instanceof Number n) {
             double d = n.doubleValue();
             if (d == Math.rint(d) && d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE) {

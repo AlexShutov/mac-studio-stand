@@ -1,4 +1,4 @@
-package ru.macstudio.colorpicker;
+package ru.macstudio.colorpicker.data.json;
 
 import java.util.ArrayList;
 import java.util.Collection;

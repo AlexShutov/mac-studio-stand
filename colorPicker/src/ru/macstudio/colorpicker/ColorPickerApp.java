@@ -2,11 +2,14 @@ package ru.macstudio.colorpicker;
 
 import javax.swing.SwingUtilities;
 import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.util.Optional;
 
+import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
-import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
+import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /**
@@ -25,6 +28,7 @@ public final class ColorPickerApp {
         boolean test = false;
         boolean help = false;
         boolean example = false;
+        boolean badArg = false;
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
             switch (a) {
@@ -36,7 +40,7 @@ public final class ColorPickerApp {
                         outArg = args[++i];
                     } else {
                         System.err.println("Аргумент --out требует путь к файлу или папке");
-                        help = true;
+                        badArg = true;
                     }
                 }
                 default -> {
@@ -44,12 +48,12 @@ public final class ColorPickerApp {
                         outArg = a.substring("--out=".length());
                     } else {
                         System.err.println("Неизвестный аргумент: " + a);
-                        help = true;
+                        badArg = true;
                     }
                 }
             }
         }
-        if (help) {
+        if (help || badArg) {
             printUsage();
             return;
         }
@@ -58,35 +62,35 @@ public final class ColorPickerApp {
         }
         PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
         if (example) {
-            Path examplePath = (outArg != null && !outArg.isBlank())
-                    ? Paths.get(outArg.trim()).toAbsolutePath().normalize()
-                    : Paths.get(System.getProperty("user.dir"), "colors.example.json").toAbsolutePath().normalize();
+            Path examplePath = OutputPathResolver.resolveExample(outArg);
             ColorState st = new ColorState(paletteService.resolve(248, 38, 142));   // B1 Малина — основной
             st.addSelected(paletteService.resolve(140, 230, 255));                 // A1 Ледяной голубой
             st.addSelected(paletteService.resolve(255, 126, 74));                  // B2 Коралл
             st.addSelected(paletteService.resolve(150, 40, 210));                  // B6 Фиолетовый bloom
+            ColorStateRepository exampleRepository = new JsonColorStateRepository(examplePath, paletteService);
             try {
-                Path saved = ColorStore.save(st, examplePath);
-                System.out.println("Example written: " + saved + " (cycle: 3 colors, 44 windows)");
-            } catch (Exception ex) {
+                exampleRepository.save(st);
+                System.out.println("Example written: " + exampleRepository.locationDescription()
+                        + " (cycle: 3 colors, 44 windows)");
+            } catch (StorageException ex) {
                 System.err.println("Не удалось записать пример: " + ex.getMessage());
                 System.exit(1);
             }
             return;
         }
 
-        Path outputPath = (outArg != null && !outArg.isBlank())
-                ? ColorStore.normalizeTarget(Paths.get(outArg))
-                : ColorStore.resolveOutputPath();
+        Path outputPath = OutputPathResolver.resolve(outArg);
+        ColorStateRepository repository = new JsonColorStateRepository(outputPath, paletteService);
 
         ColorState state = null;
         boolean loadedExisting = false;
         String loadMessage = null;
         try {
-            state = ColorStore.load(outputPath, paletteService);
-            loadedExisting = state != null;
-        } catch (Exception ex) {
-            loadMessage = "Не удалось прочитать " + outputPath + ": " + ex.getMessage()
+            Optional<ColorState> loaded = repository.load();
+            loadedExisting = loaded.isPresent();
+            state = loaded.orElse(null);
+        } catch (StorageException ex) {
+            loadMessage = "Не удалось прочитать " + repository.locationDescription() + ": " + ex.getMessage()
                     + " · используется цвет по умолчанию";
         }
         if (state == null) {
@@ -100,12 +104,12 @@ public final class ColorPickerApp {
         }
 
         final ColorState initialState = state;
-        final Path finalOutputPath = outputPath;
+        final ColorStateRepository finalRepository = repository;
         final boolean finalLoaded = loadedExisting;
         final String finalMessage = loadMessage;
         final PaletteService finalPalette = paletteService;
         SwingUtilities.invokeLater(() -> {
-            ColorPickerFrame frame = new ColorPickerFrame(initialState, finalPalette, finalOutputPath,
+            ColorPickerFrame frame = new ColorPickerFrame(initialState, finalPalette, finalRepository,
                     finalLoaded, finalMessage);
             frame.setVisible(true);
         });

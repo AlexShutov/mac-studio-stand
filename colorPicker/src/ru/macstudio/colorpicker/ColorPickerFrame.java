@@ -32,17 +32,17 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
-import java.io.IOException;
-import java.nio.file.Path;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
+import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
+import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Главное окно приложения «Color Picker» в тёмной теме проекта. */
@@ -51,7 +51,7 @@ public final class ColorPickerFrame extends JFrame {
 
     private final ColorState state;
     private final PaletteService paletteService;
-    private final Path outputPath;
+    private final ColorStateRepository repository;
     private final boolean loadedExisting;
     private final String initialMessage;
 
@@ -82,12 +82,12 @@ public final class ColorPickerFrame extends JFrame {
     private final SwatchSelection selection = new SwatchSelection();
     private boolean syncing;
 
-    public ColorPickerFrame(ColorState state, PaletteService paletteService, Path outputPath,
+    public ColorPickerFrame(ColorState state, PaletteService paletteService, ColorStateRepository repository,
                             boolean loadedExisting, String initialMessage) {
         super("Mac Studio · Color Picker — цвета 44 окон");
         this.state = state;
         this.paletteService = paletteService;
-        this.outputPath = outputPath;
+        this.repository = repository;
         this.loadedExisting = loadedExisting;
         this.initialMessage = initialMessage;
 
@@ -105,10 +105,6 @@ public final class ColorPickerFrame extends JFrame {
         int h = Math.max(740, Math.min(940, screen.height - 70));
         setSize(w, h);
         setLocationRelativeTo(null);
-    }
-
-    public Path getOutputPath() {
-        return outputPath;
     }
 
     // ---------------------------------------------------------------- UI build
@@ -773,14 +769,15 @@ public final class ColorPickerFrame extends JFrame {
     /** Немедленная синхронная запись состояния в colors.json после каждого изменения (файл маленький). */
     private void persistNow(String actionMessage) {
         try {
-            Path saved = ColorStore.save(state, outputPath);
+            repository.save(state);
+            String saved = repository.locationDescription();
             String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
             int m = state.cycleLength();
             String base = "Сохранено: " + saved + " · " + time + " · " + m + " " + colorsWord(m)
                     + " цикла · 44 окна" + (state.isFallback() ? " (резервный текущий цвет)" : "");
             statusOk(actionMessage == null || actionMessage.isEmpty() ? base : base + " · " + actionMessage);
-        } catch (IOException ex) {
-            String err = "Ошибка сохранения " + outputPath + ": " + ex.getMessage();
+        } catch (StorageException ex) {
+            String err = "Ошибка сохранения " + repository.locationDescription() + ": " + ex.getMessage();
             statusWarn(actionMessage == null || actionMessage.isEmpty() ? err : err + " · " + actionMessage);
         }
     }
@@ -790,14 +787,15 @@ public final class ColorPickerFrame extends JFrame {
             statusWarn(initialMessage);
             return;
         }
+        String location = repository.locationDescription();
         AppColor main = state.getMainColor();
         int m = state.cycleLength();
         if (loadedExisting) {
-            statusInfo("Загружено при старте: " + outputPath + " · текущий " + main.fullLabel() + " " + main.hex()
+            statusInfo("Загружено при старте: " + location + " · текущий " + main.fullLabel() + " " + main.hex()
                     + " · цикл: " + m + " " + colorsWord(m)
                     + (state.isFallback() ? " (резервный текущий цвет)" : ""));
         } else {
-            statusInfo("Файл будет создан при первом изменении: " + outputPath);
+            statusInfo("Файл будет создан при первом изменении: " + location);
         }
     }
 
