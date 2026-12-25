@@ -51,10 +51,10 @@ public final class CliRunner {
 
     private int writeExample(String outArg, PrintStream out, PrintStream err) {
         Path examplePath = OutputPathResolver.resolveExample(outArg);
-        ColorState st = new ColorState(paletteService.resolve(248, 38, 142));   // B1 Малина — основной
-        st.addSelected(paletteService.resolve(140, 230, 255));                 // A1 Ледяной голубой
-        st.addSelected(paletteService.resolve(255, 126, 74));                  // B2 Коралл
-        st.addSelected(paletteService.resolve(150, 40, 210));                  // B6 Фиолетовый bloom
+        ColorState st = new ColorState(paletteService.resolve(72, 17, 115));   // B1 Фиолетовый WB — основной
+        st.addSelected(paletteService.resolve(252, 238, 10));                 // A1 Неон жёлтый
+        st.addSelected(paletteService.resolve(0, 240, 255));                  // A2 Кибер-циан
+        st.addSelected(paletteService.resolve(203, 17, 171));                 // B2 Маджента WB
         ColorStateRepository repository = new JsonColorStateRepository(examplePath, paletteService);
         try {
             repository.save(st);

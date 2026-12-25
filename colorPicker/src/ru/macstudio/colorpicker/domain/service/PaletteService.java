@@ -18,9 +18,10 @@ import ru.macstudio.colorpicker.domain.port.PaletteSource;
 public final class PaletteService {
 
     private static final Map<String, String[]> GROUP_TITLES = Map.of(
-            "A", new String[]{"Свет и лёд", "холодные голубые и белые"},
-            "B", new String[]{"Малина и коралл", "тёплые акценты и bloom"},
-            "C", new String[]{"Графит и пурпур", "тёмные корпусные тона"});
+            "A", new String[]{"Киберпанк 2077", "неоновые акценты Найт-Сити"},
+            "B", new String[]{"Wildberries", "фирменные фиолетовые и ягодные"},
+            "C", new String[]{"Лазурные оттенки", "глубокая лазурь и небесный свет"},
+            "D", new String[]{"Весенние свежие", "молодая зелень, мята и цвет"});
 
     private final Palette palette;
 

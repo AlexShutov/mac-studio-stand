@@ -3,8 +3,8 @@
   "schema_version": "1.0",
   "project": "Mac Studio stand — угловые панели, окна под светодиоды WS2812B 5050",
   "led": "WS2812B 5050",
-  "date": "2026-12-25",
-  "saved_at": "2026-12-25T21:14:26+03:00",
+  "date": "2026-12-26",
+  "saved_at": "2026-12-26T02:36:32+03:00",
   "window_count": 44,
   "corners": 4,
   "windows_per_corner": 11,
@@ -20,31 +20,31 @@
   "palette": [],
   "main_color": {
     "code": "B1",
-    "name": "Малина",
-    "rgb": [248, 38, 142],
-    "hex": "#F8268E"
+    "name": "Фиолетовый WB",
+    "rgb": [72, 17, 115],
+    "hex": "#481173"
   },
   "selected_colors": [
     {
       "position": 1,
       "code": "A1",
-      "name": "Ледяной голубой",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF"
+      "name": "Неон жёлтый",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A"
     },
     {
       "position": 2,
-      "code": "B2",
-      "name": "Коралл",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A"
+      "code": "A2",
+      "name": "Кибер-циан",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF"
     },
     {
       "position": 3,
-      "code": "B6",
-      "name": "Фиолетовый bloom",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2"
+      "code": "B2",
+      "name": "Маджента WB",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB"
     }
   ],
   "assignment": [
@@ -53,8 +53,8 @@
       "corner": 1,
       "window_in_corner": 1,
       "model": "вставка_угол_1_окно_01",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -62,8 +62,8 @@
       "corner": 1,
       "window_in_corner": 2,
       "model": "вставка_угол_1_окно_02",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -71,8 +71,8 @@
       "corner": 1,
       "window_in_corner": 3,
       "model": "вставка_угол_1_окно_03",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -80,8 +80,8 @@
       "corner": 1,
       "window_in_corner": 4,
       "model": "вставка_угол_1_окно_04",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -89,8 +89,8 @@
       "corner": 1,
       "window_in_corner": 5,
       "model": "вставка_угол_1_окно_05",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -98,8 +98,8 @@
       "corner": 1,
       "window_in_corner": 6,
       "model": "вставка_угол_1_окно_06",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -107,8 +107,8 @@
       "corner": 1,
       "window_in_corner": 7,
       "model": "вставка_угол_1_окно_07",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -116,8 +116,8 @@
       "corner": 1,
       "window_in_corner": 8,
       "model": "вставка_угол_1_окно_08",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -125,8 +125,8 @@
       "corner": 1,
       "window_in_corner": 9,
       "model": "вставка_угол_1_окно_09",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -134,8 +134,8 @@
       "corner": 1,
       "window_in_corner": 10,
       "model": "вставка_угол_1_окно_10",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -143,8 +143,8 @@
       "corner": 1,
       "window_in_corner": 11,
       "model": "вставка_угол_1_окно_11",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -152,8 +152,8 @@
       "corner": 2,
       "window_in_corner": 1,
       "model": "вставка_угол_2_окно_01",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -161,8 +161,8 @@
       "corner": 2,
       "window_in_corner": 2,
       "model": "вставка_угол_2_окно_02",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -170,8 +170,8 @@
       "corner": 2,
       "window_in_corner": 3,
       "model": "вставка_угол_2_окно_03",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -179,8 +179,8 @@
       "corner": 2,
       "window_in_corner": 4,
       "model": "вставка_угол_2_окно_04",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -188,8 +188,8 @@
       "corner": 2,
       "window_in_corner": 5,
       "model": "вставка_угол_2_окно_05",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -197,8 +197,8 @@
       "corner": 2,
       "window_in_corner": 6,
       "model": "вставка_угол_2_окно_06",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -206,8 +206,8 @@
       "corner": 2,
       "window_in_corner": 7,
       "model": "вставка_угол_2_окно_07",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -215,8 +215,8 @@
       "corner": 2,
       "window_in_corner": 8,
       "model": "вставка_угол_2_окно_08",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -224,8 +224,8 @@
       "corner": 2,
       "window_in_corner": 9,
       "model": "вставка_угол_2_окно_09",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -233,8 +233,8 @@
       "corner": 2,
       "window_in_corner": 10,
       "model": "вставка_угол_2_окно_10",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -242,8 +242,8 @@
       "corner": 2,
       "window_in_corner": 11,
       "model": "вставка_угол_2_окно_11",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -251,8 +251,8 @@
       "corner": 3,
       "window_in_corner": 1,
       "model": "вставка_угол_3_окно_01",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -260,8 +260,8 @@
       "corner": 3,
       "window_in_corner": 2,
       "model": "вставка_угол_3_окно_02",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -269,8 +269,8 @@
       "corner": 3,
       "window_in_corner": 3,
       "model": "вставка_угол_3_окно_03",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -278,8 +278,8 @@
       "corner": 3,
       "window_in_corner": 4,
       "model": "вставка_угол_3_окно_04",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -287,8 +287,8 @@
       "corner": 3,
       "window_in_corner": 5,
       "model": "вставка_угол_3_окно_05",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -296,8 +296,8 @@
       "corner": 3,
       "window_in_corner": 6,
       "model": "вставка_угол_3_окно_06",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -305,8 +305,8 @@
       "corner": 3,
       "window_in_corner": 7,
       "model": "вставка_угол_3_окно_07",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -314,8 +314,8 @@
       "corner": 3,
       "window_in_corner": 8,
       "model": "вставка_угол_3_окно_08",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -323,8 +323,8 @@
       "corner": 3,
       "window_in_corner": 9,
       "model": "вставка_угол_3_окно_09",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -332,8 +332,8 @@
       "corner": 3,
       "window_in_corner": 10,
       "model": "вставка_угол_3_окно_10",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -341,8 +341,8 @@
       "corner": 3,
       "window_in_corner": 11,
       "model": "вставка_угол_3_окно_11",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -350,8 +350,8 @@
       "corner": 4,
       "window_in_corner": 1,
       "model": "вставка_угол_4_окно_01",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -359,8 +359,8 @@
       "corner": 4,
       "window_in_corner": 2,
       "model": "вставка_угол_4_окно_02",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -368,8 +368,8 @@
       "corner": 4,
       "window_in_corner": 3,
       "model": "вставка_угол_4_окно_03",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -377,8 +377,8 @@
       "corner": 4,
       "window_in_corner": 4,
       "model": "вставка_угол_4_окно_04",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -386,8 +386,8 @@
       "corner": 4,
       "window_in_corner": 5,
       "model": "вставка_угол_4_окно_05",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -395,8 +395,8 @@
       "corner": 4,
       "window_in_corner": 6,
       "model": "вставка_угол_4_окно_06",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -404,8 +404,8 @@
       "corner": 4,
       "window_in_corner": 7,
       "model": "вставка_угол_4_окно_07",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -413,8 +413,8 @@
       "corner": 4,
       "window_in_corner": 8,
       "model": "вставка_угол_4_окно_08",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     },
     {
@@ -422,8 +422,8 @@
       "corner": 4,
       "window_in_corner": 9,
       "model": "вставка_угол_4_окно_09",
-      "rgb": [150, 40, 210],
-      "hex": "#9628D2",
+      "rgb": [203, 17, 171],
+      "hex": "#CB11AB",
       "color_index_in_cycle": 2
     },
     {
@@ -431,8 +431,8 @@
       "corner": 4,
       "window_in_corner": 10,
       "model": "вставка_угол_4_окно_10",
-      "rgb": [140, 230, 255],
-      "hex": "#8CE6FF",
+      "rgb": [252, 238, 10],
+      "hex": "#FCEE0A",
       "color_index_in_cycle": 0
     },
     {
@@ -440,8 +440,8 @@
       "corner": 4,
       "window_in_corner": 11,
       "model": "вставка_угол_4_окно_11",
-      "rgb": [255, 126, 74],
-      "hex": "#FF7E4A",
+      "rgb": [0, 240, 255],
+      "hex": "#00F0FF",
       "color_index_in_cycle": 1
     }
   ]

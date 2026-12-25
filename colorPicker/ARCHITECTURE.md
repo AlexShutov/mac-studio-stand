@@ -77,7 +77,8 @@ src/ru/macstudio/colorpicker/
       ColorJsonMapper.java               # домен -> документ JSON и обратно (схема формата)
       JsonColorStateRepository.java      # реализация ColorStateRepository (файл, UTF-8)
     palette/
-      BuiltInPaletteSource.java          # реализация PaletteSource: встроенные 18 цветов A/B/C
+      BuiltInPaletteSource.java         # реализация PaletteSource: встроенные 24 цвета 4 тем
+                                        # (Киберпанк 2077, Wildberries, Лазурные оттенки, Весенние свежие)
     storage/
       OutputPathResolver.java            # путь сохранения (COLOR_PICKER_OUT/--out/папка/файл/user.dir)
   presentation/
@@ -150,8 +151,9 @@ public interface PaletteSource {
 ```
 
 `PaletteColor(group, code, name, r, g, b)` — неизменяемый доменный факт. Адаптер
-`data.palette.BuiltInPaletteSource` хранит 18 встроенных цветов групп A/B/C; `PaletteService`
-строит из порта неизменяемый `Palette` и даёт операции `resolve(r,g,b)`, `findByRgb`, `fromHex`.
+`data.palette.BuiltInPaletteSource` хранит 24 встроенных цвета четырёх тем (A — Киберпанк 2077,
+B — Wildberries, C — Лазурные оттенки, D — Весенние свежие); `PaletteService` строит из порта
+неизменяемый `Palette` и даёт операции `resolve(r,g,b)`, `findByRgb`, `fromHex`.
 
 ### 3.3 Контракт ошибок
 

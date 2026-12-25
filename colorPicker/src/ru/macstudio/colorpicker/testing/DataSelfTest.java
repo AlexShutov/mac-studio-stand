@@ -71,7 +71,7 @@ public final class DataSelfTest extends TestSuite {
             check(text.contains("\"schema_version\": \"1.0\""), "json has schema_version");
             check(text.contains("\"assignment\""), "json has assignment");
             check(text.contains("\"вставка_угол_4_окно_11\""), "json has last model name");
-            check(text.contains("\"Малина\""), "json keeps Cyrillic readable");
+            check(text.contains("\"Фиолетовый WB\""), "json keeps Cyrillic readable");
 
             Object parsed = Json.parse(text);
             check(parsed instanceof Map, "root is object");
@@ -89,14 +89,14 @@ public final class DataSelfTest extends TestSuite {
             eq(0, palette.size(), "palette is empty in saved JSON");
             check(text.contains("\"palette\": []"), "json has palette: []");
             Map<String, Object> main = (Map<String, Object>) root.get("main_color");
-            eq(List.of(248, 38, 142), main.get("rgb"), "main rgb");
-            eq("#F8268E", main.get("hex"), "main hex");
+            eq(List.of(72, 17, 115), main.get("rgb"), "main rgb");
+            eq("#481173", main.get("hex"), "main hex");
             eq("B1", main.get("code"), "main code");
-            eq("Малина", main.get("name"), "main name");
+            eq("Фиолетовый WB", main.get("name"), "main name");
 
             List<Object> selected = (List<Object>) root.get("selected_colors");
             eq(3, selected.size(), "selected nodes");
-            String[] expectedHex = {"#8CE6FF", "#FF7E4A", "#9628D2"};
+            String[] expectedHex = {"#FCEE0A", "#CB11AB", "#E9C8FF"};
             for (int i = 0; i < 3; i++) {
                 Map<String, Object> node = (Map<String, Object>) selected.get(i);
                 eq(i + 1, ((Number) node.get("position")).intValue(), "position " + i);
@@ -164,8 +164,8 @@ public final class DataSelfTest extends TestSuite {
             eq(44, assignment.size(), "fallback assignment size");
             for (int w = 1; w <= 44; w++) {
                 Map<String, Object> node = (Map<String, Object>) assignment.get(w - 1);
-                eq(List.of(255, 126, 74), node.get("rgb"), "fallback rgb at " + w);
-                eq("#FF7E4A", node.get("hex"), "fallback hex at " + w);
+                eq(List.of(203, 17, 171), node.get("rgb"), "fallback rgb at " + w);
+                eq("#CB11AB", node.get("hex"), "fallback hex at " + w);
                 eq(0, ((Number) node.get("color_index_in_cycle")).intValue(), "fallback index at " + w);
             }
             ColorState loaded = load(saved);
@@ -227,24 +227,24 @@ public final class DataSelfTest extends TestSuite {
             root.put("palette", legacyPalette);
             Map<String, Object> main = new LinkedHashMap<>();
             main.put("code", "B1");
-            main.put("name", "Малина");
-            main.put("rgb", List.of(248, 38, 142));
-            main.put("hex", "#F8268E");
+            main.put("name", "Фиолетовый WB");
+            main.put("rgb", List.of(72, 17, 115));
+            main.put("hex", "#481173");
             root.put("main_color", main);
             List<Object> sel = new ArrayList<>();
             Map<String, Object> first = new LinkedHashMap<>();
             first.put("position", 1);
             first.put("code", "A1");
-            first.put("name", "Ледяной голубой");
-            first.put("rgb", List.of(140, 230, 255));
-            first.put("hex", "#8CE6FF");
+            first.put("name", "Неон жёлтый");
+            first.put("rgb", List.of(252, 238, 10));
+            first.put("hex", "#FCEE0A");
             sel.add(first);
             Map<String, Object> second = new LinkedHashMap<>();
             second.put("position", 2);
             second.put("code", "B1");
-            second.put("name", "Малина");
-            second.put("rgb", List.of(248, 38, 142));
-            second.put("hex", "#F8268E");
+            second.put("name", "Фиолетовый WB");
+            second.put("rgb", List.of(72, 17, 115));
+            second.put("hex", "#481173");
             sel.add(second);
             Map<String, Object> third = new LinkedHashMap<>();
             third.put("position", 3);
@@ -377,14 +377,14 @@ public final class DataSelfTest extends TestSuite {
             save(st, file);
             save(st, file);
             Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
-            eq("#8CE6FF", ((Map<String, Object>) root.get("main_color")).get("hex"), "initial save main");
+            eq("#FCEE0A", ((Map<String, Object>) root.get("main_color")).get("hex"), "initial save main");
             eq(0, ((List<Object>) root.get("selected_colors")).size(), "initial save selected empty");
             eq(0, ((List<Object>) root.get("palette")).size(), "palette empty in JSON");
 
-            st.setMainColor(PALETTE_SERVICE.resolve(255, 126, 74));
+            st.setMainColor(PALETTE_SERVICE.resolve(203, 17, 171));
             save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
-            eq("#FF7E4A", ((Map<String, Object>) root.get("main_color")).get("hex"), "main edit persisted immediately");
+            eq("#CB11AB", ((Map<String, Object>) root.get("main_color")).get("hex"), "main edit persisted immediately");
             eq("B2", ((Map<String, Object>) root.get("main_color")).get("code"), "palette code resolved in JSON");
 
             st.addSelected(PALETTE_SERVICE.all().get(0));
@@ -393,28 +393,28 @@ public final class DataSelfTest extends TestSuite {
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             List<Object> selected = (List<Object>) root.get("selected_colors");
             eq(2, selected.size(), "added colors persisted immediately");
-            eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "first added color in JSON");
-            eq("#9628D2", ((Map<String, Object>) selected.get(1)).get("hex"), "second added color in JSON");
+            eq("#FCEE0A", ((Map<String, Object>) selected.get(0)).get("hex"), "first added color in JSON");
+            eq("#E9C8FF", ((Map<String, Object>) selected.get(1)).get("hex"), "second added color in JSON");
 
             st.setMainColor(PALETTE_SERVICE.resolve(1, 2, 3));
             save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             eq("#010203", ((Map<String, Object>) root.get("main_color")).get("hex"), "picker edit persisted immediately");
             selected = (List<Object>) root.get("selected_colors");
-            eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "selected kept after main edit in JSON");
+            eq("#FCEE0A", ((Map<String, Object>) selected.get(0)).get("hex"), "selected kept after main edit in JSON");
 
             st.moveUp(1);
             save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             selected = (List<Object>) root.get("selected_colors");
-            eq("#9628D2", ((Map<String, Object>) selected.get(0)).get("hex"), "move persisted immediately");
+            eq("#E9C8FF", ((Map<String, Object>) selected.get(0)).get("hex"), "move persisted immediately");
 
             st.removeSelected(0);
             save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             selected = (List<Object>) root.get("selected_colors");
             eq(1, selected.size(), "remove persisted immediately");
-            eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "remaining color in JSON");
+            eq("#FCEE0A", ((Map<String, Object>) selected.get(0)).get("hex"), "remaining color in JSON");
 
             st.clearSelected();
             save(st, file);

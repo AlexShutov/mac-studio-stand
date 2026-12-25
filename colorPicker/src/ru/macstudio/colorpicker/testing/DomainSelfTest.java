@@ -25,7 +25,7 @@ public final class DomainSelfTest extends TestSuite {
     }
 
     public void run() {
-        test("palette has 18 colors in A/B/C groups, RGB/HEX/recognition consistent", this::testPalette);
+        test("palette has 24 colors in Cyberpunk/Wildberries/Azure/Spring groups, RGB/HEX consistent", this::testPalette);
         test("window numbering 1..44 maps to 4 corners x 11 windows and model names", this::testNumbering);
         test("3 colors / 10 windows repeat 1,2,3,1,2,3,1,2,3,1", this::testCycleThreeColorsTenWindows);
         test("3 colors / 44 windows: cyclic indices and counts 15/15/14", this::testCycleThreeColors44Windows);
@@ -41,32 +41,42 @@ public final class DomainSelfTest extends TestSuite {
     }
 
     private void testPalette() {
-        eq(18, PALETTE_SERVICE.all().size(), "palette size");
-        eq(3, PALETTE_SERVICE.groups().size(), "group count");
+        eq(24, PALETTE_SERVICE.all().size(), "palette size");
+        eq(4, PALETTE_SERVICE.groups().size(), "group count");
         for (ru.macstudio.colorpicker.domain.model.PaletteGroup g : PALETTE_SERVICE.groups()) {
             eq(6, g.colors().size(), "group " + g.code() + " size");
         }
+        eq("Киберпанк 2077", PALETTE_SERVICE.groups().get(0).title(), "group A title");
+        eq("Wildberries", PALETTE_SERVICE.groups().get(1).title(), "group B title");
+        eq("Лазурные оттенки", PALETTE_SERVICE.groups().get(2).title(), "group C title");
+        eq("Весенние свежие", PALETTE_SERVICE.groups().get(3).title(), "group D title");
         java.util.Set<Integer> rgbKeys = new java.util.HashSet<>();
         java.util.Set<String> codes = new java.util.HashSet<>();
         String[][] expected = {
-                {"A1", "Ледяной голубой", "140", "230", "255", "#8CE6FF"},
-                {"A2", "Электрик циан", "110", "238", "255", "#6EEEFF"},
-                {"A3", "Аква-свет", "150", "225", "255", "#96E1FF"},
-                {"A4", "Ледяной белый", "235", "250", "255", "#EBFAFF"},
-                {"A5", "Бледный PETG", "232", "244", "255", "#E8F4FF"},
-                {"A6", "Бледный TPU", "217", "242", "255", "#D9F2FF"},
-                {"B1", "Малина", "248", "38", "142", "#F8268E"},
-                {"B2", "Коралл", "255", "126", "74", "#FF7E4A"},
-                {"B3", "Розовый блик", "255", "80", "140", "#FF508C"},
-                {"B4", "Румянец кромки", "255", "210", "225", "#FFD2E1"},
-                {"B5", "Малиновый bloom", "255", "64", "155", "#FF409B"},
-                {"B6", "Фиолетовый bloom", "150", "40", "210", "#9628D2"},
-                {"C1", "Графитовая слива верх", "62", "46", "78", "#3E2E4E"},
-                {"C2", "Графитовая полоса", "78", "60", "98", "#4E3C62"},
-                {"C3", "Тёмно-пурпурная кромка", "120", "40", "120", "#782878"},
-                {"C4", "Фиолетовая кромка", "150", "120", "190", "#9678BE"},
-                {"C5", "Графит стенки", "72", "84", "100", "#485464"},
-                {"C6", "Островок / деталь", "96", "108", "122", "#606C7A"}
+                {"A1", "Неон жёлтый", "252", "238", "10", "#FCEE0A"},
+                {"A2", "Кибер-циан", "0", "240", "255", "#00F0FF"},
+                {"A3", "Неон маджента", "255", "42", "109", "#FF2A6D"},
+                {"A4", "Неон фиолетовый", "176", "38", "255", "#B026FF"},
+                {"A5", "Неон зелёный", "0", "255", "156", "#00FF9C"},
+                {"A6", "Неон оранжевый", "255", "107", "0", "#FF6B00"},
+                {"B1", "Фиолетовый WB", "72", "17", "115", "#481173"},
+                {"B2", "Маджента WB", "203", "17", "171", "#CB11AB"},
+                {"B3", "Ягодный розовый", "255", "46", "154", "#FF2E9A"},
+                {"B4", "Сиреневая упаковка", "168", "85", "247", "#A855F7"},
+                {"B5", "Брусничный", "214", "51", "108", "#D6336C"},
+                {"B6", "Светлая сирень", "233", "200", "255", "#E9C8FF"},
+                {"C1", "Лазурный", "0", "127", "255", "#007FFF"},
+                {"C2", "Светло-лазурный", "63", "169", "245", "#3FA9F5"},
+                {"C3", "Небесно-лазурный", "110", "198", "255", "#6EC6FF"},
+                {"C4", "Бледно-лазурный", "179", "229", "252", "#B3E5FC"},
+                {"C5", "Глубокий лазурный", "30", "111", "168", "#1E6FA8"},
+                {"C6", "Лазурная бирюза", "0", "168", "204", "#00A8CC"},
+                {"D1", "Весенняя зелень", "126", "217", "87", "#7ED957"},
+                {"D2", "Свежая мята", "124", "245", "192", "#7CF5C0"},
+                {"D3", "Свежий лимон", "239", "255", "107", "#EFFF6B"},
+                {"D4", "Яблочный", "168", "224", "99", "#A8E063"},
+                {"D5", "Весенний цвет", "255", "183", "213", "#FFB7D5"},
+                {"D6", "Свежая аква", "107", "240", "224", "#6BF0E0"}
         };
         for (int i = 0; i < expected.length; i++) {
             AppColor c = PALETTE_SERVICE.all().get(i);
@@ -405,9 +415,9 @@ public final class DomainSelfTest extends TestSuite {
         eq(b2, st.getSelectedColors().get(1), "second selected swatch keeps preset");
         eq(b6, st.getSelectedColors().get(2), "third selected swatch keeps preset");
 
-        eq("#8CE6FF", PALETTE_SERVICE.findByRgb(a1.r, a1.g, a1.b).hex(), "palette A1 unchanged");
-        eq("#FF7E4A", PALETTE_SERVICE.findByRgb(b2.r, b2.g, b2.b).hex(), "palette B2 unchanged");
-        eq("#9628D2", PALETTE_SERVICE.findByRgb(b6.r, b6.g, b6.b).hex(), "palette B6 unchanged");
+        eq("#FCEE0A", PALETTE_SERVICE.findByRgb(a1.r, a1.g, a1.b).hex(), "palette A1 unchanged");
+        eq("#CB11AB", PALETTE_SERVICE.findByRgb(b2.r, b2.g, b2.b).hex(), "palette B2 unchanged");
+        eq("#E9C8FF", PALETTE_SERVICE.findByRgb(b6.r, b6.g, b6.b).hex(), "palette B6 unchanged");
         for (AppColor p : PALETTE_SERVICE.all()) {
             eq(p, PALETTE_SERVICE.resolve(p.r, p.g, p.b), "palette preset immutable and resolvable: " + p.code);
         }
@@ -458,7 +468,7 @@ public final class DomainSelfTest extends TestSuite {
         repo.loaded = null;
         service.loadOrDefault();
         service.selectSmall(0);
-        AppColor picked = service.copyPalettePreset(255, 126, 74);
+        AppColor picked = service.copyPalettePreset(203, 17, 171);
         eq(b2, picked, "palette preset resolved");
         eq("B2", picked.code, "palette code preserved");
         eq(SwatchSelection.Kind.NONE, service.state().selectionKind(), "palette click clears selection");

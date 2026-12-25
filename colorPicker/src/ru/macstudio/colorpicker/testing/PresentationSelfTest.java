@@ -154,7 +154,7 @@ public final class PresentationSelfTest extends TestSuite {
         PaletteCard card = new PaletteCard(PALETTE_SERVICE.all(), c -> {
         });
         eq(206, card.getPreferredSize().width, "palette card preferred width");
-        eq(18, PALETTE_SERVICE.all().size(), "18 presets in palette strip");
+        eq(24, PALETTE_SERVICE.all().size(), "24 presets in palette strip (4 themes)");
     }
 
     private void testAssignmentCard() throws IOException {
@@ -324,7 +324,7 @@ public final class PresentationSelfTest extends TestSuite {
                     "round-trip palette color " + c.code + " -> " + back[0] + "," + back[1] + "," + back[2]);
         }
 
-        ColorPickerPanel panel = new ColorPickerPanel(PALETTE_SERVICE.resolve(248, 38, 142));
+        ColorPickerPanel panel = new ColorPickerPanel(PALETTE_SERVICE.resolve(0, 240, 255));
         float hueBefore = panel.getHueDegrees();
         panel.setColor(PALETTE_SERVICE.resolve(128, 128, 128));
         eq(hueBefore, panel.getHueDegrees(), "gray keeps chosen hue");
@@ -485,7 +485,7 @@ public final class PresentationSelfTest extends TestSuite {
             check(vm.selectedColors().isEmpty(), "selected empty");
             check(!vm.mainSelected(), "main not selected at start");
             eq(-1, vm.selectedSmallIndex(), "small index none at start");
-            eq(18, vm.paletteColors().size(), "vm has 18 palette presets");
+            eq(24, vm.paletteColors().size(), "vm has 24 palette presets");
             eq(44, vm.assignment().size(), "vm has hidden assignment 44 windows");
             check(vm.fallbackCycle(), "fallback cycle at start");
             eq(1, vm.cycleLength(), "cycle length 1");
@@ -566,7 +566,7 @@ public final class PresentationSelfTest extends TestSuite {
             eq(PALETTE_SERVICE.all().get(7), vm.paletteColors().get(7), "palette preset unchanged");
             eq(savesBefore + 1, h.repo.saves, "palette click persists immediately");
             Map<String, Object> json = readJson(h.file);
-            eq("#FF7E4A", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main updated");
+            eq("#CB11AB", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main updated");
             eq("B2", ((Map<String, Object>) json.get("main_color")).get("code"), "file main code");
             check(((List<Object>) json.get("palette")).isEmpty(), "file palette still []");
             eq(2, ((List<Object>) json.get("selected_colors")).size(), "file selected unchanged");
@@ -646,10 +646,10 @@ public final class PresentationSelfTest extends TestSuite {
             eq(210f, vm.hsv().hue(), "vm hsv hue");
             eq(0.6f, vm.hsv().saturation(), "vm hsv saturation");
             eq(0.8f, vm.hsv().value(), "vm hsv value");
-            eq(PALETTE_SERVICE.all().get(7), PALETTE_SERVICE.findByRgb(255, 126, 74), "palette preset unchanged");
+            eq(PALETTE_SERVICE.all().get(7), PALETTE_SERVICE.findByRgb(203, 17, 171), "palette preset unchanged");
             eq(saves0 + 1, h.repo.saves, "picker edit persists when changed");
             Map<String, Object> json = readJson(h.file);
-            eq("#F8268E", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main unchanged");
+            eq("#481173", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main unchanged");
             eq("#112233", ((Map<String, Object>) ((List<Object>) json.get("selected_colors")).get(1)).get("hex"),
                     "file selected slot edited");
             eq(StatusMessage.Level.OK, h.view.lastStatus.level(), "picker edit saved status");
@@ -664,9 +664,9 @@ public final class PresentationSelfTest extends TestSuite {
             eq(b1, h.controller.viewModel().mainColor(), "gray edit keeps main");
             eq(saves0 + 2, h.repo.saves, "gray change persisted");
 
-            h.controller.onPickerColorChanged(AppColor.rgb(248, 38, 142), 330f, 85f, 97f);
+            h.controller.onPickerColorChanged(AppColor.rgb(72, 17, 115), 330f, 85f, 97f);
             eq("B1", h.controller.viewModel().editedColor().code, "picker color recognized as palette B1");
-            eq("Малина", h.controller.viewModel().editedColor().name, "palette name preserved");
+            eq("Фиолетовый WB", h.controller.viewModel().editedColor().name, "palette name preserved");
             eq(b1, h.controller.viewModel().mainColor(), "preset edit still keeps main");
             eq("B1", h.controller.viewModel().selectedColors().get(1).code, "selected slot got palette resolution");
             eq(saves0 + 3, h.repo.saves, "preset color change persisted");
@@ -701,22 +701,22 @@ public final class PresentationSelfTest extends TestSuite {
             eq("HEX должен быть вида #RRGGBB — оставлено прежнее значение #112233", h.view.lastStatus.text(),
                     "bad HEX message");
 
-            h.controller.onHexSubmitted("#FF7E4A");
+            h.controller.onHexSubmitted("#CB11AB");
             eq("B2", h.controller.viewModel().mainColor().code, "HEX recognized as palette B2");
             eq(saves + 2, h.repo.saves, "HEX palette persists");
             float hueB2 = h.controller.viewModel().hsv().hue();
-            float expectedHue = HsvColor.rgbToHsv(255, 126, 74)[0];
+            float expectedHue = HsvColor.rgbToHsv(203, 17, 171)[0];
             check(Math.abs(hueB2 - expectedHue) < 0.01f, "HSV updated from palette color: " + hueB2);
 
             h.controller.onRgbSubmitted("300", "-5", "abc");
             ColorPickerViewModel vm = h.controller.viewModel();
             eq(255, vm.mainColor().r, "RGB R clamped 255");
             eq(0, vm.mainColor().g, "RGB G clamped 0");
-            eq(74, vm.mainColor().b, "RGB B invalid -> fallback 74");
+            eq(171, vm.mainColor().b, "RGB B invalid -> fallback 171");
             eq(saves + 3, h.repo.saves, "RGB change persists");
             check(vm.selectedColors().isEmpty(), "RGB edit does not create list items");
 
-            h.controller.onRgbSubmitted("255", "126", "74");
+            h.controller.onRgbSubmitted("203", "17", "171");
             eq("B2", h.controller.viewModel().mainColor().code, "RGB back to palette B2 recognized");
             eq(saves + 4, h.repo.saves, "RGB palette persists");
 
@@ -786,7 +786,7 @@ public final class PresentationSelfTest extends TestSuite {
             eq(saves + 2, h.repo.saves, "add persists immediately");
             check(h.view.lastStatus.text().contains("добавлен в список (позиция 2 из 2)"), "add status text");
             eq(2, ((List<Object>) readJson(h.file).get("selected_colors")).size(), "file selected 2 after add");
-            eq("#FF7E4A", ((Map<String, Object>) readJson(h.file).get("main_color")).get("hex"), "file main stays B2");
+            eq("#CB11AB", ((Map<String, Object>) readJson(h.file).get("main_color")).get("hex"), "file main stays B2");
 
             // select added swatch then move up -> selection follows, no save on plain select
             int savesAfterAdd = h.repo.saves;
@@ -800,7 +800,7 @@ public final class PresentationSelfTest extends TestSuite {
             eq(0, vm.selectedSmallIndex(), "selection follows moved element");
             eq(b2, vm.editedColor(), "edited color follows selection");
             eq(savesAfterAdd + 1, h.repo.saves, "move persists");
-            eq("#FF7E4A", ((Map<String, Object>) ((List<Object>) readJson(h.file).get("selected_colors")).get(0)).get("hex"),
+            eq("#CB11AB", ((Map<String, Object>) ((List<Object>) readJson(h.file).get("selected_colors")).get(0)).get("hex"),
                     "file order after move");
 
             int savesBeforeNoMove = h.repo.saves;
@@ -868,7 +868,7 @@ public final class PresentationSelfTest extends TestSuite {
             eq(custom, vm.editedColor(), "edited slot stays selected");
             eq(saves + 2, h.repo.saves, "new slot edit persists");
             Map<String, Object> json = readJson(h.file);
-            eq("#8CE6FF", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main still A1");
+            eq("#FCEE0A", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main still A1");
             eq("#112233", ((Map<String, Object>) ((List<Object>) json.get("selected_colors")).get(0)).get("hex"),
                     "file new slot custom");
 

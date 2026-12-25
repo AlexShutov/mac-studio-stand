@@ -5,28 +5,41 @@ import java.util.List;
 import ru.macstudio.colorpicker.domain.model.PaletteColor;
 import ru.macstudio.colorpicker.domain.port.PaletteSource;
 
-/** Встроенная палитра проекта: 18 пресетов групп A/B/C (данные приложения). */
+/**
+ * Встроенная палитра проекта: 24 пресета четырёх тем — Киберпанк 2077, Wildberries,
+ * лазурные оттенки и весенние свежие цвета (данные приложения).
+ */
 public final class BuiltInPaletteSource implements PaletteSource {
 
     private static final List<PaletteColor> ENTRIES = List.of(
-            new PaletteColor("A", "A1", "Ледяной голубой", 140, 230, 255),
-            new PaletteColor("A", "A2", "Электрик циан", 110, 238, 255),
-            new PaletteColor("A", "A3", "Аква-свет", 150, 225, 255),
-            new PaletteColor("A", "A4", "Ледяной белый", 235, 250, 255),
-            new PaletteColor("A", "A5", "Бледный PETG", 232, 244, 255),
-            new PaletteColor("A", "A6", "Бледный TPU", 217, 242, 255),
-            new PaletteColor("B", "B1", "Малина", 248, 38, 142),
-            new PaletteColor("B", "B2", "Коралл", 255, 126, 74),
-            new PaletteColor("B", "B3", "Розовый блик", 255, 80, 140),
-            new PaletteColor("B", "B4", "Румянец кромки", 255, 210, 225),
-            new PaletteColor("B", "B5", "Малиновый bloom", 255, 64, 155),
-            new PaletteColor("B", "B6", "Фиолетовый bloom", 150, 40, 210),
-            new PaletteColor("C", "C1", "Графитовая слива верх", 62, 46, 78),
-            new PaletteColor("C", "C2", "Графитовая полоса", 78, 60, 98),
-            new PaletteColor("C", "C3", "Тёмно-пурпурная кромка", 120, 40, 120),
-            new PaletteColor("C", "C4", "Фиолетовая кромка", 150, 120, 190),
-            new PaletteColor("C", "C5", "Графит стенки", 72, 84, 100),
-            new PaletteColor("C", "C6", "Островок / деталь", 96, 108, 122));
+            // A — Киберпанк 2077
+            new PaletteColor("A", "A1", "Неон жёлтый", 252, 238, 10),
+            new PaletteColor("A", "A2", "Кибер-циан", 0, 240, 255),
+            new PaletteColor("A", "A3", "Неон маджента", 255, 42, 109),
+            new PaletteColor("A", "A4", "Неон фиолетовый", 176, 38, 255),
+            new PaletteColor("A", "A5", "Неон зелёный", 0, 255, 156),
+            new PaletteColor("A", "A6", "Неон оранжевый", 255, 107, 0),
+            // B — Wildberries
+            new PaletteColor("B", "B1", "Фиолетовый WB", 72, 17, 115),
+            new PaletteColor("B", "B2", "Маджента WB", 203, 17, 171),
+            new PaletteColor("B", "B3", "Ягодный розовый", 255, 46, 154),
+            new PaletteColor("B", "B4", "Сиреневая упаковка", 168, 85, 247),
+            new PaletteColor("B", "B5", "Брусничный", 214, 51, 108),
+            new PaletteColor("B", "B6", "Светлая сирень", 233, 200, 255),
+            // C — Лазурные оттенки
+            new PaletteColor("C", "C1", "Лазурный", 0, 127, 255),
+            new PaletteColor("C", "C2", "Светло-лазурный", 63, 169, 245),
+            new PaletteColor("C", "C3", "Небесно-лазурный", 110, 198, 255),
+            new PaletteColor("C", "C4", "Бледно-лазурный", 179, 229, 252),
+            new PaletteColor("C", "C5", "Глубокий лазурный", 30, 111, 168),
+            new PaletteColor("C", "C6", "Лазурная бирюза", 0, 168, 204),
+            // D — Весенние свежие цвета
+            new PaletteColor("D", "D1", "Весенняя зелень", 126, 217, 87),
+            new PaletteColor("D", "D2", "Свежая мята", 124, 245, 192),
+            new PaletteColor("D", "D3", "Свежий лимон", 239, 255, 107),
+            new PaletteColor("D", "D4", "Яблочный", 168, 224, 99),
+            new PaletteColor("D", "D5", "Весенний цвет", 255, 183, 213),
+            new PaletteColor("D", "D6", "Свежая аква", 107, 240, 224));
 
     @Override
     public List<PaletteColor> entries() {
