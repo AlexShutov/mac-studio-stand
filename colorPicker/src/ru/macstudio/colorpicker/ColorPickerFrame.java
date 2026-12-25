@@ -38,13 +38,19 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
+
+import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.Assignment;
+import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.SwatchSelection;
+import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Главное окно приложения «Color Picker» в тёмной теме проекта. */
 public final class ColorPickerFrame extends JFrame {
     private static final boolean SHOW_ASSIGNMENT = false;
 
     private final ColorState state;
+    private final PaletteService paletteService;
     private final Path outputPath;
     private final boolean loadedExisting;
     private final String initialMessage;
@@ -76,9 +82,11 @@ public final class ColorPickerFrame extends JFrame {
     private final SwatchSelection selection = new SwatchSelection();
     private boolean syncing;
 
-    public ColorPickerFrame(ColorState state, Path outputPath, boolean loadedExisting, String initialMessage) {
+    public ColorPickerFrame(ColorState state, PaletteService paletteService, Path outputPath,
+                            boolean loadedExisting, String initialMessage) {
         super("Mac Studio · Color Picker — цвета 44 окон");
         this.state = state;
+        this.paletteService = paletteService;
         this.outputPath = outputPath;
         this.loadedExisting = loadedExisting;
         this.initialMessage = initialMessage;
@@ -176,7 +184,7 @@ public final class ColorPickerFrame extends JFrame {
 
         JPanel grid = new JPanel(new GridLayout(0, PALETTE_COLUMNS, PALETTE_GAP, PALETTE_GAP));
         grid.setOpaque(false);
-        for (AppColor c : Palette.ALL) {
+        for (AppColor c : paletteService.all()) {
             grid.add(new UiComponents.PaletteSwatch(c, () -> onPaletteSwatchClicked(c)));
         }
         JScrollPane paletteScroll = new JScrollPane(new PaletteStrip(grid),
@@ -226,7 +234,7 @@ public final class ColorPickerFrame extends JFrame {
     }
 
     private void onPaletteSwatchClicked(AppColor preset) {
-        AppColor picked = AppColor.rgb(preset.r, preset.g, preset.b);
+        AppColor picked = paletteService.resolve(preset.r, preset.g, preset.b);
         state.setMainColor(picked);
         selection.onPaletteClick();
         refreshSelectionVisuals();
@@ -547,12 +555,13 @@ public final class ColorPickerFrame extends JFrame {
         if (syncing || c == null) {
             return;
         }
-        boolean changed = !state.getMainColor().sameRgb(c);
-        state.setMainColor(c);
+        AppColor resolved = paletteService.resolve(c.r, c.g, c.b);
+        boolean changed = !state.getMainColor().sameRgb(resolved);
+        state.setMainColor(resolved);
         applyMainColorToControls();
         updateAssignment();
         if (changed) {
-            persistNow("Текущий цвет: " + c.fullLabel() + " " + c.hex());
+            persistNow("Текущий цвет: " + resolved.fullLabel() + " " + resolved.hex());
         }
     }
 
@@ -560,7 +569,7 @@ public final class ColorPickerFrame extends JFrame {
         if (syncing) {
             return;
         }
-        AppColor parsed = AppColor.fromHex(hexField.getText());
+        AppColor parsed = paletteService.fromHex(hexField.getText());
         if (parsed == null) {
             hexField.setText(state.getMainColor().hex());
             statusWarn("HEX должен быть вида #RRGGBB — оставлено прежнее значение " + state.getMainColor().hex());
@@ -577,7 +586,7 @@ public final class ColorPickerFrame extends JFrame {
         int r = readClampedField(rField, cur.r, 0, 255);
         int g = readClampedField(gField, cur.g, 0, 255);
         int b = readClampedField(bField, cur.b, 0, 255);
-        commitMainColor(AppColor.rgb(r, g, b));
+        commitMainColor(paletteService.resolve(r, g, b));
     }
 
     private void commitHsvFields() {

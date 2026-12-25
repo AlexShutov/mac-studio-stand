@@ -4,6 +4,11 @@ import javax.swing.SwingUtilities;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
+import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
+import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.service.PaletteService;
+
 /**
  * Точка входа.
  * Без аргументов — GUI; --test — автономные проверки логики без GUI;
@@ -51,14 +56,15 @@ public final class ColorPickerApp {
         if (test) {
             System.exit(SelfTest.run());
         }
+        PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
         if (example) {
             Path examplePath = (outArg != null && !outArg.isBlank())
                     ? Paths.get(outArg.trim()).toAbsolutePath().normalize()
                     : Paths.get(System.getProperty("user.dir"), "colors.example.json").toAbsolutePath().normalize();
-            ColorState st = new ColorState(AppColor.rgb(248, 38, 142));   // B1 Малина — основной
-            st.addSelected(AppColor.rgb(140, 230, 255));                 // A1 Ледяной голубой
-            st.addSelected(AppColor.rgb(255, 126, 74));                  // B2 Коралл
-            st.addSelected(AppColor.rgb(150, 40, 210));                  // B6 Фиолетовый bloom
+            ColorState st = new ColorState(paletteService.resolve(248, 38, 142));   // B1 Малина — основной
+            st.addSelected(paletteService.resolve(140, 230, 255));                 // A1 Ледяной голубой
+            st.addSelected(paletteService.resolve(255, 126, 74));                  // B2 Коралл
+            st.addSelected(paletteService.resolve(150, 40, 210));                  // B6 Фиолетовый bloom
             try {
                 Path saved = ColorStore.save(st, examplePath);
                 System.out.println("Example written: " + saved + " (cycle: 3 colors, 44 windows)");
@@ -77,14 +83,14 @@ public final class ColorPickerApp {
         boolean loadedExisting = false;
         String loadMessage = null;
         try {
-            state = ColorStore.load(outputPath);
+            state = ColorStore.load(outputPath, paletteService);
             loadedExisting = state != null;
         } catch (Exception ex) {
             loadMessage = "Не удалось прочитать " + outputPath + ": " + ex.getMessage()
                     + " · используется цвет по умолчанию";
         }
         if (state == null) {
-            state = new ColorState(Palette.ALL.get(0));
+            state = new ColorState(paletteService.defaultColor());
         }
 
         try {
@@ -97,8 +103,10 @@ public final class ColorPickerApp {
         final Path finalOutputPath = outputPath;
         final boolean finalLoaded = loadedExisting;
         final String finalMessage = loadMessage;
+        final PaletteService finalPalette = paletteService;
         SwingUtilities.invokeLater(() -> {
-            ColorPickerFrame frame = new ColorPickerFrame(initialState, finalOutputPath, finalLoaded, finalMessage);
+            ColorPickerFrame frame = new ColorPickerFrame(initialState, finalPalette, finalOutputPath,
+                    finalLoaded, finalMessage);
             frame.setVisible(true);
         });
     }

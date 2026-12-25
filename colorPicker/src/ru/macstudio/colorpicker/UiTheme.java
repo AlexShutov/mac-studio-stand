@@ -1,5 +1,7 @@
 package ru.macstudio.colorpicker;
 
+import ru.macstudio.colorpicker.domain.model.AppColor;
+
 import com.formdev.flatlaf.FlatDarkLaf;
 
 import javax.swing.JDialog;

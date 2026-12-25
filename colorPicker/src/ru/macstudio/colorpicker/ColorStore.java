@@ -15,6 +15,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.Assignment;
+import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.service.PaletteService;
+
 /** Сохранение и загрузка colors.json, устойчивые к отсутствию файла и к мусору в нём. */
 public final class ColorStore {
     public static final String SCHEMA = "macstudio.colorpicker.colors";
@@ -135,7 +140,7 @@ public final class ColorStore {
     }
 
     /** Читает colors.json. Возвращает null, если файла нет. Бросает IOException при ошибке формата. */
-    public static ColorState load(Path path) throws IOException {
+    public static ColorState load(Path path, PaletteService paletteService) throws IOException {
         if (path == null || !Files.exists(path)) {
             return null;
         }
@@ -144,15 +149,15 @@ public final class ColorStore {
         if (!(rootObj instanceof Map<?, ?> root)) {
             throw new IOException("Ожидался JSON-объект в корне файла");
         }
-        AppColor main = readColor(root.get("main_color"));
+        AppColor main = readColor(root.get("main_color"), paletteService);
         if (main == null) {
-            main = Palette.ALL.get(0);
+            main = paletteService.defaultColor();
         }
         List<AppColor> selected = new ArrayList<>();
         Object selectedObj = root.get("selected_colors");
         if (selectedObj instanceof List<?> list) {
             for (Object item : list) {
-                AppColor c = readColor(item);
+                AppColor c = readColor(item, paletteService);
                 if (c != null && selected.stream().noneMatch(x -> x.sameRgb(c))) {
                     selected.add(c);
                 }
@@ -163,7 +168,7 @@ public final class ColorStore {
         return state;
     }
 
-    private static AppColor readColor(Object node) {
+    private static AppColor readColor(Object node, PaletteService paletteService) {
         if (!(node instanceof Map<?, ?> map)) {
             return null;
         }
@@ -173,12 +178,12 @@ public final class ColorStore {
             Integer g = toInt(list.get(1));
             Integer b = toInt(list.get(2));
             if (r != null && g != null && b != null && inRange(r) && inRange(g) && inRange(b)) {
-                return AppColor.rgb(r, g, b);
+                return paletteService.resolve(r, g, b);
             }
         }
         Object hexObj = map.get("hex");
         if (hexObj instanceof String hex) {
-            return AppColor.fromHex(hex);
+            return paletteService.fromHex(hex);
         }
         return null;
     }

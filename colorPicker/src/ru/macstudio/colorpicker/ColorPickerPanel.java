@@ -1,5 +1,8 @@
 package ru.macstudio.colorpicker;
 
+import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.HsvColor;
+
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -74,7 +77,7 @@ public final class ColorPickerPanel extends JPanel {
         boolean same = color != null && color.sameRgb(c);
         color = c;
         if (!same) {
-            float[] hsv = rgbToHsv(c.r, c.g, c.b);
+            float[] hsv = HsvColor.rgbToHsv(c.r, c.g, c.b);
             sat = hsv[1];
             val = hsv[2];
             if (sat > 1e-5f && val > 1e-5f) {
@@ -90,7 +93,7 @@ public final class ColorPickerPanel extends JPanel {
         hue = clamp(hDeg, 0f, 360f);
         sat = clamp(sPct, 0f, 100f) / 100f;
         val = clamp(vPct, 0f, 100f) / 100f;
-        int[] rgb = hsvToRgb(hue, sat, val);
+        int[] rgb = HsvColor.hsvToRgb(hue, sat, val);
         color = AppColor.rgb(rgb[0], rgb[1], rgb[2]);
         canvas.repaint();
         hueBar.repaint();
@@ -127,7 +130,7 @@ public final class ColorPickerPanel extends JPanel {
     }
 
     private void emitFromHsv() {
-        int[] rgb = hsvToRgb(hue, sat, val);
+        int[] rgb = HsvColor.hsvToRgb(hue, sat, val);
         color = AppColor.rgb(rgb[0], rgb[1], rgb[2]);
         canvas.repaint();
         hueBar.repaint();
@@ -158,74 +161,6 @@ public final class ColorPickerPanel extends JPanel {
 
     static float clamp(float v, float min, float max) {
         return v < min ? min : (v > max ? max : v);
-    }
-
-    /** RGB 0..255 -> HSV: [hue 0..360, sat 0..1, val 0..1]. */
-    public static float[] rgbToHsv(int r, int g, int b) {
-        float rf = AppColor.clamp(r) / 255f;
-        float gf = AppColor.clamp(g) / 255f;
-        float bf = AppColor.clamp(b) / 255f;
-        float max = Math.max(rf, Math.max(gf, bf));
-        float min = Math.min(rf, Math.min(gf, bf));
-        float d = max - min;
-        float h = 0f;
-        if (d > 1e-7f) {
-            if (max == rf) {
-                h = 60f * (((gf - bf) / d) % 6f);
-            } else if (max == gf) {
-                h = 60f * ((bf - rf) / d + 2f);
-            } else {
-                h = 60f * ((rf - gf) / d + 4f);
-            }
-            if (h < 0f) {
-                h += 360f;
-            }
-        }
-        float s = max <= 1e-7f ? 0f : d / max;
-        return new float[]{h, s, max};
-    }
-
-    /** HSV (hue 0..360, sat/val 0..1) -> RGB 0..255. */
-    public static int[] hsvToRgb(float h, float s, float v) {
-        float hh = ((h % 360f) + 360f) % 360f;
-        float ss = clamp(s, 0f, 1f);
-        float vv = clamp(v, 0f, 1f);
-        float c = vv * ss;
-        float x = c * (1f - Math.abs((hh / 60f) % 2f - 1f));
-        float m = vv - c;
-        float r1;
-        float g1;
-        float b1;
-        if (hh < 60f) {
-            r1 = c;
-            g1 = x;
-            b1 = 0f;
-        } else if (hh < 120f) {
-            r1 = x;
-            g1 = c;
-            b1 = 0f;
-        } else if (hh < 180f) {
-            r1 = 0f;
-            g1 = c;
-            b1 = x;
-        } else if (hh < 240f) {
-            r1 = 0f;
-            g1 = x;
-            b1 = c;
-        } else if (hh < 300f) {
-            r1 = x;
-            g1 = 0f;
-            b1 = c;
-        } else {
-            r1 = c;
-            g1 = 0f;
-            b1 = x;
-        }
-        return new int[]{
-                AppColor.clamp(Math.round((r1 + m) * 255f)),
-                AppColor.clamp(Math.round((g1 + m) * 255f)),
-                AppColor.clamp(Math.round((b1 + m) * 255f))
-        };
     }
 
     private static final class SvCanvas extends JComponent {
@@ -308,7 +243,7 @@ public final class ColorPickerPanel extends JPanel {
             int cw = Math.max(1, w - 2 * PAD);
             int ch = Math.max(1, h - 2 * PAD);
             Shape shape = UiComponents.rr(PAD, PAD, cw, ch, 10);
-            int[] pureRgb = hsvToRgb(owner.hue, 1f, 1f);
+            int[] pureRgb = HsvColor.hsvToRgb(owner.hue, 1f, 1f);
             Color pure = new Color(pureRgb[0], pureRgb[1], pureRgb[2]);
 
             Graphics2D clip = (Graphics2D) g2.create();

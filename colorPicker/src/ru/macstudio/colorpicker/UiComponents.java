@@ -1,5 +1,9 @@
 package ru.macstudio.colorpicker;
 
+import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.Assignment;
+import ru.macstudio.colorpicker.domain.model.PaletteGroup;
+
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -424,10 +428,10 @@ public final class UiComponents {
 
     /** Заголовок группы палитры A/B/C. */
     public static class GroupHeader extends JComponent {
-        private final Palette.Group group;
+        private final PaletteGroup group;
         private final Color accent;
 
-        public GroupHeader(Palette.Group group) {
+        public GroupHeader(PaletteGroup group) {
             this.group = group;
             this.accent = paletteAccent(group.code());
             setPreferredSize(new Dimension(300, 44));

@@ -13,8 +13,19 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
+import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.Assignment;
+import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.domain.model.PaletteGroup;
+import ru.macstudio.colorpicker.domain.model.SwatchSelection;
+import ru.macstudio.colorpicker.domain.service.PaletteService;
+
 /** Автономные проверки логики без GUI: java -jar color-picker.jar --test */
 public final class SelfTest {
+    private static final PaletteService PALETTE_SERVICE =
+            new PaletteService(new BuiltInPaletteSource());
     private static int tests;
     private static int passed;
     private static final List<String> failures = new ArrayList<>();
@@ -89,9 +100,9 @@ public final class SelfTest {
     }
 
     private static void testPalette() {
-        eq(18, Palette.ALL.size(), "palette size");
-        eq(3, Palette.GROUPS.size(), "group count");
-        for (Palette.Group g : Palette.GROUPS) {
+        eq(18, PALETTE_SERVICE.all().size(), "palette size");
+        eq(3, PALETTE_SERVICE.groups().size(), "group count");
+        for (PaletteGroup g : PALETTE_SERVICE.groups()) {
             eq(6, g.colors().size(), "group " + g.code() + " size");
         }
         java.util.Set<Integer> rgbKeys = new java.util.HashSet<>();
@@ -117,7 +128,7 @@ public final class SelfTest {
                 {"C6", "Островок / деталь", "96", "108", "122", "#606C7A"}
         };
         for (int i = 0; i < expected.length; i++) {
-            AppColor c = Palette.ALL.get(i);
+            AppColor c = PALETTE_SERVICE.all().get(i);
             eq(expected[i][0], c.code, "code at " + i);
             eq(expected[i][1], c.name, "name at " + i);
             eq(Integer.parseInt(expected[i][2]), c.r, "R at " + i);
@@ -126,11 +137,11 @@ public final class SelfTest {
             eq(expected[i][5], c.hex(), "hex at " + i);
             check(rgbKeys.add((c.r << 16) | (c.g << 8) | c.b), "duplicate RGB in palette: " + c);
             check(codes.add(c.code), "duplicate code in palette: " + c.code);
-            check(Palette.findByRgb(c.r, c.g, c.b) == c, "findByRgb must return palette entry for " + c.code);
-            eq(c, AppColor.rgb(c.r, c.g, c.b), "AppColor.rgb must resolve palette entry " + c.code);
-            eq(c, AppColor.fromHex(c.hex()), "fromHex roundtrip for " + c.code);
+            check(PALETTE_SERVICE.findByRgb(c.r, c.g, c.b) == c, "findByRgb must return palette entry for " + c.code);
+            eq(c, PALETTE_SERVICE.resolve(c.r, c.g, c.b), "AppColor.rgb must resolve palette entry " + c.code);
+            eq(c, PALETTE_SERVICE.fromHex(c.hex()), "fromHex roundtrip for " + c.code);
         }
-        AppColor custom = AppColor.rgb(1, 2, 3);
+        AppColor custom = PALETTE_SERVICE.resolve(1, 2, 3);
         check(!custom.isPalette(), "custom color must not be palette");
         eq("Пользовательский", custom.displayName(), "custom name");
         eq("#010203", custom.hex(), "custom hex");
@@ -168,11 +179,11 @@ public final class SelfTest {
     }
 
     private static void testCycleThreeColorsTenWindows() {
-        AppColor c0 = Palette.ALL.get(6); // B1
-        AppColor c1 = Palette.ALL.get(0); // A1
-        AppColor c2 = Palette.ALL.get(11); // B6
+        AppColor c0 = PALETTE_SERVICE.all().get(6); // B1
+        AppColor c1 = PALETTE_SERVICE.all().get(0); // A1
+        AppColor c2 = PALETTE_SERVICE.all().get(11); // B6
         List<AppColor> cycle = List.of(c0, c1, c2);
-        List<Assignment.Entry> entries = Assignment.assign(cycle, Palette.ALL.get(7));
+        List<Assignment.Entry> entries = Assignment.assign(cycle, PALETTE_SERVICE.all().get(7));
         int[] expectedIndices = {0, 1, 2, 0, 1, 2, 0, 1, 2, 0};
         for (int w = 1; w <= 10; w++) {
             Assignment.Entry e = entries.get(w - 1);
@@ -183,8 +194,8 @@ public final class SelfTest {
     }
 
     private static void testCycleThreeColors44Windows() {
-        List<AppColor> cycle = List.of(Palette.ALL.get(6), Palette.ALL.get(0), Palette.ALL.get(11));
-        List<Assignment.Entry> entries = Assignment.assign(cycle, Palette.ALL.get(7));
+        List<AppColor> cycle = List.of(PALETTE_SERVICE.all().get(6), PALETTE_SERVICE.all().get(0), PALETTE_SERVICE.all().get(11));
+        List<Assignment.Entry> entries = Assignment.assign(cycle, PALETTE_SERVICE.all().get(7));
         eq(44, entries.size(), "assignment size");
         int[] counts = new int[3];
         for (int w = 1; w <= 44; w++) {
@@ -207,8 +218,8 @@ public final class SelfTest {
     }
 
     private static void testCycleFiveColors() {
-        List<AppColor> cycle = List.of(Palette.ALL.get(0), Palette.ALL.get(1), Palette.ALL.get(6), Palette.ALL.get(7), Palette.ALL.get(11));
-        List<Assignment.Entry> entries = Assignment.assign(cycle, Palette.ALL.get(4));
+        List<AppColor> cycle = List.of(PALETTE_SERVICE.all().get(0), PALETTE_SERVICE.all().get(1), PALETTE_SERVICE.all().get(6), PALETTE_SERVICE.all().get(7), PALETTE_SERVICE.all().get(11));
+        List<Assignment.Entry> entries = Assignment.assign(cycle, PALETTE_SERVICE.all().get(4));
         eq(5, Assignment.cycleLength(cycle), "cycle length");
         for (int w = 1; w <= 44; w++) {
             eq((w - 1) % 5, entries.get(w - 1).colorIndexInCycle(), "5-color index at window " + w);
@@ -217,8 +228,8 @@ public final class SelfTest {
     }
 
     private static void testSingleColor() {
-        List<AppColor> cycle = List.of(Palette.ALL.get(6));
-        List<Assignment.Entry> entries = Assignment.assign(cycle, Palette.ALL.get(0));
+        List<AppColor> cycle = List.of(PALETTE_SERVICE.all().get(6));
+        List<Assignment.Entry> entries = Assignment.assign(cycle, PALETTE_SERVICE.all().get(0));
         for (Assignment.Entry e : entries) {
             eq(0, e.colorIndexInCycle(), "single color index");
             eq(cycle.get(0), e.color(), "single color");
@@ -226,7 +237,7 @@ public final class SelfTest {
     }
 
     private static void testFallbackToMain() {
-        AppColor main = Palette.ALL.get(7); // B2 Коралл
+        AppColor main = PALETTE_SERVICE.all().get(7); // B2 Коралл
         List<AppColor> empty = List.of();
         check(Assignment.usesFallback(empty), "empty list must use fallback");
         eq(1, Assignment.cycleLength(empty), "fallback cycle length");
@@ -242,13 +253,13 @@ public final class SelfTest {
     }
 
     private static void testStateOperations() {
-        ColorState st = new ColorState(Palette.ALL.get(0));
-        AppColor a = Palette.ALL.get(0);
-        AppColor b = Palette.ALL.get(7);
-        AppColor c = Palette.ALL.get(11);
+        ColorState st = new ColorState(PALETTE_SERVICE.all().get(0));
+        AppColor a = PALETTE_SERVICE.all().get(0);
+        AppColor b = PALETTE_SERVICE.all().get(7);
+        AppColor c = PALETTE_SERVICE.all().get(11);
         check(st.addSelected(a), "add a");
         check(!st.addSelected(a), "duplicate a rejected");
-        check(!st.addSelected(AppColor.rgb(a.r, a.g, a.b)), "duplicate by RGB rejected");
+        check(!st.addSelected(PALETTE_SERVICE.resolve(a.r, a.g, a.b)), "duplicate by RGB rejected");
         check(st.addSelected(b), "add b");
         check(st.addSelected(c), "add c");
         eq(3, st.getSelectedColors().size(), "selected size");
@@ -267,25 +278,25 @@ public final class SelfTest {
         st.clearSelected();
         check(st.isFallback(), "clear -> fallback");
         eq(1, st.cycleLength(), "fallback cycle length");
-        st.setMainColor(AppColor.rgb(10, 20, 30));
+        st.setMainColor(PALETTE_SERVICE.resolve(10, 20, 30));
         eq("#0A141E", st.getMainColor().hex(), "setMainColor custom");
         eq(44, st.assignment().size(), "assignment size");
-        eq(AppColor.rgb(10, 20, 30), st.assignment().get(0).color(), "fallback assignment uses new main");
+        eq(PALETTE_SERVICE.resolve(10, 20, 30), st.assignment().get(0).color(), "fallback assignment uses new main");
     }
 
     private static void testSetSelectedAndActiveIndex() {
-        ColorState st = new ColorState(Palette.ALL.get(0));
+        ColorState st = new ColorState(PALETTE_SERVICE.all().get(0));
         eq(-1, st.activeIndexForMain(), "empty list -> active -1");
-        AppColor a = Palette.ALL.get(0);
-        AppColor b = Palette.ALL.get(7);
-        AppColor c = Palette.ALL.get(11);
+        AppColor a = PALETTE_SERVICE.all().get(0);
+        AppColor b = PALETTE_SERVICE.all().get(7);
+        AppColor c = PALETTE_SERVICE.all().get(11);
         st.addSelected(a);
         st.addSelected(b);
         st.addSelected(c);
         eq(0, st.activeIndexForMain(), "main matches index 0");
         st.setMainColor(b);
         eq(1, st.activeIndexForMain(), "main matches index 1");
-        st.setMainColor(AppColor.rgb(1, 2, 3));
+        st.setMainColor(PALETTE_SERVICE.resolve(1, 2, 3));
         eq(0, st.activeIndexForMain(), "main not in list -> active 0");
 
         eq(b, st.getSelectedColors().get(1), "initial index 1");
@@ -458,7 +469,7 @@ public final class SelfTest {
     }
 
     private static void testSelectionOutlinePaint() {
-        AppColor gray = AppColor.rgb(90, 90, 90);
+        AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
         UiComponents.SelectedSwatch small = new UiComponents.SelectedSwatch(0, 1, gray, null, null, null, null);
         small.setSize(UiComponents.SWATCH_W, UiComponents.SWATCH_H);
         java.awt.image.BufferedImage idleSmall = render(small);
@@ -515,16 +526,16 @@ public final class SelfTest {
     }
 
     private static void testMainIndependence() {
-        AppColor a1 = Palette.ALL.get(0);
-        AppColor b2 = Palette.ALL.get(7);
-        AppColor b6 = Palette.ALL.get(11);
-        ColorState st = new ColorState(Palette.ALL.get(6));
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        AppColor b6 = PALETTE_SERVICE.all().get(11);
+        ColorState st = new ColorState(PALETTE_SERVICE.all().get(6));
         check(st.addSelected(a1), "add A1");
         check(st.addSelected(b2), "add B2");
         check(st.addSelected(b6), "add B6");
         List<AppColor> snapshot = List.copyOf(st.getSelectedColors());
 
-        AppColor picked = AppColor.rgb(b2.r, b2.g, b2.b);
+        AppColor picked = PALETTE_SERVICE.resolve(b2.r, b2.g, b2.b);
         eq(b2, picked, "palette click resolves palette preset via AppColor.rgb");
         st.setMainColor(picked);
         eq(b2, st.getMainColor(), "palette click copies preset into main");
@@ -536,9 +547,9 @@ public final class SelfTest {
         eq(snapshot, st.getSelectedColors(), "selected swatch itself stays unchanged");
 
         for (int i = 0; i < 3; i++) {
-            st.setMainColor(AppColor.rgb(10 + i, 20 + i, 30 + i));
+            st.setMainColor(PALETTE_SERVICE.resolve(10 + i, 20 + i, 30 + i));
         }
-        AppColor edited = AppColor.rgb(17, 34, 51);
+        AppColor edited = PALETTE_SERVICE.resolve(17, 34, 51);
         st.setMainColor(edited);
         eq(edited, st.getMainColor(), "picker edit updates main");
         eq(snapshot, st.getSelectedColors(), "picker edit never mutates selected list");
@@ -546,17 +557,17 @@ public final class SelfTest {
         eq(b2, st.getSelectedColors().get(1), "second selected swatch keeps preset");
         eq(b6, st.getSelectedColors().get(2), "third selected swatch keeps preset");
 
-        eq("#8CE6FF", Palette.findByRgb(a1.r, a1.g, a1.b).hex(), "palette A1 unchanged");
-        eq("#FF7E4A", Palette.findByRgb(b2.r, b2.g, b2.b).hex(), "palette B2 unchanged");
-        eq("#9628D2", Palette.findByRgb(b6.r, b6.g, b6.b).hex(), "palette B6 unchanged");
-        for (AppColor p : Palette.ALL) {
-            eq(p, AppColor.rgb(p.r, p.g, p.b), "palette preset immutable and resolvable: " + p.code);
+        eq("#8CE6FF", PALETTE_SERVICE.findByRgb(a1.r, a1.g, a1.b).hex(), "palette A1 unchanged");
+        eq("#FF7E4A", PALETTE_SERVICE.findByRgb(b2.r, b2.g, b2.b).hex(), "palette B2 unchanged");
+        eq("#9628D2", PALETTE_SERVICE.findByRgb(b6.r, b6.g, b6.b).hex(), "palette B6 unchanged");
+        for (AppColor p : PALETTE_SERVICE.all()) {
+            eq(p, PALETTE_SERVICE.resolve(p.r, p.g, p.b), "palette preset immutable and resolvable: " + p.code);
         }
 
         check(st.addSelected(st.getMainColor()), "add current main color to list");
         eq(4, st.getSelectedColors().size(), "list grows by one");
         eq(edited, st.getSelectedColors().get(3), "added main color at the end");
-        check(!st.addSelected(AppColor.rgb(edited.r, edited.g, edited.b)), "duplicate main rejected");
+        check(!st.addSelected(PALETTE_SERVICE.resolve(edited.r, edited.g, edited.b)), "duplicate main rejected");
         eq(snapshot, st.getSelectedColors().subList(0, 3), "previous swatches unchanged after add");
 
         st.removeSelected(1);
@@ -570,7 +581,7 @@ public final class SelfTest {
         Path dir = Files.createTempDirectory("cp-selftest-persist-");
         try {
             Path file = dir.resolve("colors.json");
-            ColorState st = new ColorState(Palette.ALL.get(0));
+            ColorState st = new ColorState(PALETTE_SERVICE.all().get(0));
             ColorStore.save(st, file);
             ColorStore.save(st, file);
             Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
@@ -578,14 +589,14 @@ public final class SelfTest {
             eq(0, ((List<Object>) root.get("selected_colors")).size(), "initial save selected empty");
             eq(0, ((List<Object>) root.get("palette")).size(), "palette empty in JSON");
 
-            st.setMainColor(AppColor.rgb(255, 126, 74));
+            st.setMainColor(PALETTE_SERVICE.resolve(255, 126, 74));
             ColorStore.save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             eq("#FF7E4A", ((Map<String, Object>) root.get("main_color")).get("hex"), "main edit persisted immediately");
             eq("B2", ((Map<String, Object>) root.get("main_color")).get("code"), "palette code resolved in JSON");
 
-            st.addSelected(Palette.ALL.get(0));
-            st.addSelected(Palette.ALL.get(11));
+            st.addSelected(PALETTE_SERVICE.all().get(0));
+            st.addSelected(PALETTE_SERVICE.all().get(11));
             ColorStore.save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             List<Object> selected = (List<Object>) root.get("selected_colors");
@@ -593,7 +604,7 @@ public final class SelfTest {
             eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "first added color in JSON");
             eq("#9628D2", ((Map<String, Object>) selected.get(1)).get("hex"), "second added color in JSON");
 
-            st.setMainColor(AppColor.rgb(1, 2, 3));
+            st.setMainColor(PALETTE_SERVICE.resolve(1, 2, 3));
             ColorStore.save(st, file);
             root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             eq("#010203", ((Map<String, Object>) root.get("main_color")).get("hex"), "picker edit persisted immediately");
@@ -635,58 +646,58 @@ public final class SelfTest {
                 {360, 255, 0, 0}
         };
         for (int[] p : primaries) {
-            int[] rgb = ColorPickerPanel.hsvToRgb(p[0], 1f, 1f);
+            int[] rgb = HsvColor.hsvToRgb(p[0], 1f, 1f);
             eq(p[1], rgb[0], "hsvToRgb R at hue " + p[0]);
             eq(p[2], rgb[1], "hsvToRgb G at hue " + p[0]);
             eq(p[3], rgb[2], "hsvToRgb B at hue " + p[0]);
         }
-        int[] gray = ColorPickerPanel.hsvToRgb(210f, 0f, 0.5f);
+        int[] gray = HsvColor.hsvToRgb(210f, 0f, 0.5f);
         eq(gray[0], gray[1], "gray R=G");
         eq(gray[1], gray[2], "gray G=B");
-        int[] black = ColorPickerPanel.hsvToRgb(123f, 1f, 0f);
+        int[] black = HsvColor.hsvToRgb(123f, 1f, 0f);
         eq(0, black[0] + black[1] + black[2], "val 0 -> black");
-        int[] white = ColorPickerPanel.hsvToRgb(123f, 0f, 1f);
+        int[] white = HsvColor.hsvToRgb(123f, 0f, 1f);
         eq(255, white[0], "sat 0 val 1 -> white R");
         eq(255, white[1], "sat 0 val 1 -> white G");
         eq(255, white[2], "sat 0 val 1 -> white B");
 
-        float[] red = ColorPickerPanel.rgbToHsv(255, 0, 0);
+        float[] red = HsvColor.rgbToHsv(255, 0, 0);
         eq(0f, red[0], "red hue");
         eq(1f, red[1], "red sat");
         eq(1f, red[2], "red val");
-        eq(120f, ColorPickerPanel.rgbToHsv(0, 255, 0)[0], "green hue");
-        eq(240f, ColorPickerPanel.rgbToHsv(0, 0, 255)[0], "blue hue");
-        float[] whiteHsv = ColorPickerPanel.rgbToHsv(255, 255, 255);
+        eq(120f, HsvColor.rgbToHsv(0, 255, 0)[0], "green hue");
+        eq(240f, HsvColor.rgbToHsv(0, 0, 255)[0], "blue hue");
+        float[] whiteHsv = HsvColor.rgbToHsv(255, 255, 255);
         eq(0f, whiteHsv[1], "white sat");
         eq(1f, whiteHsv[2], "white val");
-        float[] blackHsv = ColorPickerPanel.rgbToHsv(0, 0, 0);
+        float[] blackHsv = HsvColor.rgbToHsv(0, 0, 0);
         eq(0f, blackHsv[1], "black sat");
         eq(0f, blackHsv[2], "black val");
-        float[] grayHsv = ColorPickerPanel.rgbToHsv(128, 128, 128);
+        float[] grayHsv = HsvColor.rgbToHsv(128, 128, 128);
         eq(0f, grayHsv[1], "gray sat");
 
-        for (AppColor c : Palette.ALL) {
-            float[] hsv = ColorPickerPanel.rgbToHsv(c.r, c.g, c.b);
-            int[] back = ColorPickerPanel.hsvToRgb(hsv[0], hsv[1], hsv[2]);
+        for (AppColor c : PALETTE_SERVICE.all()) {
+            float[] hsv = HsvColor.rgbToHsv(c.r, c.g, c.b);
+            int[] back = HsvColor.hsvToRgb(hsv[0], hsv[1], hsv[2]);
             check(Math.abs(back[0] - c.r) <= 1 && Math.abs(back[1] - c.g) <= 1 && Math.abs(back[2] - c.b) <= 1,
                     "round-trip palette color " + c.code + " -> " + back[0] + "," + back[1] + "," + back[2]);
         }
 
-        ColorPickerPanel panel = new ColorPickerPanel(AppColor.rgb(248, 38, 142));
+        ColorPickerPanel panel = new ColorPickerPanel(PALETTE_SERVICE.resolve(248, 38, 142));
         float hueBefore = panel.getHueDegrees();
-        panel.setColor(AppColor.rgb(128, 128, 128));
+        panel.setColor(PALETTE_SERVICE.resolve(128, 128, 128));
         eq(hueBefore, panel.getHueDegrees(), "gray keeps chosen hue");
         eq(0f, panel.getSaturationPercent(), "gray sat 0%");
-        panel.setColor(AppColor.rgb(0, 0, 0));
+        panel.setColor(PALETTE_SERVICE.resolve(0, 0, 0));
         eq(hueBefore, panel.getHueDegrees(), "black keeps chosen hue");
         eq(0f, panel.getValuePercent(), "black val 0%");
         AppColor picked = panel.setHsvFromUi(210f, 60f, 80f);
         check(Math.abs(panel.getHueDegrees() - 210f) < 1e-3f, "setHsvFromUi hue");
         check(Math.abs(panel.getSaturationPercent() - 60f) < 1e-3f, "setHsvFromUi sat");
         check(Math.abs(panel.getValuePercent() - 80f) < 1e-3f, "setHsvFromUi val");
-        int[] expect = ColorPickerPanel.hsvToRgb(210f, 0.6f, 0.8f);
-        eq(AppColor.rgb(expect[0], expect[1], expect[2]), picked, "setHsvFromUi rgb");
-        panel.setColor(AppColor.rgb(128, 128, 128));
+        int[] expect = HsvColor.hsvToRgb(210f, 0.6f, 0.8f);
+        eq(PALETTE_SERVICE.resolve(expect[0], expect[1], expect[2]), picked, "setHsvFromUi rgb");
+        panel.setColor(PALETTE_SERVICE.resolve(128, 128, 128));
         eq(210f, panel.getHueDegrees(), "gray after Ui HSV keeps hue 210");
     }
 
@@ -695,10 +706,10 @@ public final class SelfTest {
         Path dir = Files.createTempDirectory("cp-selftest-rt-");
         try {
             Path file = dir.resolve("sub").resolve("colors.json");
-            ColorState st = new ColorState(Palette.ALL.get(6)); // main B1
-            st.addSelected(Palette.ALL.get(0));  // A1
-            st.addSelected(Palette.ALL.get(7));  // B2
-            st.addSelected(Palette.ALL.get(11)); // B6
+            ColorState st = new ColorState(PALETTE_SERVICE.all().get(6)); // main B1
+            st.addSelected(PALETTE_SERVICE.all().get(0));  // A1
+            st.addSelected(PALETTE_SERVICE.all().get(7));  // B2
+            st.addSelected(PALETTE_SERVICE.all().get(11)); // B6
             Path saved = ColorStore.save(st, file);
             eq(file.toAbsolutePath().normalize(), saved, "saved path");
             check(Files.exists(saved), "file exists");
@@ -747,7 +758,7 @@ public final class SelfTest {
             List<Object> assignment = (List<Object>) root.get("assignment");
             eq(44, assignment.size(), "assignment nodes");
             Pattern hexPattern = Pattern.compile("#[0-9A-F]{6}");
-            List<AppColor> cycleColors = List.of(Palette.ALL.get(0), Palette.ALL.get(7), Palette.ALL.get(11));
+            List<AppColor> cycleColors = List.of(PALETTE_SERVICE.all().get(0), PALETTE_SERVICE.all().get(7), PALETTE_SERVICE.all().get(11));
             for (int w = 1; w <= 44; w++) {
                 Map<String, Object> node = (Map<String, Object>) assignment.get(w - 1);
                 eq(w, ((Number) node.get("window")).intValue(), "window node " + w);
@@ -764,7 +775,7 @@ public final class SelfTest {
                 eq(expected.hex(), node.get("hex"), "hex node " + w);
             }
 
-            ColorState loaded = ColorStore.load(saved);
+            ColorState loaded = ColorStore.load(saved, PALETTE_SERVICE);
             check(loaded != null, "loaded state");
             eq(st.getMainColor(), loaded.getMainColor(), "loaded main color");
             eq(st.getSelectedColors(), loaded.getSelectedColors(), "loaded selected colors");
@@ -784,7 +795,7 @@ public final class SelfTest {
         Path dir = Files.createTempDirectory("cp-selftest-fb-");
         try {
             Path file = dir.resolve("colors.json");
-            ColorState st = new ColorState(Palette.ALL.get(7)); // B2 Коралл
+            ColorState st = new ColorState(PALETTE_SERVICE.all().get(7)); // B2 Коралл
             Path saved = ColorStore.save(st, file);
             Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(saved, StandardCharsets.UTF_8));
             Map<String, Object> cycle = (Map<String, Object>) root.get("cycle");
@@ -804,8 +815,8 @@ public final class SelfTest {
                 eq("#FF7E4A", node.get("hex"), "fallback hex at " + w);
                 eq(0, ((Number) node.get("color_index_in_cycle")).intValue(), "fallback index at " + w);
             }
-            ColorState loaded = ColorStore.load(saved);
-            eq(Palette.ALL.get(7), loaded.getMainColor(), "fallback loaded main");
+            ColorState loaded = ColorStore.load(saved, PALETTE_SERVICE);
+            eq(PALETTE_SERVICE.all().get(7), loaded.getMainColor(), "fallback loaded main");
             eq(0, loaded.getSelectedColors().size(), "fallback loaded selected");
             eq(1, loaded.cycleLength(), "fallback loaded cycle length");
         } finally {
@@ -818,9 +829,9 @@ public final class SelfTest {
         Path dir = Files.createTempDirectory("cp-selftest-custom-");
         try {
             Path file = dir.resolve("colors.json");
-            ColorState st = new ColorState(AppColor.rgb(10, 20, 30));
-            st.addSelected(AppColor.rgb(11, 22, 33));
-            st.addSelected(Palette.ALL.get(0));
+            ColorState st = new ColorState(PALETTE_SERVICE.resolve(10, 20, 30));
+            st.addSelected(PALETTE_SERVICE.resolve(11, 22, 33));
+            st.addSelected(PALETTE_SERVICE.all().get(0));
             Path saved = ColorStore.save(st, file);
             Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(saved, StandardCharsets.UTF_8));
             Map<String, Object> main = (Map<String, Object>) root.get("main_color");
@@ -833,12 +844,12 @@ public final class SelfTest {
             eq("Пользовательский", first.get("name"), "custom selected name");
             Map<String, Object> second = (Map<String, Object>) selected.get(1);
             eq("A1", second.get("code"), "palette selected keeps code");
-            ColorState loaded = ColorStore.load(saved);
+            ColorState loaded = ColorStore.load(saved, PALETTE_SERVICE);
             eq(10, loaded.getMainColor().r, "custom loaded r");
             eq(20, loaded.getMainColor().g, "custom loaded g");
             eq(30, loaded.getMainColor().b, "custom loaded b");
-            eq(AppColor.rgb(11, 22, 33), loaded.getSelectedColors().get(0), "custom selected loaded");
-            eq(Palette.ALL.get(0), loaded.getSelectedColors().get(1), "palette selected loaded");
+            eq(PALETTE_SERVICE.resolve(11, 22, 33), loaded.getSelectedColors().get(0), "custom selected loaded");
+            eq(PALETTE_SERVICE.all().get(0), loaded.getSelectedColors().get(1), "palette selected loaded");
         } finally {
             deleteTree(dir);
         }
@@ -852,7 +863,7 @@ public final class SelfTest {
             root.put("schema", ColorStore.SCHEMA);
             root.put("schema_version", ColorStore.SCHEMA_VERSION);
             List<Object> legacyPalette = new ArrayList<>();
-            for (AppColor c : Palette.ALL) {
+            for (AppColor c : PALETTE_SERVICE.all()) {
                 Map<String, Object> node = new LinkedHashMap<>();
                 node.put("code", c.code);
                 node.put("name", c.displayName());
@@ -893,13 +904,13 @@ public final class SelfTest {
 
             Path file = dir.resolve("legacy_colors.json");
             Files.writeString(file, Json.stringify(root), StandardCharsets.UTF_8);
-            ColorState loaded = ColorStore.load(file);
+            ColorState loaded = ColorStore.load(file, PALETTE_SERVICE);
             check(loaded != null, "legacy file loaded");
-            eq(Palette.ALL.get(6), loaded.getMainColor(), "legacy main loaded");
+            eq(PALETTE_SERVICE.all().get(6), loaded.getMainColor(), "legacy main loaded");
             eq(3, loaded.getSelectedColors().size(), "legacy selected loaded");
-            eq(Palette.ALL.get(0), loaded.getSelectedColors().get(0), "legacy first selected");
-            eq(Palette.ALL.get(6), loaded.getSelectedColors().get(1), "legacy palette selected");
-            eq(AppColor.rgb(11, 22, 33), loaded.getSelectedColors().get(2), "legacy custom selected");
+            eq(PALETTE_SERVICE.all().get(0), loaded.getSelectedColors().get(0), "legacy first selected");
+            eq(PALETTE_SERVICE.all().get(6), loaded.getSelectedColors().get(1), "legacy palette selected");
+            eq(PALETTE_SERVICE.resolve(11, 22, 33), loaded.getSelectedColors().get(2), "legacy custom selected");
             eq(1, loaded.activeIndexForMain(), "legacy active index matches main at position 2");
 
             Path resaved = ColorStore.save(loaded, dir.resolve("resaved.json"));
