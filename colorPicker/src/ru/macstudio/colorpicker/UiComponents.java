@@ -87,6 +87,13 @@ public final class UiComponents {
         g.drawString(s, x, baseline);
     }
 
+    /** Чистая светло-синяя обводка выделенного свотча: одна рамка ~2.4 px без свечения и колец. */
+    public static void paintSelectionOutline(Graphics2D g, double x, double y, double w, double h, double radius) {
+        g.setColor(UiTheme.ICE);
+        g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(rr(x, y, w, h, radius));
+    }
+
     public static Color paletteAccent(String code) {
         if (code == null || code.isEmpty()) {
             return UiTheme.TEXT_SOFT;
@@ -1188,18 +1195,23 @@ public final class UiComponents {
     public static class BigSwatch extends JComponent {
         private AppColor color;
         private Runnable onClick;
+        private boolean selected;
 
         public BigSwatch(AppColor color) {
             this.color = color;
             setPreferredSize(new Dimension(BIG_W, BIG_H));
             setMinimumSize(new Dimension(BIG_W, BIG_H));
             setMaximumSize(new Dimension(BIG_W, BIG_H));
+            setFocusable(true);
             setToolTipText(null);
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
-                    if (e.getButton() == MouseEvent.BUTTON1 && onClick != null) {
-                        onClick.run();
+                    if (e.getButton() == MouseEvent.BUTTON1) {
+                        requestFocusInWindow();
+                        if (onClick != null) {
+                            onClick.run();
+                        }
                     }
                 }
             });
@@ -1222,11 +1234,22 @@ public final class UiComponents {
             repaint();
         }
 
+        public void setSelected(boolean selected) {
+            if (this.selected != selected) {
+                this.selected = selected;
+                repaint();
+            }
+        }
+
+        public boolean isSelected() {
+            return selected;
+        }
+
         private void updateTooltip() {
             String base = color == null ? "" : "<b>Текущий цвет</b><br>" + color.fullLabel() + " · "
                     + color.hex() + "<br>RGB " + color.rgbText();
             String hint = onClick == null ? ""
-                    : "<br><span style='color:#8E7AA6'>ЛКМ — снять выделение с активного свотча (правки меняют только текущий цвет)</span>";
+                    : "<br><span style='color:#8E7AA6'>ЛКМ — выделить основной цвет</span>";
             setToolTipText(base.isEmpty() && hint.isEmpty() ? null : "<html>" + base + hint + "</html>");
         }
 
@@ -1234,10 +1257,13 @@ public final class UiComponents {
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             UiTheme.aa(g2);
+            int w = getWidth();
+            int h = getHeight();
             if (color != null) {
-                int w = getWidth();
-                int h = getHeight();
                 paintSwatch(g2, 6, 6, Math.max(1, w - 12), Math.max(1, h - 12), 14, UiTheme.awt(color), false);
+            }
+            if (selected) {
+                paintSelectionOutline(g2, 2.6, 2.6, w - 5.2, h - 5.2, 16);
             }
             g2.dispose();
         }

@@ -37,6 +37,7 @@ public final class SelfTest {
         test("state: duplicate rejection, remove, move up/down, clear, replace", SelfTest::testStateOperations);
         test("state: setSelected by index allows duplicates, bounds; active index rule", SelfTest::testSetSelectedAndActiveIndex);
         test("selected list layout: 1.5x main swatch, 0.5 cm gap, wrap grid, wrap_content height", SelfTest::testSwatchLayout);
+        test("selection: none by default; main/small mutually exclusive; palette clears; move/remove rules", SelfTest::testSelection);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", SelfTest::testHsvConversionAndHuePreservation);
         test("JSON round-trip with 3 selected colors (save -> parse -> load)", SelfTest::testJsonRoundTrip);
         test("JSON fallback when selected list is empty", SelfTest::testJsonFallback);
@@ -370,6 +371,76 @@ public final class SelfTest {
         });
         empty.setSize(800, 100);
         eq(UiComponents.BIG_H, empty.getPreferredSize().height, "empty list height equals main swatch height");
+    }
+
+    private static void testSelection() {
+        SwatchSelection s = new SwatchSelection();
+        eq(SwatchSelection.Kind.NONE, s.kind(), "default selection is none");
+        check(!s.isMainSelected(), "main not selected by default");
+        eq(-1, s.smallIndex(), "no small selected by default");
+
+        s.selectMain();
+        eq(SwatchSelection.Kind.MAIN, s.kind(), "select main");
+        check(s.isMainSelected(), "main selected flag");
+        eq(-1, s.smallIndex(), "main selection has no small index");
+        check(!s.isSmallSelected(0), "small not selected with main");
+
+        s.selectSmall(2);
+        eq(SwatchSelection.Kind.SMALL, s.kind(), "select small");
+        check(!s.isMainSelected(), "main deselected when small selected");
+        eq(2, s.smallIndex(), "small index");
+        check(s.isSmallSelected(2), "small 2 selected");
+        check(!s.isSmallSelected(1), "small 1 not selected");
+
+        s.selectMain();
+        check(s.isMainSelected(), "clicking main moves selection to main");
+        eq(-1, s.smallIndex(), "small outline cleared when main selected");
+
+        s.selectSmall(1);
+        s.onPaletteClick();
+        eq(SwatchSelection.Kind.NONE, s.kind(), "palette click clears selection");
+        check(!s.isMainSelected(), "main outline cleared by palette click");
+        eq(-1, s.smallIndex(), "no small outline after palette click");
+
+        s.selectSmall(2);
+        s.onListSizeChanged(5);
+        eq(2, s.smallIndex(), "adding a color keeps selection (no new outline)");
+        s.onMove(2, 3);
+        eq(3, s.smallIndex(), "selection follows moved element down");
+        s.onMove(3, 2);
+        eq(2, s.smallIndex(), "selection follows moved element up");
+        s.onMove(0, 1);
+        eq(2, s.smallIndex(), "moving other rows keeps index");
+        s.selectSmall(1);
+        s.onMove(0, 1);
+        eq(0, s.smallIndex(), "neighbor moved into selected slot keeps selection on same color");
+
+        s.selectSmall(2);
+        s.onListSizeChanged(2);
+        eq(SwatchSelection.Kind.NONE, s.kind(), "shrinking list clears out-of-range small selection");
+        s.selectMain();
+        s.onListSizeChanged(0);
+        check(s.isMainSelected(), "clearing list keeps main outline");
+
+        s.selectSmall(2);
+        s.onRemove(2);
+        eq(SwatchSelection.Kind.NONE, s.kind(), "removing selected small clears outline (no auto-select)");
+        s.selectSmall(2);
+        s.onRemove(0);
+        eq(1, s.smallIndex(), "removing earlier item shifts selected index");
+        s.onRemove(9);
+        eq(1, s.smallIndex(), "removing later item keeps selected index");
+
+        s.selectMain();
+        s.onRemove(0);
+        check(s.isMainSelected(), "removing a small keeps main selected");
+
+        s.selectSmall(0);
+        s.onClear();
+        eq(SwatchSelection.Kind.NONE, s.kind(), "clear list clears small selection");
+        s.selectMain();
+        s.onClear();
+        check(s.isMainSelected(), "clear list keeps main selected");
     }
 
     private static void testHsvConversionAndHuePreservation() {

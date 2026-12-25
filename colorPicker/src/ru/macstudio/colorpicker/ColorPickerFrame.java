@@ -86,7 +86,7 @@ public final class ColorPickerFrame extends JFrame {
     private JLabel statusLabel;
     private JLabel statusCycleLabel;
 
-    private int activeSelectedIndex = -1;
+    private final SwatchSelection selection = new SwatchSelection();
     private Timer autosaveTimer;
     private boolean dirty;
     private boolean syncing;
@@ -103,7 +103,6 @@ public final class ColorPickerFrame extends JFrame {
 
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         setIconImage(createAppIcon());
-        initActiveSelection();
         buildUi();
         applyMainColorToControls();
         refreshSelectedList(false);
@@ -274,8 +273,8 @@ public final class ColorPickerFrame extends JFrame {
         AppColor picked = AppColor.rgb(preset.r, preset.g, preset.b);
         boolean changed = !state.getMainColor().sameRgb(picked);
         state.setMainColor(picked);
-        activeSelectedIndex = -1;
-        refreshActiveHighlight();
+        selection.onPaletteClick();
+        refreshSelectionVisuals();
         applyMainColorToControls();
         updateAssignment();
         if (changed) {
@@ -475,7 +474,7 @@ public final class ColorPickerFrame extends JFrame {
         inner.add(header, BorderLayout.NORTH);
 
         bigSwatch = new UiComponents.BigSwatch(state.getMainColor());
-        bigSwatch.setOnClick(this::deselectActive);
+        bigSwatch.setOnClick(this::onBigSwatchClicked);
         swatchPanel = new UiComponents.SwatchWrapPanel();
         swatchPanel.setBig(bigSwatch);
         inner.add(swatchPanel, BorderLayout.CENTER);
@@ -567,17 +566,6 @@ public final class ColorPickerFrame extends JFrame {
 
     // ------------------------------------------------------------ logic & state
 
-    private void initActiveSelection() {
-        List<AppColor> sel = state.getSelectedColors();
-        if (sel.isEmpty()) {
-            activeSelectedIndex = -1;
-            return;
-        }
-        int idx = state.activeIndexForMain();
-        activeSelectedIndex = idx;
-        state.setMainColor(sel.get(idx));
-    }
-
     private void installShortcuts() {
         JRootPane rp = getRootPane();
         rp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
@@ -621,7 +609,7 @@ public final class ColorPickerFrame extends JFrame {
         }
         boolean changed = !state.getMainColor().sameRgb(c);
         List<AppColor> sel = state.getSelectedColors();
-        int active = activeSelectedIndex;
+        int active = selection.smallIndex();
         boolean activeChanged = active >= 0 && active < sel.size() && !sel.get(active).sameRgb(c);
         state.setMainColor(c);
         if (active >= 0 && active < sel.size()) {
@@ -695,12 +683,12 @@ public final class ColorPickerFrame extends JFrame {
         if (index < 0 || index >= sel.size()) {
             return;
         }
-        activeSelectedIndex = index;
         AppColor c = sel.get(index);
+        selection.selectSmall(index);
         boolean changed = !state.getMainColor().sameRgb(c);
         state.setMainColor(c);
         applyMainColorToControls();
-        refreshActiveHighlight();
+        refreshSelectionVisuals();
         updateAssignment();
         if (changed) {
             scheduleAutosave();
@@ -709,19 +697,20 @@ public final class ColorPickerFrame extends JFrame {
                 + (index + 1) + " из " + sel.size());
     }
 
-    private void refreshActiveHighlight() {
-        for (int i = 0; i < selectedSwatches.size(); i++) {
-            selectedSwatches.get(i).setActive(i == activeSelectedIndex);
-        }
+    private void onBigSwatchClicked() {
+        selection.selectMain();
+        refreshSelectionVisuals();
+        statusInfo("Выделен основной цвет — правки пикера меняют только его");
     }
 
-    private void deselectActive() {
-        if (activeSelectedIndex < 0) {
-            return;
+    private void refreshSelectionVisuals() {
+        int idx = selection.smallIndex();
+        for (int i = 0; i < selectedSwatches.size(); i++) {
+            selectedSwatches.get(i).setActive(i == idx);
         }
-        activeSelectedIndex = -1;
-        refreshActiveHighlight();
-        statusInfo("Выделение снято — правки меняют только текущий цвет, «Добавить в список» добавит его как новый");
+        if (bigSwatch != null) {
+            bigSwatch.setSelected(selection.isMainSelected());
+        }
     }
 
     private void onAddToSelected() {
@@ -734,12 +723,12 @@ public final class ColorPickerFrame extends JFrame {
             return;
         }
         state.addSelected(c);
-        activeSelectedIndex = state.getSelectedColors().size() - 1;
-        refreshSelectedList(true);
+        selection.onListSizeChanged(state.getSelectedColors().size());
+        refreshSelectedList(false);
         updateAssignment();
         scheduleAutosave();
         statusOk("Цвет " + c.fullLabel() + " " + c.hex() + " добавлен в список (позиция "
-                + (activeSelectedIndex + 1) + " из " + state.cycleLength() + ")");
+                + state.getSelectedColors().size() + " из " + state.cycleLength() + ")");
     }
 
     private void moveSelected(int index, int dir) {
@@ -753,11 +742,7 @@ public final class ColorPickerFrame extends JFrame {
             return;
         }
         int target = index + dir;
-        if (activeSelectedIndex == index) {
-            activeSelectedIndex = target;
-        } else if (activeSelectedIndex == target) {
-            activeSelectedIndex = index;
-        }
+        selection.onMove(index, target);
         refreshSelectedList(false);
         updateAssignment();
         scheduleAutosave();
@@ -768,17 +753,14 @@ public final class ColorPickerFrame extends JFrame {
         if (index < 0 || index >= state.getSelectedColors().size()) {
             return;
         }
-        boolean wasActive = index == activeSelectedIndex;
+        boolean wasSelected = selection.isSmallSelected(index);
         AppColor removed = state.removeSelected(index);
         int newSize = state.getSelectedColors().size();
-        if (newSize == 0) {
-            activeSelectedIndex = -1;
-        } else if (wasActive) {
+        selection.onRemove(index);
+        selection.onListSizeChanged(newSize);
+        if (wasSelected && newSize > 0) {
             int ni = Math.min(index, newSize - 1);
-            activeSelectedIndex = ni;
             state.setMainColor(state.getSelectedColors().get(ni));
-        } else if (index < activeSelectedIndex) {
-            activeSelectedIndex--;
         }
         applyMainColorToControls();
         refreshSelectedList(false);
@@ -793,7 +775,7 @@ public final class ColorPickerFrame extends JFrame {
             return;
         }
         state.clearSelected();
-        activeSelectedIndex = -1;
+        selection.onClear();
         applyMainColorToControls();
         refreshSelectedList(false);
         updateAssignment();
@@ -807,11 +789,7 @@ public final class ColorPickerFrame extends JFrame {
         }
         selectedSwatches.clear();
         List<AppColor> sel = state.getSelectedColors();
-        if (sel.isEmpty()) {
-            activeSelectedIndex = -1;
-        } else if (activeSelectedIndex < 0 || activeSelectedIndex >= sel.size()) {
-            activeSelectedIndex = 0;
-        }
+        selection.onListSizeChanged(sel.size());
         for (int i = 0; i < sel.size(); i++) {
             final int idx = i;
             UiComponents.SelectedSwatch sw = new UiComponents.SelectedSwatch(i, sel.size(), sel.get(i),
@@ -819,13 +797,14 @@ public final class ColorPickerFrame extends JFrame {
                     () -> moveSelected(idx, -1),
                     () -> moveSelected(idx, 1),
                     () -> removeSelectedAt(idx));
-            sw.setActive(i == activeSelectedIndex);
+            sw.setActive(selection.isSmallSelected(i));
             selectedSwatches.add(sw);
         }
         swatchPanel.setSmall(new ArrayList<>(selectedSwatches));
         clearButton.setEnabled(!sel.isEmpty());
         if (bigSwatch != null) {
             bigSwatch.setColor(state.getMainColor());
+            bigSwatch.setSelected(selection.isMainSelected());
         }
         swatchPanel.revalidate();
         swatchPanel.repaint();
