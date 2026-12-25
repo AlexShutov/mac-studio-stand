@@ -1,29 +1,21 @@
 package ru.macstudio.colorpicker;
 
-import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JRootPane;
-import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.Scrollable;
-import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.GradientPaint;
@@ -36,13 +28,8 @@ import java.awt.Insets;
 import java.awt.RadialGradientPaint;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
-import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
-import java.awt.event.InputEvent;
-import java.awt.event.KeyEvent;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -87,8 +74,6 @@ public final class ColorPickerFrame extends JFrame {
     private JLabel statusCycleLabel;
 
     private final SwatchSelection selection = new SwatchSelection();
-    private Timer autosaveTimer;
-    private boolean dirty;
     private boolean syncing;
 
     public ColorPickerFrame(ColorState state, Path outputPath, boolean loadedExisting, String initialMessage) {
@@ -98,28 +83,13 @@ public final class ColorPickerFrame extends JFrame {
         this.loadedExisting = loadedExisting;
         this.initialMessage = initialMessage;
 
-        autosaveTimer = new Timer(450, e -> saveState(false));
-        autosaveTimer.setRepeats(false);
-
-        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setIconImage(createAppIcon());
         buildUi();
         applyMainColorToControls();
         refreshSelectedList(false);
         updateAssignment();
         showInitialStatus();
-        installShortcuts();
-
-        addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowClosing(WindowEvent e) {
-                autosaveTimer.stop();
-                if (dirty) {
-                    saveState(false);
-                }
-                dispose();
-            }
-        });
 
         setMinimumSize(new Dimension(1120, 740));
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
@@ -180,20 +150,6 @@ public final class ColorPickerFrame extends JFrame {
         titles.add(Box.createVerticalGlue());
         brand.add(titles, BorderLayout.CENTER);
         header.add(brand, BorderLayout.WEST);
-
-        JPanel right = new JPanel();
-        right.setOpaque(false);
-        right.setLayout(new BoxLayout(right, BoxLayout.X_AXIS));
-        UiComponents.AccentButton saveButton = new UiComponents.AccentButton("Сохранить цвета", UiTheme.PINK, UiTheme.PURPLE);
-        saveButton.setPreferredSize(new Dimension(196, 40));
-        saveButton.setMaximumSize(new Dimension(196, 40));
-        saveButton.setMinimumSize(new Dimension(196, 40));
-        saveButton.setToolTipText("Сохранить цвета в colors.json (Ctrl+S)");
-        saveButton.addActionListener(e -> saveState(true));
-        right.add(Box.createVerticalGlue());
-        right.add(saveButton);
-        right.add(Box.createVerticalGlue());
-        header.add(right, BorderLayout.EAST);
         return header;
     }
 
@@ -271,16 +227,12 @@ public final class ColorPickerFrame extends JFrame {
 
     private void onPaletteSwatchClicked(AppColor preset) {
         AppColor picked = AppColor.rgb(preset.r, preset.g, preset.b);
-        boolean changed = !state.getMainColor().sameRgb(picked);
         state.setMainColor(picked);
         selection.onPaletteClick();
         refreshSelectionVisuals();
         applyMainColorToControls();
         updateAssignment();
-        if (changed) {
-            scheduleAutosave();
-        }
-        statusInfo("Текущий цвет: " + picked.fullLabel() + " " + picked.hex() + " · из палитры проекта");
+        persistNow("Текущий цвет: " + picked.fullLabel() + " " + picked.hex() + " · из палитры проекта");
     }
 
     private JComponent buildRightColumn() {
@@ -566,18 +518,6 @@ public final class ColorPickerFrame extends JFrame {
 
     // ------------------------------------------------------------ logic & state
 
-    private void installShortcuts() {
-        JRootPane rp = getRootPane();
-        rp.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
-                KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK), "save-colors");
-        rp.getActionMap().put("save-colors", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                saveState(true);
-            }
-        });
-    }
-
     private void applyMainColorToControls() {
         if (picker == null) {
             return;
@@ -612,7 +552,7 @@ public final class ColorPickerFrame extends JFrame {
         applyMainColorToControls();
         updateAssignment();
         if (changed) {
-            scheduleAutosave();
+            persistNow("Текущий цвет: " + c.fullLabel() + " " + c.hex());
         }
     }
 
@@ -676,15 +616,11 @@ public final class ColorPickerFrame extends JFrame {
         }
         AppColor c = sel.get(index);
         selection.selectSmall(index);
-        boolean changed = !state.getMainColor().sameRgb(c);
         state.setMainColor(c);
         applyMainColorToControls();
         refreshSelectionVisuals();
         updateAssignment();
-        if (changed) {
-            scheduleAutosave();
-        }
-        statusInfo("Текущий цвет: " + c.fullLabel() + " " + c.hex() + " · скопирован из позиции "
+        persistNow("Текущий цвет: " + c.fullLabel() + " " + c.hex() + " · скопирован из позиции "
                 + (index + 1) + " из " + sel.size() + " (свотч списка не меняется)");
     }
 
@@ -717,8 +653,7 @@ public final class ColorPickerFrame extends JFrame {
         selection.onListSizeChanged(state.getSelectedColors().size());
         refreshSelectedList(false);
         updateAssignment();
-        scheduleAutosave();
-        statusOk("Цвет " + c.fullLabel() + " " + c.hex() + " добавлен в список (позиция "
+        persistNow("Цвет " + c.fullLabel() + " " + c.hex() + " добавлен в список (позиция "
                 + state.getSelectedColors().size() + " из " + state.cycleLength() + ")");
     }
 
@@ -736,8 +671,7 @@ public final class ColorPickerFrame extends JFrame {
         selection.onMove(index, target);
         refreshSelectedList(false);
         updateAssignment();
-        scheduleAutosave();
-        statusInfo("Цвет " + c.fullLabel() + " " + c.hex() + " перемещён на позицию " + (target + 1) + " в цикле");
+        persistNow("Цвет " + c.fullLabel() + " " + c.hex() + " перемещён на позицию " + (target + 1) + " в цикле");
     }
 
     private void removeSelectedAt(int index) {
@@ -751,8 +685,7 @@ public final class ColorPickerFrame extends JFrame {
         applyMainColorToControls();
         refreshSelectedList(false);
         updateAssignment();
-        scheduleAutosave();
-        statusInfo("Цвет " + removed.fullLabel() + " " + removed.hex() + " удалён из списка · осталось "
+        persistNow("Цвет " + removed.fullLabel() + " " + removed.hex() + " удалён из списка · осталось "
                 + newSize + " " + colorsWord(newSize));
     }
 
@@ -765,8 +698,7 @@ public final class ColorPickerFrame extends JFrame {
         applyMainColorToControls();
         refreshSelectedList(false);
         updateAssignment();
-        scheduleAutosave();
-        statusInfo("Список выбранных цветов очищен — используется текущий цвет как один цвет цикла");
+        persistNow("Список выбранных цветов очищен — используется текущий цвет как один цвет цикла");
     }
 
     private void refreshSelectedList(boolean scrollBottom) {
@@ -829,30 +761,18 @@ public final class ColorPickerFrame extends JFrame {
         }
     }
 
-    private void scheduleAutosave() {
-        dirty = true;
-        autosaveTimer.restart();
-        statusSet("Есть изменения — автосохранение…", UiTheme.TEXT_MUTED);
-    }
-
-    private void saveState(boolean manual) {
-        autosaveTimer.stop();
+    /** Немедленная синхронная запись состояния в colors.json после каждого изменения (файл маленький). */
+    private void persistNow(String actionMessage) {
         try {
             Path saved = ColorStore.save(state, outputPath);
-            dirty = false;
             String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
             int m = state.cycleLength();
-            String msg = (manual ? "Сохранено: " : "Автосохранено: ") + saved + " · " + time + " · "
-                    + m + " " + colorsWord(m) + " цикла · 44 окна"
-                    + (state.isFallback() ? " (резервный текущий цвет)" : "");
-            statusOk(msg);
+            String base = "Сохранено: " + saved + " · " + time + " · " + m + " " + colorsWord(m)
+                    + " цикла · 44 окна" + (state.isFallback() ? " (резервный текущий цвет)" : "");
+            statusOk(actionMessage == null || actionMessage.isEmpty() ? base : base + " · " + actionMessage);
         } catch (IOException ex) {
-            statusWarn("Ошибка сохранения " + outputPath + ": " + ex.getMessage());
-            if (manual) {
-                JOptionPane.showMessageDialog(this,
-                        "Не удалось сохранить файл:\n" + outputPath + "\n\n" + ex.getMessage(),
-                        "Сохранение цветов", JOptionPane.ERROR_MESSAGE);
-            }
+            String err = "Ошибка сохранения " + outputPath + ": " + ex.getMessage();
+            statusWarn(actionMessage == null || actionMessage.isEmpty() ? err : err + " · " + actionMessage);
         }
     }
 
@@ -868,8 +788,7 @@ public final class ColorPickerFrame extends JFrame {
                     + " · цикл: " + m + " " + colorsWord(m)
                     + (state.isFallback() ? " (резервный текущий цвет)" : ""));
         } else {
-            statusInfo("Файл для сохранения: " + outputPath
-                    + " · colors.json ещё не создан — нажмите «Сохранить цвета» (Ctrl+S); правки автосохраняются");
+            statusInfo("Файл будет создан при первом изменении: " + outputPath);
         }
     }
 

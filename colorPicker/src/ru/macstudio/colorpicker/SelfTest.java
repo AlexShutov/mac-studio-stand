@@ -40,6 +40,7 @@ public final class SelfTest {
         test("selection: none by default; main/small mutually exclusive; palette clears; move/remove rules", SelfTest::testSelection);
         test("selection outline paint: clean light-blue ICE only when selected, no pink glow", SelfTest::testSelectionOutlinePaint);
         test("independence: main edits/copies never mutate selected swatches or palette presets", SelfTest::testMainIndependence);
+        test("immediate persistence: each state change is written to JSON at once", SelfTest::testImmediatePersist);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", SelfTest::testHsvConversionAndHuePreservation);
         test("JSON round-trip with 3 selected colors (save -> parse -> load)", SelfTest::testJsonRoundTrip);
         test("JSON fallback when selected list is empty", SelfTest::testJsonFallback);
@@ -562,6 +563,65 @@ public final class SelfTest {
         eq(edited, st.getMainColor(), "removing selected swatch does not change main");
         st.clearSelected();
         eq(edited, st.getMainColor(), "clearing list does not change main");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void testImmediatePersist() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-persist-");
+        try {
+            Path file = dir.resolve("colors.json");
+            ColorState st = new ColorState(Palette.ALL.get(0));
+            ColorStore.save(st, file);
+            ColorStore.save(st, file);
+            Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            eq("#8CE6FF", ((Map<String, Object>) root.get("main_color")).get("hex"), "initial save main");
+            eq(0, ((List<Object>) root.get("selected_colors")).size(), "initial save selected empty");
+            eq(0, ((List<Object>) root.get("palette")).size(), "palette empty in JSON");
+
+            st.setMainColor(AppColor.rgb(255, 126, 74));
+            ColorStore.save(st, file);
+            root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            eq("#FF7E4A", ((Map<String, Object>) root.get("main_color")).get("hex"), "main edit persisted immediately");
+            eq("B2", ((Map<String, Object>) root.get("main_color")).get("code"), "palette code resolved in JSON");
+
+            st.addSelected(Palette.ALL.get(0));
+            st.addSelected(Palette.ALL.get(11));
+            ColorStore.save(st, file);
+            root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            List<Object> selected = (List<Object>) root.get("selected_colors");
+            eq(2, selected.size(), "added colors persisted immediately");
+            eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "first added color in JSON");
+            eq("#9628D2", ((Map<String, Object>) selected.get(1)).get("hex"), "second added color in JSON");
+
+            st.setMainColor(AppColor.rgb(1, 2, 3));
+            ColorStore.save(st, file);
+            root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            eq("#010203", ((Map<String, Object>) root.get("main_color")).get("hex"), "picker edit persisted immediately");
+            selected = (List<Object>) root.get("selected_colors");
+            eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "selected kept after main edit in JSON");
+
+            st.moveUp(1);
+            ColorStore.save(st, file);
+            root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            selected = (List<Object>) root.get("selected_colors");
+            eq("#9628D2", ((Map<String, Object>) selected.get(0)).get("hex"), "move persisted immediately");
+
+            st.removeSelected(0);
+            ColorStore.save(st, file);
+            root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            selected = (List<Object>) root.get("selected_colors");
+            eq(1, selected.size(), "remove persisted immediately");
+            eq("#8CE6FF", ((Map<String, Object>) selected.get(0)).get("hex"), "remaining color in JSON");
+
+            st.clearSelected();
+            ColorStore.save(st, file);
+            root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            eq(0, ((List<Object>) root.get("selected_colors")).size(), "clear persisted immediately");
+            eq(Boolean.TRUE, ((Map<String, Object>) root.get("cycle")).get("fallback_to_main_color"), "fallback flag");
+            eq(0, ((List<Object>) root.get("palette")).size(), "palette still empty after edits");
+        } finally {
+            deleteTree(dir);
+        }
     }
 
     private static void testHsvConversionAndHuePreservation() {
