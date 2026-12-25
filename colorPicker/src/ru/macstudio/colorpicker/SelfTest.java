@@ -36,6 +36,7 @@ public final class SelfTest {
         test("empty selected list falls back to main color as a 1-color cycle", SelfTest::testFallbackToMain);
         test("state: duplicate rejection, remove, move up/down, clear, replace", SelfTest::testStateOperations);
         test("state: setSelected by index allows duplicates, bounds; active index rule", SelfTest::testSetSelectedAndActiveIndex);
+        test("selected list layout: 1.5x main swatch, 0.5 cm gap, wrap grid, wrap_content height", SelfTest::testSwatchLayout);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", SelfTest::testHsvConversionAndHuePreservation);
         test("JSON round-trip with 3 selected colors (save -> parse -> load)", SelfTest::testJsonRoundTrip);
         test("JSON fallback when selected list is empty", SelfTest::testJsonFallback);
@@ -305,6 +306,70 @@ public final class SelfTest {
             thrown = true;
         }
         check(thrown, "setSelected negative index throws");
+    }
+
+    private static void testSwatchLayout() {
+        eq(64, UiComponents.SWATCH_W, "small swatch width");
+        eq(44, UiComponents.SWATCH_H, "small swatch height");
+        eq(96, UiComponents.BIG_W, "main swatch width is 1.5x");
+        eq(66, UiComponents.BIG_H, "main swatch height is 1.5x");
+        check(UiComponents.BIG_W * 2 == UiComponents.SWATCH_W * 3, "width ratio 1.5");
+        check(UiComponents.BIG_H * 2 == UiComponents.SWATCH_H * 3, "height ratio 1.5");
+        eq(19, UiComponents.MAIN_TO_LIST_GAP, "0.5 cm at 96 dpi is 19 px");
+        eq(19, UiComponents.cmToPx(0.5), "cm to px converter");
+
+        UiComponents.SwatchWrapPanel panel = new UiComponents.SwatchWrapPanel();
+        javax.swing.JComponent big = new javax.swing.JComponent() {
+        };
+        panel.setBig(big);
+        List<javax.swing.JComponent> small = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            small.add(new javax.swing.JComponent() {
+            });
+        }
+        panel.setSmall(small);
+        panel.setSize(800, 100);
+        panel.getLayout().layoutContainer(panel);
+        eq(0, big.getX(), "main swatch pinned to left");
+        eq(0, big.getY(), "main swatch pinned to top");
+        eq(96, big.getWidth(), "main swatch width");
+        eq(66, big.getHeight(), "main swatch height");
+        int firstX = UiComponents.BIG_W + UiComponents.MAIN_TO_LIST_GAP;
+        eq(firstX, small.get(0).getX(), "grid starts 0.5 cm right of main swatch");
+        eq(0, small.get(0).getY(), "grid starts on the same top line as main swatch");
+        eq(64, small.get(0).getWidth(), "grid swatch width fixed");
+        eq(44, small.get(0).getHeight(), "grid swatch height fixed");
+        int cols800 = panel.columnsForWidth(800);
+        check(cols800 >= 3, "wide panel fits several columns: " + cols800);
+        check(12 > cols800, "12 colors must wrap at width 800");
+        eq(0, small.get(cols800 - 1).getY(), "last first-row swatch stays on row 0");
+        eq(firstX, small.get(cols800).getX(), "second row starts at same left edge");
+        eq(UiComponents.SWATCH_H + UiComponents.SWATCH_VGAP, small.get(cols800).getY(), "second row vertical step");
+        eq(small.get(0).getX() + (cols800 - 1) * (UiComponents.SWATCH_W + UiComponents.SWATCH_HGAP),
+                small.get(cols800 - 1).getX(), "equal columns with fixed gap");
+        int prefH800 = panel.getPreferredSize().height;
+        eq(panel.contentHeightForWidth(800), prefH800, "preferred height at width 800");
+        eq(2 * UiComponents.SWATCH_H + UiComponents.SWATCH_VGAP, prefH800, "two rows height");
+
+        panel.setSize(320, 100);
+        int cols320 = panel.columnsForWidth(320);
+        check(cols320 < cols800, "narrow panel fits fewer columns: " + cols320);
+        int prefH320 = panel.getPreferredSize().height;
+        eq(panel.contentHeightForWidth(320), prefH320, "preferred height recalculated for width 320");
+        check(prefH320 > prefH800, "narrow width increases wrap_content height");
+        int rows320 = (12 + cols320 - 1) / cols320;
+        eq(rows320 * UiComponents.SWATCH_H + (rows320 - 1) * UiComponents.SWATCH_VGAP, prefH320,
+                "height equals rows * swatch height + gaps");
+        panel.getLayout().layoutContainer(panel);
+        eq(firstX, small.get(cols320).getX(), "narrow panel wraps at first column");
+        eq(64, small.get(cols320).getWidth(), "narrow panel keeps swatch width");
+        eq(44, small.get(cols320).getHeight(), "narrow panel keeps swatch height");
+
+        UiComponents.SwatchWrapPanel empty = new UiComponents.SwatchWrapPanel();
+        empty.setBig(new javax.swing.JComponent() {
+        });
+        empty.setSize(800, 100);
+        eq(UiComponents.BIG_H, empty.getPreferredSize().height, "empty list height equals main swatch height");
     }
 
     private static void testHsvConversionAndHuePreservation() {

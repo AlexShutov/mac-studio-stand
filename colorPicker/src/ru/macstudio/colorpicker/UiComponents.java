@@ -32,8 +32,12 @@ import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.IntConsumer;
 
 /** Набор собственных лёгких Swing/Java2D-компонентов в стилистике проекта. */
@@ -991,85 +995,192 @@ public final class UiComponents {
         }
     }
 
-    /** FlowLayout с переносом строк и корректным расчётом высоты внутри JScrollPane. */
-    public static class WrapLayout extends FlowLayout {
-        public WrapLayout(int align, int hgap, int vgap) {
-            super(align, hgap, vgap);
+    /** Размеры маленького свотча списка выбранных цветов. */
+    public static final int SWATCH_W = 64;
+    public static final int SWATCH_H = 44;
+    /** Основной свотч слева ровно в 1.5 раза больше каждого из списка (64×44 -> 96×66). */
+    public static final int BIG_W = SWATCH_W * 3 / 2;
+    public static final int BIG_H = SWATCH_H * 3 / 2;
+    /** Горизонтальный и вертикальный шаг сетки маленьких свотчей (px). */
+    public static final int SWATCH_HGAP = 8;
+    public static final int SWATCH_VGAP = 10;
+
+    /** Логические пиксели Swing при 96 dpi: 1 см = 96 / 2.54 ≈ 37.795 px. */
+    public static int cmToPx(double cm) {
+        return (int) Math.round(cm * 96.0 / 2.54);
+    }
+
+    /** Отступ от основного свотча до сетки маленьких: 0.5 см = 5 мм ≈ 19 px при 96 dpi. */
+    public static final int MAIN_TO_LIST_GAP = cmToPx(0.5);
+
+    /**
+     * Панель списка выбранных цветов: большой свотч слева по верхней линии, справа от него
+     * через {@link #MAIN_TO_LIST_GAP} — сетка маленьких свотчей фиксированного размера с переносом
+     * строк по доступной ширине. Высота пересчитывается по числу строк при изменении ширины.
+     */
+    public static class SwatchWrapPanel extends JPanel {
+        private Component big;
+        private final List<Component> small = new ArrayList<>();
+        private int lastHeight = -1;
+
+        public SwatchWrapPanel() {
+            super(new SwatchWrapLayout());
+            setOpaque(false);
+            addComponentListener(new ComponentAdapter() {
+                @Override
+                public void componentResized(ComponentEvent e) {
+                    revalidateHeight();
+                }
+            });
+        }
+
+        public void setBig(Component component) {
+            if (big == component) {
+                return;
+            }
+            if (big != null) {
+                remove(big);
+            }
+            big = component;
+            if (component != null) {
+                add(component);
+            }
+            revalidate();
+            revalidateHeight();
+        }
+
+        public void setSmall(List<? extends Component> components) {
+            for (Component c : small) {
+                remove(c);
+            }
+            small.clear();
+            if (components != null) {
+                for (Component c : components) {
+                    small.add(c);
+                    add(c);
+                }
+            }
+            revalidate();
+            revalidateHeight();
+        }
+
+        public Component getBig() {
+            return big;
+        }
+
+        public List<Component> getSmall() {
+            return small;
+        }
+
+        /** Число колонок сетки маленьких свотчей при данной ширине панели (0 — маленьких нет). */
+        public int columnsForWidth(int width) {
+            if (small.isEmpty()) {
+                return 0;
+            }
+            Insets in = getInsets();
+            int available = width - in.left - in.right - BIG_W - MAIN_TO_LIST_GAP;
+            return Math.max(1, (available + SWATCH_HGAP) / (SWATCH_W + SWATCH_HGAP));
+        }
+
+        /** Высота содержимого (без insets): максимум из большого свотча и сетки строк. */
+        public int contentHeightForWidth(int width) {
+            int cols = columnsForWidth(width);
+            if (cols <= 0) {
+                return BIG_H;
+            }
+            int rows = (small.size() + cols - 1) / cols;
+            int gridH = rows * SWATCH_H + (rows - 1) * SWATCH_VGAP;
+            return Math.max(BIG_H, gridH);
+        }
+
+        private int widthForPreference() {
+            int w = getWidth();
+            if (w > 0) {
+                return w;
+            }
+            int subtract = 0;
+            Container p = getParent();
+            while (p != null) {
+                Insets pi = p.getInsets();
+                subtract += pi.left + pi.right;
+                if (p.getWidth() > 0) {
+                    int ww = p.getWidth() - subtract;
+                    if (ww > 0) {
+                        return ww;
+                    }
+                }
+                p = p.getParent();
+            }
+            return BIG_W + MAIN_TO_LIST_GAP + SWATCH_W;
         }
 
         @Override
-        public Dimension preferredLayoutSize(Container target) {
-            return layoutSize(target, true);
+        public Dimension getPreferredSize() {
+            Insets in = getInsets();
+            int width = widthForPreference();
+            int prefW = in.left + in.right + BIG_W + (small.isEmpty() ? 0 : MAIN_TO_LIST_GAP + SWATCH_W);
+            int prefH = in.top + in.bottom + contentHeightForWidth(width);
+            return new Dimension(prefW, prefH);
         }
 
         @Override
-        public Dimension minimumLayoutSize(Container target) {
-            Dimension d = layoutSize(target, false);
-            d.width -= (getHgap() + 1);
-            return d;
+        public Dimension getMinimumSize() {
+            return getPreferredSize();
         }
 
-        private Dimension layoutSize(Container target, boolean preferred) {
-            synchronized (target.getTreeLock()) {
-                int targetWidth = target.getSize().width;
-                Container c = target;
-                if (targetWidth == 0) {
-                    c = target.getParent();
-                    while (c != null && c.getSize().width == 0) {
-                        c = c.getParent();
-                    }
-                }
-                int hgap = getHgap();
-                int vgap = getVgap();
-                Insets insets = target.getInsets();
-                int horizontalInsetsAndGap = insets.left + insets.right + (hgap * 2);
-                int maxWidth = targetWidth - horizontalInsetsAndGap;
-                if (maxWidth <= 0) {
-                    if (c != null && c.getSize().width > 0) {
-                        maxWidth = c.getSize().width - horizontalInsetsAndGap;
-                    }
-                    if (maxWidth <= 0) {
-                        maxWidth = Integer.MAX_VALUE / 2;
-                    }
-                }
-                Dimension dim = new Dimension(0, 0);
-                int rowWidth = 0;
-                int rowHeight = 0;
-                int nmembers = target.getComponentCount();
-                for (int i = 0; i < nmembers; i++) {
-                    Component m = target.getComponent(i);
-                    if (!m.isVisible()) {
-                        continue;
-                    }
-                    Dimension d = preferred ? m.getPreferredSize() : m.getMinimumSize();
-                    if (rowWidth + d.width > maxWidth) {
-                        addRow(dim, rowWidth, rowHeight);
-                        rowWidth = 0;
-                        rowHeight = 0;
-                    }
-                    if (rowWidth != 0) {
-                        rowWidth += hgap;
-                    }
-                    rowWidth += d.width;
-                    rowHeight = Math.max(rowHeight, d.height);
-                }
-                addRow(dim, rowWidth, rowHeight);
-                dim.width += horizontalInsetsAndGap;
-                dim.height += insets.top + insets.bottom + vgap * 2;
-                Container scrollPane = SwingUtilities.getAncestorOfClass(JScrollPane.class, target);
-                if (scrollPane != null && target.isValid()) {
-                    dim.width -= (hgap + 1);
-                }
-                return dim;
+        private void revalidateHeight() {
+            int h = contentHeightForWidth(getWidth() > 0 ? getWidth() : widthForPreference());
+            if (h != lastHeight) {
+                lastHeight = h;
+                revalidate();
+                repaint();
             }
         }
 
-        private void addRow(Dimension dim, int rowWidth, int rowHeight) {
-            dim.width = Math.max(dim.width, rowWidth);
-            if (dim.height > 0) {
-                dim.height += getVgap();
+        private static final class SwatchWrapLayout implements LayoutManager {
+            @Override
+            public void addLayoutComponent(String name, Component comp) {
             }
-            dim.height += rowHeight;
+
+            @Override
+            public void removeLayoutComponent(Component comp) {
+            }
+
+            @Override
+            public Dimension preferredLayoutSize(Container target) {
+                return target.getPreferredSize();
+            }
+
+            @Override
+            public Dimension minimumLayoutSize(Container target) {
+                return target.getMinimumSize();
+            }
+
+            @Override
+            public void layoutContainer(Container target) {
+                if (!(target instanceof SwatchWrapPanel panel)) {
+                    return;
+                }
+                Insets in = panel.getInsets();
+                int width = panel.getWidth();
+                int top = in.top;
+                if (panel.big != null) {
+                    panel.big.setBounds(in.left, top, BIG_W, BIG_H);
+                }
+                int count = panel.small.size();
+                if (count == 0) {
+                    return;
+                }
+                int cols = panel.columnsForWidth(width);
+                int gridX = in.left + BIG_W + MAIN_TO_LIST_GAP;
+                for (int i = 0; i < count; i++) {
+                    int col = i % cols;
+                    int row = i / cols;
+                    int x = gridX + col * (SWATCH_W + SWATCH_HGAP);
+                    int y = top + row * (SWATCH_H + SWATCH_VGAP);
+                    panel.small.get(i).setBounds(x, y, SWATCH_W, SWATCH_H);
+                }
+            }
         }
     }
 
@@ -1080,8 +1191,9 @@ public final class UiComponents {
 
         public BigSwatch(AppColor color) {
             this.color = color;
-            setPreferredSize(new Dimension(176, 160));
-            setMinimumSize(new Dimension(150, 120));
+            setPreferredSize(new Dimension(BIG_W, BIG_H));
+            setMinimumSize(new Dimension(BIG_W, BIG_H));
+            setMaximumSize(new Dimension(BIG_W, BIG_H));
             setToolTipText(null);
             addMouseListener(new MouseAdapter() {
                 @Override
@@ -1125,7 +1237,7 @@ public final class UiComponents {
             if (color != null) {
                 int w = getWidth();
                 int h = getHeight();
-                paintSwatch(g2, 10, 8, Math.max(1, w - 20), Math.max(1, h - 16), 22, UiTheme.awt(color), true);
+                paintSwatch(g2, 6, 6, Math.max(1, w - 12), Math.max(1, h - 12), 14, UiTheme.awt(color), false);
             }
             g2.dispose();
         }
@@ -1144,9 +1256,9 @@ public final class UiComponents {
             this.index = index;
             this.total = total;
             this.color = color;
-            setPreferredSize(new Dimension(64, 44));
-            setMinimumSize(new Dimension(64, 44));
-            setMaximumSize(new Dimension(64, 44));
+            setPreferredSize(new Dimension(SWATCH_W, SWATCH_H));
+            setMinimumSize(new Dimension(SWATCH_W, SWATCH_H));
+            setMaximumSize(new Dimension(SWATCH_W, SWATCH_H));
             setFocusable(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             updateTooltip();

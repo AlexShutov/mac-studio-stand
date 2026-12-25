@@ -77,8 +77,7 @@ public final class ColorPickerFrame extends JFrame {
     private JLabel mainNameLabel;
 
     private UiComponents.BigSwatch bigSwatch;
-    private JPanel swatchPanel;
-    private JScrollPane selectedScroll;
+    private UiComponents.SwatchWrapPanel swatchPanel;
     private UiComponents.RoundButton clearButton;
 
     private UiComponents.PillLabel cyclePill;
@@ -297,8 +296,9 @@ public final class ColorPickerFrame extends JFrame {
         col.add(buildMainColorCard(), gc);
 
         gc.gridy = 1;
-        gc.weighty = 1.0;
-        gc.fill = GridBagConstraints.BOTH;
+        gc.weighty = 0.0;
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.insets = new Insets(0, 0, 0, 0);
         col.add(buildSelectedCard(), gc);
 
         if (SHOW_ASSIGNMENT) {
@@ -310,6 +310,15 @@ public final class ColorPickerFrame extends JFrame {
         } else {
             buildAssignmentCard();
         }
+
+        gc.gridy = SHOW_ASSIGNMENT ? 3 : 2;
+        gc.weighty = 1.0;
+        gc.weightx = 1.0;
+        gc.fill = GridBagConstraints.BOTH;
+        gc.insets = new Insets(0, 0, 0, 0);
+        JPanel glue = new JPanel();
+        glue.setOpaque(false);
+        col.add(glue, gc);
         return col;
     }
 
@@ -465,18 +474,11 @@ public final class ColorPickerFrame extends JFrame {
         header.add(clearButton, BorderLayout.EAST);
         inner.add(header, BorderLayout.NORTH);
 
-        JPanel body = new JPanel(new BorderLayout(14, 0));
-        body.setOpaque(false);
         bigSwatch = new UiComponents.BigSwatch(state.getMainColor());
         bigSwatch.setOnClick(this::deselectActive);
-        body.add(bigSwatch, BorderLayout.WEST);
-
-        swatchPanel = new JPanel(new UiComponents.WrapLayout(FlowLayout.LEFT, 8, 8));
-        swatchPanel.setOpaque(false);
-        swatchPanel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
-        selectedScroll = makeScroll(swatchPanel);
-        body.add(selectedScroll, BorderLayout.CENTER);
-        inner.add(body, BorderLayout.CENTER);
+        swatchPanel = new UiComponents.SwatchWrapPanel();
+        swatchPanel.setBig(bigSwatch);
+        inner.add(swatchPanel, BorderLayout.CENTER);
         card.add(inner, BorderLayout.CENTER);
         return card;
     }
@@ -561,17 +563,6 @@ public final class ColorPickerFrame extends JFrame {
         bar.add(statusLabel, BorderLayout.CENTER);
         bar.add(statusCycleLabel, BorderLayout.EAST);
         return bar;
-    }
-
-    private static JScrollPane makeScroll(Component view) {
-        JScrollPane sp = new JScrollPane(view, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
-                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        sp.setBorder(BorderFactory.createEmptyBorder());
-        sp.setOpaque(false);
-        sp.getViewport().setOpaque(false);
-        sp.getVerticalScrollBar().setUnitIncrement(18);
-        sp.getVerticalScrollBar().setBlockIncrement(140);
-        return sp;
     }
 
     // ------------------------------------------------------------ logic & state
@@ -814,8 +805,6 @@ public final class ColorPickerFrame extends JFrame {
         if (swatchPanel == null) {
             return;
         }
-        int oldScroll = selectedScroll.getVerticalScrollBar().getValue();
-        swatchPanel.removeAll();
         selectedSwatches.clear();
         List<AppColor> sel = state.getSelectedColors();
         if (sel.isEmpty()) {
@@ -832,19 +821,14 @@ public final class ColorPickerFrame extends JFrame {
                     () -> removeSelectedAt(idx));
             sw.setActive(i == activeSelectedIndex);
             selectedSwatches.add(sw);
-            swatchPanel.add(sw);
         }
+        swatchPanel.setSmall(new ArrayList<>(selectedSwatches));
         clearButton.setEnabled(!sel.isEmpty());
         if (bigSwatch != null) {
             bigSwatch.setColor(state.getMainColor());
         }
         swatchPanel.revalidate();
         swatchPanel.repaint();
-        SwingUtilities.invokeLater(() -> {
-            JScrollBar bar = selectedScroll.getVerticalScrollBar();
-            int max = Math.max(0, bar.getMaximum() - bar.getVisibleAmount());
-            bar.setValue(scrollBottom ? max : Math.min(oldScroll, max));
-        });
     }
 
     private void updateAssignment() {
