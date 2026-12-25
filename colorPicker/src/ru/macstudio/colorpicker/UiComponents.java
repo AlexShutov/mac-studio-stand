@@ -1196,6 +1196,7 @@ public final class UiComponents {
         private AppColor color;
         private Runnable onClick;
         private boolean selected;
+        private boolean hover;
 
         public BigSwatch(AppColor color) {
             this.color = color;
@@ -1205,6 +1206,18 @@ public final class UiComponents {
             setFocusable(true);
             setToolTipText(null);
             addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    hover = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hover = false;
+                    repaint();
+                }
+
                 @Override
                 public void mouseClicked(MouseEvent e) {
                     if (e.getButton() == MouseEvent.BUTTON1) {
@@ -1259,11 +1272,17 @@ public final class UiComponents {
             UiTheme.aa(g2);
             int w = getWidth();
             int h = getHeight();
+            int inset = 6;
+            double radius = 14;
             if (color != null) {
-                paintSwatch(g2, 6, 6, Math.max(1, w - 12), Math.max(1, h - 12), 14, UiTheme.awt(color), false);
+                paintSwatch(g2, inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset),
+                        radius, UiTheme.awt(color), false);
             }
             if (selected) {
                 paintSelectionOutline(g2, 2.6, 2.6, w - 5.2, h - 5.2, 16);
+            } else if (hover) {
+                g2.setColor(UiTheme.alpha(Color.WHITE, 18));
+                g2.fill(rr(inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset), radius));
             }
             g2.dispose();
         }
@@ -1340,17 +1359,6 @@ public final class UiComponents {
                 }
             };
             addMouseListener(mouse);
-            addFocusListener(new FocusAdapter() {
-                @Override
-                public void focusGained(FocusEvent e) {
-                    repaint();
-                }
-
-                @Override
-                public void focusLost(FocusEvent e) {
-                    repaint();
-                }
-            });
             getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "activate");
             getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0), "activate");
             getActionMap().put("activate", new AbstractAction() {
@@ -1404,29 +1412,14 @@ public final class UiComponents {
             UiTheme.aa(g2);
             int w = getWidth();
             int h = getHeight();
+            int inset = 4;
+            double radius = 9;
+            paintSwatch(g2, inset, inset, w - 2 * inset, h - 2 * inset, radius, UiTheme.awt(color), false);
             if (active) {
-                for (int i = 4; i >= 1; i--) {
-                    g2.setColor(UiTheme.alpha(UiTheme.PINK, 26));
-                    g2.fill(rr(2.0 - i, 2.0 - i, w - 4 + 2 * i, h - 4 + 2 * i, 11 + i));
-                }
-            }
-            int inset = active ? 5 : 3;
-            paintSwatch(g2, inset, inset, w - 2 * inset, h - 2 * inset, active ? 9 : 10,
-                    UiTheme.awt(color), false);
-            if (active) {
-                g2.setColor(UiTheme.alpha(UiTheme.PINK, 70));
-                g2.setStroke(new BasicStroke(4.2f));
-                g2.draw(rr(3.6, 3.6, w - 7.2, h - 7.2, 11));
-                g2.setColor(UiTheme.PINK);
-                g2.setStroke(new BasicStroke(2.4f));
-                g2.draw(rr(4.2, 4.2, w - 8.4, h - 8.4, 10));
-                g2.setColor(UiTheme.alpha(UiTheme.ICE, 180));
-                g2.setStroke(new BasicStroke(1.2f));
-                g2.draw(rr(5.9, 5.9, w - 11.8, h - 11.8, 8.5));
-            } else if (hover || isFocusOwner()) {
-                g2.setColor(UiTheme.alpha(UiTheme.ICE, isFocusOwner() ? 220 : 190));
-                g2.setStroke(new BasicStroke(1.7f));
-                g2.draw(rr(2, 2, w - 4, h - 4, 10));
+                paintSelectionOutline(g2, 1.5, 1.5, w - 3, h - 3, 11);
+            } else if (hover) {
+                g2.setColor(UiTheme.alpha(Color.WHITE, 18));
+                g2.fill(rr(inset, inset, w - 2 * inset, h - 2 * inset, radius));
             }
             g2.dispose();
         }

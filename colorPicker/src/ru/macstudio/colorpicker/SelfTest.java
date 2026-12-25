@@ -38,6 +38,7 @@ public final class SelfTest {
         test("state: setSelected by index allows duplicates, bounds; active index rule", SelfTest::testSetSelectedAndActiveIndex);
         test("selected list layout: 1.5x main swatch, 0.5 cm gap, wrap grid, wrap_content height", SelfTest::testSwatchLayout);
         test("selection: none by default; main/small mutually exclusive; palette clears; move/remove rules", SelfTest::testSelection);
+        test("selection outline paint: clean light-blue ICE only when selected, no pink glow", SelfTest::testSelectionOutlinePaint);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", SelfTest::testHsvConversionAndHuePreservation);
         test("JSON round-trip with 3 selected colors (save -> parse -> load)", SelfTest::testJsonRoundTrip);
         test("JSON fallback when selected list is empty", SelfTest::testJsonFallback);
@@ -441,6 +442,74 @@ public final class SelfTest {
         s.selectMain();
         s.onClear();
         check(s.isMainSelected(), "clear list keeps main selected");
+    }
+
+    private static java.awt.image.BufferedImage render(javax.swing.JComponent component) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(component.getWidth(), component.getHeight(),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setColor(new java.awt.Color(10, 6, 20));
+        g.fillRect(0, 0, img.getWidth(), img.getHeight());
+        component.paint(g);
+        g.dispose();
+        return img;
+    }
+
+    private static void testSelectionOutlinePaint() {
+        AppColor gray = AppColor.rgb(90, 90, 90);
+        UiComponents.SelectedSwatch small = new UiComponents.SelectedSwatch(0, 1, gray, null, null, null, null);
+        small.setSize(UiComponents.SWATCH_W, UiComponents.SWATCH_H);
+        java.awt.image.BufferedImage idleSmall = render(small);
+        int bg = idleSmall.getRGB(small.getWidth() / 2, 1) & 0xFFFFFF;
+        small.setActive(true);
+        java.awt.image.BufferedImage activeSmall = render(small);
+        int smallEdge = activeSmall.getRGB(small.getWidth() / 2, 1);
+        check((smallEdge & 0xFFFFFF) != bg, "selected small swatch must show outline");
+        check(isLightBlueIce(smallEdge), "small outline must be clean light-blue ICE, got " + hexColor(smallEdge));
+        checkNoPink(activeSmall, "small outline");
+        small.setActive(false);
+        check((render(small).getRGB(small.getWidth() / 2, 1) & 0xFFFFFF) == bg,
+                "inactive small swatch has no outline");
+
+        UiComponents.BigSwatch big = new UiComponents.BigSwatch(gray);
+        big.setSize(UiComponents.BIG_W, UiComponents.BIG_H);
+        java.awt.image.BufferedImage idleBig = render(big);
+        int bigBg = idleBig.getRGB(big.getWidth() / 2, 2) & 0xFFFFFF;
+        big.setSelected(true);
+        java.awt.image.BufferedImage activeBig = render(big);
+        int bigEdge = activeBig.getRGB(big.getWidth() / 2, 2);
+        check((bigEdge & 0xFFFFFF) != bigBg, "selected main swatch must show outline");
+        check(isLightBlueIce(bigEdge), "main outline must be clean light-blue ICE, got " + hexColor(bigEdge));
+        checkNoPink(activeBig, "main outline");
+        big.setSelected(false);
+        check((render(big).getRGB(big.getWidth() / 2, 2) & 0xFFFFFF) == bigBg,
+                "inactive main swatch has no outline");
+    }
+
+    private static boolean isLightBlueIce(int argb) {
+        int r = (argb >> 16) & 0xFF;
+        int g = (argb >> 8) & 0xFF;
+        int b = argb & 0xFF;
+        return r >= 100 && r <= 200 && g >= 175 && b >= 215;
+    }
+
+    private static String hexColor(int argb) {
+        return String.format("#%06X", argb & 0xFFFFFF);
+    }
+
+    private static void checkNoPink(java.awt.image.BufferedImage img, String what) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        for (int x = 0; x < w; x++) {
+            for (int y = 0; y < h; y++) {
+                int p = img.getRGB(x, y);
+                int r = (p >> 16) & 0xFF;
+                int g = (p >> 8) & 0xFF;
+                int b = p & 0xFF;
+                boolean pink = r > 200 && g < 150 && b > 90 && (r - g) > 100;
+                check(!pink, "pink glow pixel in " + what + " at " + x + "," + y + " = " + hexColor(p));
+            }
+        }
     }
 
     private static void testHsvConversionAndHuePreservation() {
