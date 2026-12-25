@@ -13,6 +13,7 @@ import javax.swing.JRootPane;
 import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.Scrollable;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
@@ -33,6 +34,7 @@ import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.RadialGradientPaint;
+import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
@@ -197,19 +199,90 @@ public final class ColorPickerFrame extends JFrame {
         return header;
     }
 
+    private static final int PALETTE_COLUMNS = 3;
+    private static final int PALETTE_SWATCH = UiComponents.PaletteSwatch.SIZE;
+    private static final int PALETTE_GAP = 6;
+    private static final int PALETTE_PADDING = 10;
+    private static final int PALETTE_SCROLLBAR_WIDTH = 12;
+    private static final int PALETTE_CARD_WIDTH = PALETTE_PADDING * 2 + PALETTE_COLUMNS * PALETTE_SWATCH
+            + (PALETTE_COLUMNS - 1) * PALETTE_GAP + PALETTE_SCROLLBAR_WIDTH;
+
     private JComponent buildPaletteCard() {
         UiComponents.CardPanel card = new UiComponents.CardPanel(new BorderLayout());
-        card.setPreferredSize(new Dimension(376, 100));
+        card.setPreferredSize(new Dimension(PALETTE_CARD_WIDTH, 100));
+        card.setMinimumSize(new Dimension(PALETTE_CARD_WIDTH, 100));
 
-        JPanel inner = new JPanel(new BorderLayout());
+        JPanel inner = new JPanel(new BorderLayout(0, 8));
         inner.setOpaque(false);
-        inner.setBorder(BorderFactory.createEmptyBorder(14, 14, 12, 14));
+        inner.setBorder(BorderFactory.createEmptyBorder(PALETTE_PADDING, PALETTE_PADDING, PALETTE_PADDING, PALETTE_PADDING));
         JLabel title = new JLabel("Палитра проекта");
         title.setFont(UiTheme.font(Font.BOLD, 15));
         title.setForeground(UiTheme.TEXT);
         inner.add(title, BorderLayout.NORTH);
+
+        JPanel grid = new JPanel(new GridLayout(0, PALETTE_COLUMNS, PALETTE_GAP, PALETTE_GAP));
+        grid.setOpaque(false);
+        for (AppColor c : Palette.ALL) {
+            grid.add(new UiComponents.PaletteSwatch(c, () -> onPaletteSwatchClicked(c)));
+        }
+        JScrollPane paletteScroll = new JScrollPane(new PaletteStrip(grid),
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        paletteScroll.setBorder(BorderFactory.createEmptyBorder());
+        paletteScroll.setOpaque(false);
+        paletteScroll.getViewport().setOpaque(false);
+        paletteScroll.getVerticalScrollBar().setUnitIncrement(18);
+        paletteScroll.getVerticalScrollBar().setBlockIncrement(120);
+        inner.add(paletteScroll, BorderLayout.CENTER);
         card.add(inner, BorderLayout.CENTER);
         return card;
+    }
+
+    /** Полоса палитры: фиксированная сетка 3 колонки слева, по ширине подстраивается под вьюпорт, высота — по содержимому. */
+    private static final class PaletteStrip extends JPanel implements Scrollable {
+        private PaletteStrip(JComponent grid) {
+            super(new BorderLayout());
+            setOpaque(false);
+            add(grid, BorderLayout.WEST);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 18;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(18, visibleRect.height - 18);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+    private void onPaletteSwatchClicked(AppColor preset) {
+        AppColor picked = AppColor.rgb(preset.r, preset.g, preset.b);
+        boolean changed = !state.getMainColor().sameRgb(picked);
+        state.setMainColor(picked);
+        activeSelectedIndex = -1;
+        refreshActiveHighlight();
+        applyMainColorToControls();
+        updateAssignment();
+        if (changed) {
+            scheduleAutosave();
+        }
+        statusInfo("Текущий цвет: " + picked.fullLabel() + " " + picked.hex() + " · из палитры проекта");
     }
 
     private JComponent buildRightColumn() {

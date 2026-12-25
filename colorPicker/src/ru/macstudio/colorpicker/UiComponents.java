@@ -449,6 +449,78 @@ public final class UiComponents {
         }
     }
 
+    /** Компактный квадратный свотч палитры проекта (без подписей); клик копирует цвет в основной. */
+    public static class PaletteSwatch extends JComponent {
+        public static final int SIZE = 54;
+        private final AppColor color;
+        private final Runnable onClick;
+        private boolean hover;
+
+        public PaletteSwatch(AppColor color, Runnable onClick) {
+            this.color = color;
+            this.onClick = onClick;
+            setPreferredSize(new Dimension(SIZE, SIZE));
+            setMinimumSize(new Dimension(SIZE, SIZE));
+            setMaximumSize(new Dimension(SIZE, SIZE));
+            setFocusable(true);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setToolTipText("<html><b>" + color.fullLabel() + "</b><br>RGB " + color.rgbText() + " · "
+                    + color.hex() + "</html>");
+            MouseAdapter mouse = new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    hover = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hover = false;
+                    repaint();
+                }
+
+                @Override
+                public void mouseClicked(MouseEvent e) {
+                    if (e.getButton() == MouseEvent.BUTTON1) {
+                        requestFocusInWindow();
+                        if (PaletteSwatch.this.onClick != null) {
+                            PaletteSwatch.this.onClick.run();
+                        }
+                    }
+                }
+            };
+            addMouseListener(mouse);
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "activate");
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0), "activate");
+            getActionMap().put("activate", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    if (PaletteSwatch.this.onClick != null) {
+                        PaletteSwatch.this.onClick.run();
+                    }
+                }
+            });
+        }
+
+        public AppColor getColor() {
+            return color;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            UiTheme.aa(g2);
+            int w = getWidth();
+            int h = getHeight();
+            if (hover) {
+                g2.setColor(UiTheme.alpha(UiTheme.ICE, 60));
+                g2.fill(rr(0.5, 0.5, w - 1, h - 1, 11));
+            }
+            paintSwatch(g2, 1, 1, Math.max(1, w - 2), Math.max(1, h - 2), 10, UiTheme.awt(color), hover);
+            g2.dispose();
+        }
+    }
+
     /** Строка палитры: свотч, код, название, RGB, HEX; клик выбирает цвет основным. */
     public static class PaletteRow extends JComponent {
         private final AppColor color;
