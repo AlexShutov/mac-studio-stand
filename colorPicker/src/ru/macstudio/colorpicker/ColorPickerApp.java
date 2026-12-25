@@ -13,6 +13,8 @@ import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
+import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 
 /**
  * Точка входа.

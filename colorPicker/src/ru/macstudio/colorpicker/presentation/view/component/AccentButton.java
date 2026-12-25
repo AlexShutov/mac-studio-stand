@@ -1,0 +1,73 @@
+package ru.macstudio.colorpicker.presentation.view.component;
+
+import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics2D;
+import java.awt.Graphics;
+
+public final class AccentButton extends JButton {
+    private final Color c1;
+    private final Color c2;
+
+    public AccentButton(String text, Color c1, Color c2) {
+        super(text);
+        this.c1 = c1;
+        this.c2 = c2;
+        setFont(UiTheme.font(Font.BOLD, 13));
+        setForeground(Color.WHITE);
+        setContentAreaFilled(false);
+        setBorderPainted(false);
+        setFocusPainted(false);
+        setOpaque(false);
+        setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
+        setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        setRolloverEnabled(true);
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        UiTheme.aa(g2);
+        int w = getWidth();
+        int h = getHeight();
+        boolean hover = getModel().isRollover();
+        boolean pressed = getModel().isPressed();
+        Color a = UiTheme.mix(c1, Color.WHITE, hover ? 0.16 : 0.0);
+        Color b = UiTheme.mix(c2, Color.WHITE, hover ? 0.16 : 0.0);
+        if (pressed) {
+            a = UiTheme.mix(a, Color.BLACK, 0.18);
+            b = UiTheme.mix(b, Color.BLACK, 0.18);
+        }
+        if (!isEnabled()) {
+            a = UiTheme.mix(a, UiTheme.SURFACE, 0.55);
+            b = UiTheme.mix(b, UiTheme.SURFACE, 0.55);
+        }
+        int arc = 16;
+        if (isEnabled()) {
+            for (int i = 3; i >= 1; i--) {
+                g2.setColor(UiTheme.alpha(b, 16));
+                g2.fill(PaintUtils.rr(-i + 1, -i + 1, w + 2 * i - 2, h + 2 * i - 2, arc + i));
+            }
+        }
+        g2.setPaint(new GradientPaint(0, 0, a, w, h, b));
+        g2.fill(PaintUtils.rr(1, 1, w - 2, h - 2, arc));
+        g2.setPaint(new GradientPaint(0, 0, UiTheme.alpha(Color.WHITE, 55), 0, (float) (h * 0.5), UiTheme.alpha(Color.WHITE, 0)));
+        g2.fill(PaintUtils.rr(2, 2, w - 4, h * 0.48, arc - 2));
+        g2.setColor(UiTheme.alpha(Color.WHITE, 70));
+        g2.setStroke(new BasicStroke(1.1f));
+        g2.draw(PaintUtils.rr(1.2, 1.2, w - 2.4, h - 2.4, arc));
+        if (isFocusOwner()) {
+            g2.setColor(UiTheme.alpha(UiTheme.ICE, 210));
+            g2.setStroke(new BasicStroke(1.6f));
+            g2.draw(PaintUtils.rr(3.5, 3.5, w - 7, h - 7, arc - 3));
+        }
+        g2.dispose();
+        super.paintComponent(g);
+    }
+}

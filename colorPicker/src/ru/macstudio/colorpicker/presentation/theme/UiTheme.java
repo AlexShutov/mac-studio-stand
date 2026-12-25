@@ -1,4 +1,4 @@
-package ru.macstudio.colorpicker;
+package ru.macstudio.colorpicker.presentation.theme;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
 

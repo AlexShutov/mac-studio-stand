@@ -1,0 +1,229 @@
+package ru.macstudio.colorpicker.presentation.view;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.SwingConstants;
+
+import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
+import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
+import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
+import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
+import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
+
+/**
+ * Карточка «Цвет»: пикер SV/Hue, превью основного цвета, поля HEX/RGB/HSV и кнопка
+ * «Добавить в список». Только отрисовывает снимок и передаёт действия контроллеру.
+ */
+public final class MainColorCard extends CardPanel {
+
+    private final ColorPickerController controller;
+    private final ColorPickerPanel picker;
+    private final MainSwatch mainSwatch;
+    private final JTextField hexField;
+    private final JTextField rField;
+    private final JTextField gField;
+    private final JTextField bField;
+    private final JTextField hueField;
+    private final JTextField satField;
+    private final JTextField valField;
+    private final JLabel mainNameLabel;
+    private boolean syncing;
+
+    public MainColorCard(ColorPickerController controller) {
+        super(new BorderLayout());
+        this.controller = controller;
+        ColorPickerViewModel vm = controller.viewModel();
+
+        JPanel inner = new JPanel(new BorderLayout(0, 10));
+        inner.setOpaque(false);
+        inner.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 16));
+
+        JPanel header = new JPanel(new BorderLayout(10, 0));
+        header.setOpaque(false);
+        JPanel titles = new JPanel();
+        titles.setOpaque(false);
+        titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
+        JLabel title = new JLabel("Цвет");
+        title.setFont(UiTheme.font(Font.BOLD, 15));
+        title.setForeground(UiTheme.TEXT);
+        mainNameLabel = new JLabel(vm.mainColor().fullLabel());
+        mainNameLabel.setFont(UiTheme.font(Font.PLAIN, 12));
+        mainNameLabel.setForeground(UiTheme.ICE);
+        titles.add(title);
+        titles.add(Box.createVerticalStrut(2));
+        titles.add(mainNameLabel);
+        header.add(titles, BorderLayout.WEST);
+
+        JPanel controls = new JPanel();
+        controls.setOpaque(false);
+        controls.setLayout(new BoxLayout(controls, BoxLayout.X_AXIS));
+        hexField = new JTextField(vm.mainColor().hex(), 9);
+        hexField.setFont(UiTheme.mono(Font.BOLD, 16));
+        hexField.setHorizontalAlignment(JTextField.CENTER);
+        hexField.setPreferredSize(new Dimension(116, 40));
+        hexField.setMaximumSize(new Dimension(116, 40));
+        hexField.setMinimumSize(new Dimension(116, 40));
+        hexField.setToolTipText("HEX #RRGGBB — введите значение и нажмите Enter");
+        hexField.addActionListener(e -> commitHexField());
+        hexField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                commitHexField();
+            }
+        });
+        controls.add(hexField);
+        controls.add(Box.createHorizontalStrut(10));
+        AccentButton addButton = new AccentButton("Добавить в список", UiTheme.PURPLE, UiTheme.PINK);
+        addButton.setPreferredSize(new Dimension(196, 40));
+        addButton.setMaximumSize(new Dimension(196, 40));
+        addButton.setMinimumSize(new Dimension(196, 40));
+        addButton.setToolTipText("Добавить текущий цвет в конец списка выбранных цветов");
+        addButton.addActionListener(e -> controller.onAddCurrentClicked());
+        controls.add(addButton);
+        header.add(controls, BorderLayout.EAST);
+        inner.add(header, BorderLayout.NORTH);
+
+        JPanel content = new JPanel(new BorderLayout(14, 0));
+        content.setOpaque(false);
+        picker = new ColorPickerPanel(vm.mainColor());
+        picker.setOnColorChanged(c -> {
+            if (!syncing) {
+                controller.onPickerColorChanged(c, picker.getHueDegrees(),
+                        picker.getSaturationPercent(), picker.getValuePercent());
+            }
+        });
+        content.add(picker, BorderLayout.CENTER);
+
+        JPanel east = new JPanel();
+        east.setOpaque(false);
+        east.setLayout(new BoxLayout(east, BoxLayout.Y_AXIS));
+        east.setPreferredSize(new Dimension(232, 200));
+        mainSwatch = new MainSwatch(vm.mainColor());
+        mainSwatch.setPreferredSize(new Dimension(232, 84));
+        mainSwatch.setMinimumSize(new Dimension(180, 70));
+        mainSwatch.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
+        mainSwatch.setAlignmentX(Component.LEFT_ALIGNMENT);
+        east.add(mainSwatch);
+        east.add(Box.createVerticalStrut(10));
+
+        rField = makeNumberField("Канал R (0–255). Введите число и нажмите Enter");
+        gField = makeNumberField("Канал G (0–255). Введите число и нажмите Enter");
+        bField = makeNumberField("Канал B (0–255). Введите число и нажмите Enter");
+        hueField = makeNumberField("Оттенок H (0–360°). Введите число и нажмите Enter");
+        satField = makeNumberField("Насыщенность S (0–100 %). Введите число и нажмите Enter");
+        valField = makeNumberField("Яркость V (0–100 %). Введите число и нажмите Enter");
+        wireNumberField(rField, this::commitRgbFields);
+        wireNumberField(gField, this::commitRgbFields);
+        wireNumberField(bField, this::commitRgbFields);
+        wireNumberField(hueField, this::commitHsvFields);
+        wireNumberField(satField, this::commitHsvFields);
+        wireNumberField(valField, this::commitHsvFields);
+
+        JPanel fields = new JPanel(new GridLayout(2, 3, 8, 6));
+        fields.setOpaque(false);
+        fields.setAlignmentX(Component.LEFT_ALIGNMENT);
+        fields.setPreferredSize(new Dimension(232, 110));
+        fields.setMaximumSize(new Dimension(Integer.MAX_VALUE, 110));
+        fields.add(makeFieldCell("R", new Color(0xFF5266), rField));
+        fields.add(makeFieldCell("G", new Color(0x58E08C), gField));
+        fields.add(makeFieldCell("B", new Color(0x7E8CFF), bField));
+        fields.add(makeFieldCell("H", UiTheme.CYAN, hueField));
+        fields.add(makeFieldCell("S", UiTheme.PINK, satField));
+        fields.add(makeFieldCell("V", UiTheme.CORAL, valField));
+        east.add(fields);
+        east.add(Box.createVerticalGlue());
+        content.add(east, BorderLayout.EAST);
+
+        inner.add(content, BorderLayout.CENTER);
+        add(inner, BorderLayout.CENTER);
+    }
+
+    /** Отрисовка основного цвета и точного HSV из снимка без пересчёта оттенка. */
+    public void setMainColor(AppColor c, HsvColor hsv) {
+        syncing = true;
+        try {
+            picker.setHsv(hsv, c);
+            hexField.setText(c.hex());
+            rField.setText(String.valueOf(c.r));
+            gField.setText(String.valueOf(c.g));
+            bField.setText(String.valueOf(c.b));
+            hueField.setText(String.valueOf(Math.round(hsv.hue())));
+            satField.setText(String.valueOf(Math.round(hsv.saturation() * 100f)));
+            valField.setText(String.valueOf(Math.round(hsv.value() * 100f)));
+            mainNameLabel.setText(c.fullLabel());
+            mainSwatch.setColor(c);
+        } finally {
+            syncing = false;
+        }
+    }
+
+    private JTextField makeNumberField(String tooltip) {
+        JTextField field = new JTextField(3);
+        field.setFont(UiTheme.mono(Font.BOLD, 12));
+        field.setHorizontalAlignment(JTextField.CENTER);
+        field.setPreferredSize(new Dimension(58, 26));
+        field.setMinimumSize(new Dimension(40, 26));
+        field.setToolTipText(tooltip);
+        return field;
+    }
+
+    private JComponent makeFieldCell(String labelText, Color accent, JTextField field) {
+        JPanel cell = new JPanel(new BorderLayout(0, 2));
+        cell.setOpaque(false);
+        JLabel label = new JLabel(labelText, SwingConstants.CENTER);
+        label.setFont(UiTheme.mono(Font.BOLD, 12));
+        label.setForeground(accent);
+        cell.add(label, BorderLayout.NORTH);
+        cell.add(field, BorderLayout.CENTER);
+        return cell;
+    }
+
+    private void wireNumberField(JTextField field, Runnable commit) {
+        field.addActionListener(e -> commit.run());
+        field.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                commit.run();
+            }
+        });
+    }
+
+    private void commitHexField() {
+        if (syncing) {
+            return;
+        }
+        controller.onHexSubmitted(hexField.getText());
+    }
+
+    private void commitRgbFields() {
+        if (syncing) {
+            return;
+        }
+        controller.onRgbSubmitted(rField.getText(), gField.getText(), bField.getText());
+    }
+
+    private void commitHsvFields() {
+        if (syncing) {
+            return;
+        }
+        controller.onHsvSubmitted(hueField.getText(), satField.getText(), valField.getText());
+    }
+}

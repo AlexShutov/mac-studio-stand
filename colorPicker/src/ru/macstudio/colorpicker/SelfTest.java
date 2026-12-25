@@ -25,6 +25,10 @@ import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.PaletteGroup;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
+import ru.macstudio.colorpicker.presentation.view.component.BigSwatch;
+import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
+import ru.macstudio.colorpicker.presentation.view.component.SelectedSwatch;
+import ru.macstudio.colorpicker.presentation.view.component.SwatchWrapPanel;
 
 /** Автономные проверки логики без GUI: java -jar color-picker.jar --test */
 public final class SelfTest {
@@ -341,16 +345,16 @@ public final class SelfTest {
     }
 
     private static void testSwatchLayout() {
-        eq(64, UiComponents.SWATCH_W, "small swatch width");
-        eq(44, UiComponents.SWATCH_H, "small swatch height");
-        eq(96, UiComponents.BIG_W, "main swatch width is 1.5x");
-        eq(66, UiComponents.BIG_H, "main swatch height is 1.5x");
-        check(UiComponents.BIG_W * 2 == UiComponents.SWATCH_W * 3, "width ratio 1.5");
-        check(UiComponents.BIG_H * 2 == UiComponents.SWATCH_H * 3, "height ratio 1.5");
-        eq(19, UiComponents.MAIN_TO_LIST_GAP, "0.5 cm at 96 dpi is 19 px");
-        eq(19, UiComponents.cmToPx(0.5), "cm to px converter");
+        eq(64, SwatchWrapPanel.SWATCH_W, "small swatch width");
+        eq(44, SwatchWrapPanel.SWATCH_H, "small swatch height");
+        eq(96, SwatchWrapPanel.BIG_W, "main swatch width is 1.5x");
+        eq(66, SwatchWrapPanel.BIG_H, "main swatch height is 1.5x");
+        check(SwatchWrapPanel.BIG_W * 2 == SwatchWrapPanel.SWATCH_W * 3, "width ratio 1.5");
+        check(SwatchWrapPanel.BIG_H * 2 == SwatchWrapPanel.SWATCH_H * 3, "height ratio 1.5");
+        eq(19, SwatchWrapPanel.MAIN_TO_LIST_GAP, "0.5 cm at 96 dpi is 19 px");
+        eq(19, SwatchWrapPanel.cmToPx(0.5), "cm to px converter");
 
-        UiComponents.SwatchWrapPanel panel = new UiComponents.SwatchWrapPanel();
+        SwatchWrapPanel panel = new SwatchWrapPanel();
         javax.swing.JComponent big = new javax.swing.JComponent() {
         };
         panel.setBig(big);
@@ -366,7 +370,7 @@ public final class SelfTest {
         eq(0, big.getY(), "main swatch pinned to top");
         eq(96, big.getWidth(), "main swatch width");
         eq(66, big.getHeight(), "main swatch height");
-        int firstX = UiComponents.BIG_W + UiComponents.MAIN_TO_LIST_GAP;
+        int firstX = SwatchWrapPanel.BIG_W + SwatchWrapPanel.MAIN_TO_LIST_GAP;
         eq(firstX, small.get(0).getX(), "grid starts 0.5 cm right of main swatch");
         eq(0, small.get(0).getY(), "grid starts on the same top line as main swatch");
         eq(64, small.get(0).getWidth(), "grid swatch width fixed");
@@ -376,12 +380,12 @@ public final class SelfTest {
         check(12 > cols800, "12 colors must wrap at width 800");
         eq(0, small.get(cols800 - 1).getY(), "last first-row swatch stays on row 0");
         eq(firstX, small.get(cols800).getX(), "second row starts at same left edge");
-        eq(UiComponents.SWATCH_H + UiComponents.SWATCH_VGAP, small.get(cols800).getY(), "second row vertical step");
-        eq(small.get(0).getX() + (cols800 - 1) * (UiComponents.SWATCH_W + UiComponents.SWATCH_HGAP),
+        eq(SwatchWrapPanel.SWATCH_H + SwatchWrapPanel.SWATCH_VGAP, small.get(cols800).getY(), "second row vertical step");
+        eq(small.get(0).getX() + (cols800 - 1) * (SwatchWrapPanel.SWATCH_W + SwatchWrapPanel.SWATCH_HGAP),
                 small.get(cols800 - 1).getX(), "equal columns with fixed gap");
         int prefH800 = panel.getPreferredSize().height;
         eq(panel.contentHeightForWidth(800), prefH800, "preferred height at width 800");
-        eq(2 * UiComponents.SWATCH_H + UiComponents.SWATCH_VGAP, prefH800, "two rows height");
+        eq(2 * SwatchWrapPanel.SWATCH_H + SwatchWrapPanel.SWATCH_VGAP, prefH800, "two rows height");
 
         panel.setSize(320, 100);
         int cols320 = panel.columnsForWidth(320);
@@ -390,18 +394,18 @@ public final class SelfTest {
         eq(panel.contentHeightForWidth(320), prefH320, "preferred height recalculated for width 320");
         check(prefH320 > prefH800, "narrow width increases wrap_content height");
         int rows320 = (12 + cols320 - 1) / cols320;
-        eq(rows320 * UiComponents.SWATCH_H + (rows320 - 1) * UiComponents.SWATCH_VGAP, prefH320,
+        eq(rows320 * SwatchWrapPanel.SWATCH_H + (rows320 - 1) * SwatchWrapPanel.SWATCH_VGAP, prefH320,
                 "height equals rows * swatch height + gaps");
         panel.getLayout().layoutContainer(panel);
         eq(firstX, small.get(cols320).getX(), "narrow panel wraps at first column");
         eq(64, small.get(cols320).getWidth(), "narrow panel keeps swatch width");
         eq(44, small.get(cols320).getHeight(), "narrow panel keeps swatch height");
 
-        UiComponents.SwatchWrapPanel empty = new UiComponents.SwatchWrapPanel();
+        SwatchWrapPanel empty = new SwatchWrapPanel();
         empty.setBig(new javax.swing.JComponent() {
         });
         empty.setSize(800, 100);
-        eq(UiComponents.BIG_H, empty.getPreferredSize().height, "empty list height equals main swatch height");
+        eq(SwatchWrapPanel.BIG_H, empty.getPreferredSize().height, "empty list height equals main swatch height");
     }
 
     private static void testSelection() {
@@ -487,8 +491,8 @@ public final class SelfTest {
 
     private static void testSelectionOutlinePaint() {
         AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
-        UiComponents.SelectedSwatch small = new UiComponents.SelectedSwatch(0, 1, gray, null, null, null, null);
-        small.setSize(UiComponents.SWATCH_W, UiComponents.SWATCH_H);
+        SelectedSwatch small = new SelectedSwatch(0, 1, gray, null, null, null, null);
+        small.setSize(SwatchWrapPanel.SWATCH_W, SwatchWrapPanel.SWATCH_H);
         java.awt.image.BufferedImage idleSmall = render(small);
         int bg = idleSmall.getRGB(small.getWidth() / 2, 1) & 0xFFFFFF;
         small.setActive(true);
@@ -501,8 +505,8 @@ public final class SelfTest {
         check((render(small).getRGB(small.getWidth() / 2, 1) & 0xFFFFFF) == bg,
                 "inactive small swatch has no outline");
 
-        UiComponents.BigSwatch big = new UiComponents.BigSwatch(gray);
-        big.setSize(UiComponents.BIG_W, UiComponents.BIG_H);
+        BigSwatch big = new BigSwatch(gray);
+        big.setSize(SwatchWrapPanel.BIG_W, SwatchWrapPanel.BIG_H);
         java.awt.image.BufferedImage idleBig = render(big);
         int bigBg = idleBig.getRGB(big.getWidth() / 2, 2) & 0xFFFFFF;
         big.setSelected(true);

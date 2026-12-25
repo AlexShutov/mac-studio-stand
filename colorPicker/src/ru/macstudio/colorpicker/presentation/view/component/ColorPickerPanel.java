@@ -1,5 +1,6 @@
-package ru.macstudio.colorpicker;
+package ru.macstudio.colorpicker.presentation.view.component;
 
+import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 
@@ -257,7 +258,7 @@ public final class ColorPickerPanel extends JPanel {
             int h = getHeight();
             int cw = Math.max(1, w - 2 * PAD);
             int ch = Math.max(1, h - 2 * PAD);
-            Shape shape = UiComponents.rr(PAD, PAD, cw, ch, 10);
+            Shape shape = PaintUtils.rr(PAD, PAD, cw, ch, 10);
             int[] pureRgb = HsvColor.hsvToRgb(owner.hue, 1f, 1f);
             Color pure = new Color(pureRgb[0], pureRgb[1], pureRgb[2]);
 
@@ -271,10 +272,10 @@ public final class ColorPickerPanel extends JPanel {
 
             g2.setColor(UiTheme.alpha(Color.BLACK, 110));
             g2.setStroke(new BasicStroke(1.6f));
-            g2.draw(UiComponents.rr(PAD - 0.5, PAD - 0.5, cw + 1, ch + 1, 10.5));
+            g2.draw(PaintUtils.rr(PAD - 0.5, PAD - 0.5, cw + 1, ch + 1, 10.5));
             g2.setColor(UiTheme.alpha(Color.WHITE, hover || isFocusOwner() ? 90 : 45));
             g2.setStroke(new BasicStroke(1.1f));
-            g2.draw(UiComponents.rr(PAD + 0.5, PAD + 0.5, cw - 1, ch - 1, 9.5));
+            g2.draw(PaintUtils.rr(PAD + 0.5, PAD + 0.5, cw - 1, ch - 1, 9.5));
 
             double mx = PAD + owner.sat * cw;
             double my = PAD + (1f - owner.val) * ch;
@@ -292,7 +293,7 @@ public final class ColorPickerPanel extends JPanel {
             if (isFocusOwner()) {
                 g2.setColor(UiTheme.alpha(UiTheme.ICE, 210));
                 g2.setStroke(new BasicStroke(1.6f));
-                g2.draw(UiComponents.rr(2.5, 2.5, w - 5, h - 5, 12));
+                g2.draw(PaintUtils.rr(2.5, 2.5, w - 5, h - 5, 12));
             }
             g2.dispose();
         }
@@ -385,19 +386,19 @@ public final class ColorPickerPanel extends JPanel {
             int h = getHeight();
             int tw = Math.max(4, w - 2 * PAD);
             int th = Math.max(1, h - 2 * PAD);
-            Shape track = UiComponents.rr(PAD, PAD, tw, th, tw);
+            Shape track = PaintUtils.rr(PAD, PAD, tw, th, tw);
             g2.setPaint(new LinearGradientPaint(new Point2D.Float(0, PAD), new Point2D.Float(0, PAD + th),
                     FRACTIONS, COLORS));
             g2.fill(track);
             g2.setColor(UiTheme.alpha(Color.WHITE, hover || isFocusOwner() ? 110 : 55));
             g2.setStroke(new BasicStroke(1.1f));
-            g2.draw(UiComponents.rr(PAD + 0.5, PAD + 0.5, tw - 1, th - 1, Math.max(1, tw - 1)));
+            g2.draw(PaintUtils.rr(PAD + 0.5, PAD + 0.5, tw - 1, th - 1, Math.max(1, tw - 1)));
             g2.setColor(UiTheme.BORDER);
             g2.setStroke(new BasicStroke(1.2f));
-            g2.draw(UiComponents.rr(PAD - 0.6, PAD - 0.6, tw + 1.2, th + 1.2, tw + 0.6));
+            g2.draw(PaintUtils.rr(PAD - 0.6, PAD - 0.6, tw + 1.2, th + 1.2, tw + 0.6));
 
             double ky = PAD + owner.hue / 360.0 * th;
-            Shape indicator = UiComponents.rr(2, ky - 4, w - 4, 8, 8);
+            Shape indicator = PaintUtils.rr(2, ky - 4, w - 4, 8, 8);
             g2.setColor(UiTheme.alpha(Color.BLACK, 130));
             g2.setStroke(new BasicStroke(2.6f));
             g2.draw(indicator);
@@ -408,7 +409,7 @@ public final class ColorPickerPanel extends JPanel {
             if (isFocusOwner()) {
                 g2.setColor(UiTheme.alpha(UiTheme.ICE, 210));
                 g2.setStroke(new BasicStroke(1.6f));
-                g2.draw(UiComponents.rr(1, 1, w - 2, h - 2, 9));
+                g2.draw(PaintUtils.rr(1, 1, w - 2, h - 2, 9));
             }
             g2.dispose();
         }
