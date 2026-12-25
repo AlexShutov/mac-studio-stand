@@ -88,6 +88,21 @@ public final class ColorPickerPanel extends JPanel {
         hueBar.repaint();
     }
 
+    /** Отрисовка состояния из view-model: точные HSV и основной цвет без пересчёта оттенка. */
+    public void setHsv(HsvColor hsv, AppColor c) {
+        if (hsv == null) {
+            return;
+        }
+        hue = clamp(hsv.hue(), 0f, 360f);
+        sat = clamp(hsv.saturation() * 100f, 0f, 100f) / 100f;
+        val = clamp(hsv.value() * 100f, 0f, 100f) / 100f;
+        if (c != null) {
+            color = c;
+        }
+        canvas.repaint();
+        hueBar.repaint();
+    }
+
     /** Устанавливает HSV из полей H/S/V без вызова слушателя; возвращает полученный цвет. */
     public AppColor setHsvFromUi(float hDeg, float sPct, float vPct) {
         hue = clamp(hDeg, 0f, 360f);

@@ -2,7 +2,6 @@ package ru.macstudio.colorpicker;
 
 import javax.swing.SwingUtilities;
 import java.nio.file.Path;
-import java.util.Optional;
 
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
@@ -10,7 +9,10 @@ import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
+import ru.macstudio.colorpicker.domain.service.AssignmentService;
+import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 
 /**
  * Точка входа.
@@ -81,21 +83,10 @@ public final class ColorPickerApp {
 
         Path outputPath = OutputPathResolver.resolve(outArg);
         ColorStateRepository repository = new JsonColorStateRepository(outputPath, paletteService);
-
-        ColorState state = null;
-        boolean loadedExisting = false;
-        String loadMessage = null;
-        try {
-            Optional<ColorState> loaded = repository.load();
-            loadedExisting = loaded.isPresent();
-            state = loaded.orElse(null);
-        } catch (StorageException ex) {
-            loadMessage = "Не удалось прочитать " + repository.locationDescription() + ": " + ex.getMessage()
-                    + " · используется цвет по умолчанию";
-        }
-        if (state == null) {
-            state = new ColorState(paletteService.defaultColor());
-        }
+        ColorSelectionService selection = new ColorSelectionService(repository, paletteService);
+        ColorSelectionService.LoadResult load = selection.loadOrDefault();
+        AssignmentService assignmentService = new AssignmentService();
+        ColorPickerController controller = new ColorPickerController(selection, paletteService, assignmentService, load);
 
         try {
             UiTheme.setup();
@@ -103,14 +94,9 @@ public final class ColorPickerApp {
             System.err.println("Не удалось применить тему FlatLaf: " + t);
         }
 
-        final ColorState initialState = state;
-        final ColorStateRepository finalRepository = repository;
-        final boolean finalLoaded = loadedExisting;
-        final String finalMessage = loadMessage;
-        final PaletteService finalPalette = paletteService;
         SwingUtilities.invokeLater(() -> {
-            ColorPickerFrame frame = new ColorPickerFrame(initialState, finalPalette, finalRepository,
-                    finalLoaded, finalMessage);
+            ColorPickerFrame frame = new ColorPickerFrame(controller);
+            controller.attachView(frame);
             frame.setVisible(true);
         });
     }

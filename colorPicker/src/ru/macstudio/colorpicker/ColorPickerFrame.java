@@ -17,7 +17,6 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -32,31 +31,25 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
-import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
-import ru.macstudio.colorpicker.domain.model.ColorState;
-import ru.macstudio.colorpicker.domain.model.SwatchSelection;
-import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
-import ru.macstudio.colorpicker.domain.service.PaletteService;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
+import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
+import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
+import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 
-/** Главное окно приложения «Color Picker» в тёмной теме проекта. */
-public final class ColorPickerFrame extends JFrame {
+/** Главное окно приложения: собирает панели и отрисовывает снимок контроллера (без бизнес-логики). */
+public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = false;
 
-    private final ColorState state;
-    private final PaletteService paletteService;
-    private final ColorStateRepository repository;
-    private final boolean loadedExisting;
-    private final String initialMessage;
-
+    private final ColorPickerController controller;
     private final List<UiComponents.WindowTile> windowTiles = new ArrayList<>();
     private final List<UiComponents.SelectedSwatch> selectedSwatches = new ArrayList<>();
+    private List<AppColor> renderedSelected = List.of();
 
     private ColorPickerPanel picker;
     private UiComponents.MainSwatch mainSwatch;
@@ -79,25 +72,19 @@ public final class ColorPickerFrame extends JFrame {
     private JLabel statusLabel;
     private JLabel statusCycleLabel;
 
-    private final SwatchSelection selection = new SwatchSelection();
     private boolean syncing;
 
-    public ColorPickerFrame(ColorState state, PaletteService paletteService, ColorStateRepository repository,
-                            boolean loadedExisting, String initialMessage) {
+    public ColorPickerFrame(ColorPickerController controller) {
         super("Mac Studio · Color Picker — цвета 44 окон");
-        this.state = state;
-        this.paletteService = paletteService;
-        this.repository = repository;
-        this.loadedExisting = loadedExisting;
-        this.initialMessage = initialMessage;
+        if (controller == null) {
+            throw new IllegalArgumentException("Контроллер не задан");
+        }
+        this.controller = controller;
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setIconImage(createAppIcon());
         buildUi();
-        applyMainColorToControls();
-        refreshSelectedList(false);
-        updateAssignment();
-        showInitialStatus();
+        render(controller.viewModel());
 
         setMinimumSize(new Dimension(1120, 740));
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
@@ -180,8 +167,8 @@ public final class ColorPickerFrame extends JFrame {
 
         JPanel grid = new JPanel(new GridLayout(0, PALETTE_COLUMNS, PALETTE_GAP, PALETTE_GAP));
         grid.setOpaque(false);
-        for (AppColor c : paletteService.all()) {
-            grid.add(new UiComponents.PaletteSwatch(c, () -> onPaletteSwatchClicked(c)));
+        for (AppColor c : controller.viewModel().paletteColors()) {
+            grid.add(new UiComponents.PaletteSwatch(c, () -> controller.onPaletteSwatchClicked(c)));
         }
         JScrollPane paletteScroll = new JScrollPane(new PaletteStrip(grid),
                 JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -229,16 +216,6 @@ public final class ColorPickerFrame extends JFrame {
         }
     }
 
-    private void onPaletteSwatchClicked(AppColor preset) {
-        AppColor picked = paletteService.resolve(preset.r, preset.g, preset.b);
-        state.setMainColor(picked);
-        selection.onPaletteClick();
-        refreshSelectionVisuals();
-        applyMainColorToControls();
-        updateAssignment();
-        persistNow("Текущий цвет: " + picked.fullLabel() + " " + picked.hex() + " · из палитры проекта");
-    }
-
     private JComponent buildRightColumn() {
         JPanel col = new JPanel(new GridBagLayout());
         col.setOpaque(false);
@@ -278,6 +255,7 @@ public final class ColorPickerFrame extends JFrame {
     }
 
     private JComponent buildMainColorCard() {
+        ColorPickerViewModel vm = controller.viewModel();
         UiComponents.CardPanel card = new UiComponents.CardPanel(new BorderLayout());
         JPanel inner = new JPanel(new BorderLayout(0, 10));
         inner.setOpaque(false);
@@ -291,7 +269,7 @@ public final class ColorPickerFrame extends JFrame {
         JLabel title = new JLabel("Цвет");
         title.setFont(UiTheme.font(Font.BOLD, 15));
         title.setForeground(UiTheme.TEXT);
-        mainNameLabel = new JLabel(state.getMainColor().fullLabel());
+        mainNameLabel = new JLabel(vm.mainColor().fullLabel());
         mainNameLabel.setFont(UiTheme.font(Font.PLAIN, 12));
         mainNameLabel.setForeground(UiTheme.ICE);
         titles.add(title);
@@ -302,7 +280,7 @@ public final class ColorPickerFrame extends JFrame {
         JPanel controls = new JPanel();
         controls.setOpaque(false);
         controls.setLayout(new BoxLayout(controls, BoxLayout.X_AXIS));
-        hexField = new JTextField(state.getMainColor().hex(), 9);
+        hexField = new JTextField(vm.mainColor().hex(), 9);
         hexField.setFont(UiTheme.mono(Font.BOLD, 16));
         hexField.setHorizontalAlignment(JTextField.CENTER);
         hexField.setPreferredSize(new Dimension(116, 40));
@@ -323,22 +301,27 @@ public final class ColorPickerFrame extends JFrame {
         addButton.setMaximumSize(new Dimension(196, 40));
         addButton.setMinimumSize(new Dimension(196, 40));
         addButton.setToolTipText("Добавить текущий цвет в конец списка выбранных цветов");
-        addButton.addActionListener(e -> onAddToSelected());
+        addButton.addActionListener(e -> controller.onAddCurrentClicked());
         controls.add(addButton);
         header.add(controls, BorderLayout.EAST);
         inner.add(header, BorderLayout.NORTH);
 
         JPanel content = new JPanel(new BorderLayout(14, 0));
         content.setOpaque(false);
-        picker = new ColorPickerPanel(state.getMainColor());
-        picker.setOnColorChanged(this::commitMainColor);
+        picker = new ColorPickerPanel(vm.mainColor());
+        picker.setOnColorChanged(c -> {
+            if (!syncing) {
+                controller.onPickerColorChanged(c, picker.getHueDegrees(),
+                        picker.getSaturationPercent(), picker.getValuePercent());
+            }
+        });
         content.add(picker, BorderLayout.CENTER);
 
         JPanel east = new JPanel();
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.Y_AXIS));
         east.setPreferredSize(new Dimension(232, 200));
-        mainSwatch = new UiComponents.MainSwatch(state.getMainColor());
+        mainSwatch = new UiComponents.MainSwatch(vm.mainColor());
         mainSwatch.setPreferredSize(new Dimension(232, 84));
         mainSwatch.setMinimumSize(new Dimension(180, 70));
         mainSwatch.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
@@ -411,6 +394,7 @@ public final class ColorPickerFrame extends JFrame {
     }
 
     private JComponent buildSelectedCard() {
+        ColorPickerViewModel vm = controller.viewModel();
         UiComponents.CardPanel card = new UiComponents.CardPanel(new BorderLayout());
         JPanel inner = new JPanel(new BorderLayout(0, 10));
         inner.setOpaque(false);
@@ -425,12 +409,12 @@ public final class ColorPickerFrame extends JFrame {
         clearButton = new UiComponents.RoundButton("Очистить список", UiTheme.CORAL, true);
         clearButton.setPreferredSize(new Dimension(140, 28));
         clearButton.setToolTipText("Удалить все цвета из списка (предпросмотр вернётся к текущему цвету)");
-        clearButton.addActionListener(e -> onClearSelected());
+        clearButton.addActionListener(e -> controller.onClearClicked());
         header.add(clearButton, BorderLayout.EAST);
         inner.add(header, BorderLayout.NORTH);
 
-        bigSwatch = new UiComponents.BigSwatch(state.getMainColor());
-        bigSwatch.setOnClick(this::onBigSwatchClicked);
+        bigSwatch = new UiComponents.BigSwatch(vm.mainColor());
+        bigSwatch.setOnClick(() -> controller.onBigSwatchClicked());
         swatchPanel = new UiComponents.SwatchWrapPanel();
         swatchPanel.setBig(bigSwatch);
         inner.add(swatchPanel, BorderLayout.CENTER);
@@ -439,6 +423,7 @@ public final class ColorPickerFrame extends JFrame {
     }
 
     private JComponent buildAssignmentCard() {
+        ColorPickerViewModel vm = controller.viewModel();
         UiComponents.CardPanel card = new UiComponents.CardPanel(new BorderLayout());
         JPanel inner = new JPanel(new BorderLayout(0, 6));
         inner.setOpaque(false);
@@ -467,12 +452,12 @@ public final class ColorPickerFrame extends JFrame {
         header.add(pillWrap, BorderLayout.EAST);
         inner.add(header, BorderLayout.NORTH);
 
-        List<Assignment.Entry> initial = state.assignment();
+        List<Assignment.Entry> initial = vm.assignment();
+        Color[] accents = {UiTheme.CYAN, UiTheme.PINK, UiTheme.CORAL, new Color(0x9678BE)};
         JPanel groups = new JPanel();
         groups.setOpaque(false);
         groups.setLayout(new BoxLayout(groups, BoxLayout.Y_AXIS));
         groups.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
-        Color[] accents = {UiTheme.CYAN, UiTheme.PINK, UiTheme.CORAL, new Color(0x9678BE)};
         for (int corner = 1; corner <= Assignment.CORNERS; corner++) {
             JPanel row = new JPanel(new BorderLayout(8, 0));
             row.setOpaque(false);
@@ -485,7 +470,7 @@ public final class ColorPickerFrame extends JFrame {
             tiles.setOpaque(false);
             for (int local = 1; local <= Assignment.WINDOWS_PER_CORNER; local++) {
                 int wNum = (corner - 1) * Assignment.WINDOWS_PER_CORNER + local;
-                UiComponents.WindowTile tile = new UiComponents.WindowTile(initial.get(wNum - 1), state.isFallback());
+                UiComponents.WindowTile tile = new UiComponents.WindowTile(initial.get(wNum - 1), vm.fallbackCycle());
                 windowTiles.add(tile);
                 tiles.add(tile);
             }
@@ -520,23 +505,62 @@ public final class ColorPickerFrame extends JFrame {
         return bar;
     }
 
-    // ------------------------------------------------------------ logic & state
+    // ----------------------------------------------------- ColorPickerView
 
-    private void applyMainColorToControls() {
+    @Override
+    public void render(ColorPickerViewModel vm) {
+        if (vm == null) {
+            return;
+        }
+        applyMainColorToControls(vm);
+        syncSelectedSwatches(vm);
+        if (bigSwatch != null) {
+            bigSwatch.setColor(vm.mainColor());
+            bigSwatch.setSelected(vm.mainSelected());
+        }
+        if (clearButton != null) {
+            clearButton.setEnabled(vm.canClearSelected());
+        }
+        updateAssignment(vm);
+    }
+
+    @Override
+    public void showStatus(StatusMessage status) {
+        if (status == null) {
+            return;
+        }
+        Color color = switch (status.level()) {
+            case OK -> UiTheme.CYAN;
+            case WARN -> UiTheme.CORAL;
+            case INFO -> UiTheme.TEXT_SOFT;
+        };
+        statusLabel.setForeground(color);
+        statusLabel.setText(status.text());
+        statusLabel.setToolTipText(status.text());
+    }
+
+    @Override
+    public void beep() {
+        Toolkit.getDefaultToolkit().beep();
+    }
+
+    // ------------------------------------------------------------- отрисовка
+
+    private void applyMainColorToControls(ColorPickerViewModel vm) {
         if (picker == null) {
             return;
         }
-        AppColor c = state.getMainColor();
+        AppColor c = vm.mainColor();
         syncing = true;
         try {
-            picker.setColor(c);
+            picker.setHsv(vm.hsv(), c);
             hexField.setText(c.hex());
             rField.setText(String.valueOf(c.r));
             gField.setText(String.valueOf(c.g));
             bField.setText(String.valueOf(c.b));
-            hueField.setText(String.valueOf(Math.round(picker.getHueDegrees())));
-            satField.setText(String.valueOf(Math.round(picker.getSaturationPercent())));
-            valField.setText(String.valueOf(Math.round(picker.getValuePercent())));
+            hueField.setText(String.valueOf(Math.round(vm.hsv().hue())));
+            satField.setText(String.valueOf(Math.round(vm.hsv().saturation() * 100f)));
+            valField.setText(String.valueOf(Math.round(vm.hsv().value() * 100f)));
             mainNameLabel.setText(c.fullLabel());
             mainSwatch.setColor(c);
             if (bigSwatch != null) {
@@ -547,204 +571,57 @@ public final class ColorPickerFrame extends JFrame {
         }
     }
 
-    private void commitMainColor(AppColor c) {
-        if (syncing || c == null) {
-            return;
-        }
-        AppColor resolved = paletteService.resolve(c.r, c.g, c.b);
-        boolean changed = !state.getMainColor().sameRgb(resolved);
-        state.setMainColor(resolved);
-        applyMainColorToControls();
-        updateAssignment();
-        if (changed) {
-            persistNow("Текущий цвет: " + resolved.fullLabel() + " " + resolved.hex());
-        }
-    }
-
-    private void commitHexField() {
-        if (syncing) {
-            return;
-        }
-        AppColor parsed = paletteService.fromHex(hexField.getText());
-        if (parsed == null) {
-            hexField.setText(state.getMainColor().hex());
-            statusWarn("HEX должен быть вида #RRGGBB — оставлено прежнее значение " + state.getMainColor().hex());
-            return;
-        }
-        commitMainColor(parsed);
-    }
-
-    private void commitRgbFields() {
-        if (syncing) {
-            return;
-        }
-        AppColor cur = state.getMainColor();
-        int r = readClampedField(rField, cur.r, 0, 255);
-        int g = readClampedField(gField, cur.g, 0, 255);
-        int b = readClampedField(bField, cur.b, 0, 255);
-        commitMainColor(paletteService.resolve(r, g, b));
-    }
-
-    private void commitHsvFields() {
-        if (syncing) {
-            return;
-        }
-        int h = readClampedField(hueField, Math.round(picker.getHueDegrees()), 0, 360);
-        int s = readClampedField(satField, Math.round(picker.getSaturationPercent()), 0, 100);
-        int v = readClampedField(valField, Math.round(picker.getValuePercent()), 0, 100);
-        AppColor c = picker.setHsvFromUi(h, s, v);
-        commitMainColor(c);
-    }
-
-    private int readClampedField(JTextField field, int fallback, int min, int max) {
-        String text = field.getText() == null ? "" : field.getText().trim();
-        try {
-            int v = Integer.parseInt(text);
-            if (v < min) {
-                v = min;
-            }
-            if (v > max) {
-                v = max;
-            }
-            field.setText(String.valueOf(v));
-            return v;
-        } catch (NumberFormatException ex) {
-            field.setText(String.valueOf(fallback));
-            return fallback;
-        }
-    }
-
-    private void onSelectedSwatchClicked(int index) {
-        List<AppColor> sel = state.getSelectedColors();
-        if (index < 0 || index >= sel.size()) {
-            return;
-        }
-        AppColor c = sel.get(index);
-        selection.selectSmall(index);
-        state.setMainColor(c);
-        applyMainColorToControls();
-        refreshSelectionVisuals();
-        updateAssignment();
-        persistNow("Текущий цвет: " + c.fullLabel() + " " + c.hex() + " · скопирован из позиции "
-                + (index + 1) + " из " + sel.size() + " (свотч списка не меняется)");
-    }
-
-    private void onBigSwatchClicked() {
-        selection.selectMain();
-        refreshSelectionVisuals();
-        statusInfo("Выделен основной цвет — правки пикера меняют только его");
-    }
-
-    private void refreshSelectionVisuals() {
-        int idx = selection.smallIndex();
-        for (int i = 0; i < selectedSwatches.size(); i++) {
-            selectedSwatches.get(i).setActive(i == idx);
-        }
-        if (bigSwatch != null) {
-            bigSwatch.setSelected(selection.isMainSelected());
-        }
-    }
-
-    private void onAddToSelected() {
-        AppColor c = state.getMainColor();
-        int existing = state.indexOfRgb(c.r, c.g, c.b);
-        if (existing >= 0) {
-            Toolkit.getDefaultToolkit().beep();
-            statusWarn("Цвет " + c.fullLabel() + " " + c.hex() + " уже есть в списке (позиция "
-                    + (existing + 1) + ") — дубль не добавлен");
-            return;
-        }
-        state.addSelected(c);
-        selection.onListSizeChanged(state.getSelectedColors().size());
-        refreshSelectedList(false);
-        updateAssignment();
-        persistNow("Цвет " + c.fullLabel() + " " + c.hex() + " добавлен в список (позиция "
-                + state.getSelectedColors().size() + " из " + state.cycleLength() + ")");
-    }
-
-    private void moveSelected(int index, int dir) {
-        List<AppColor> sel = state.getSelectedColors();
-        if (index < 0 || index >= sel.size()) {
-            return;
-        }
-        AppColor c = sel.get(index);
-        boolean moved = dir < 0 ? state.moveUp(index) : state.moveDown(index);
-        if (!moved) {
-            return;
-        }
-        int target = index + dir;
-        selection.onMove(index, target);
-        refreshSelectedList(false);
-        updateAssignment();
-        persistNow("Цвет " + c.fullLabel() + " " + c.hex() + " перемещён на позицию " + (target + 1) + " в цикле");
-    }
-
-    private void removeSelectedAt(int index) {
-        if (index < 0 || index >= state.getSelectedColors().size()) {
-            return;
-        }
-        AppColor removed = state.removeSelected(index);
-        int newSize = state.getSelectedColors().size();
-        selection.onRemove(index);
-        selection.onListSizeChanged(newSize);
-        applyMainColorToControls();
-        refreshSelectedList(false);
-        updateAssignment();
-        persistNow("Цвет " + removed.fullLabel() + " " + removed.hex() + " удалён из списка · осталось "
-                + newSize + " " + colorsWord(newSize));
-    }
-
-    private void onClearSelected() {
-        if (state.isFallback()) {
-            return;
-        }
-        state.clearSelected();
-        selection.onClear();
-        applyMainColorToControls();
-        refreshSelectedList(false);
-        updateAssignment();
-        persistNow("Список выбранных цветов очищен — используется текущий цвет как один цвет цикла");
-    }
-
-    private void refreshSelectedList(boolean scrollBottom) {
+    private void syncSelectedSwatches(ColorPickerViewModel vm) {
         if (swatchPanel == null) {
             return;
         }
-        selectedSwatches.clear();
-        List<AppColor> sel = state.getSelectedColors();
-        selection.onListSizeChanged(sel.size());
-        for (int i = 0; i < sel.size(); i++) {
-            final int idx = i;
-            UiComponents.SelectedSwatch sw = new UiComponents.SelectedSwatch(i, sel.size(), sel.get(i),
-                    () -> onSelectedSwatchClicked(idx),
-                    () -> moveSelected(idx, -1),
-                    () -> moveSelected(idx, 1),
-                    () -> removeSelectedAt(idx));
-            sw.setActive(selection.isSmallSelected(i));
-            selectedSwatches.add(sw);
+        List<AppColor> sel = vm.selectedColors();
+        boolean same = sel.size() == renderedSelected.size();
+        if (same) {
+            for (int i = 0; i < sel.size(); i++) {
+                if (!sel.get(i).sameRgb(renderedSelected.get(i))) {
+                    same = false;
+                    break;
+                }
+            }
         }
-        swatchPanel.setSmall(new ArrayList<>(selectedSwatches));
-        clearButton.setEnabled(!sel.isEmpty());
+        if (!same) {
+            renderedSelected = List.copyOf(sel);
+            selectedSwatches.clear();
+            for (int i = 0; i < sel.size(); i++) {
+                final int idx = i;
+                UiComponents.SelectedSwatch sw = new UiComponents.SelectedSwatch(i, sel.size(), sel.get(i),
+                        () -> controller.onSelectedSwatchClicked(idx),
+                        () -> controller.onMoveSwatch(idx, -1),
+                        () -> controller.onMoveSwatch(idx, 1),
+                        () -> controller.onRemoveSwatch(idx));
+                selectedSwatches.add(sw);
+            }
+            swatchPanel.setSmall(new ArrayList<>(selectedSwatches));
+        }
+        int smallIdx = vm.selectedSmallIndex();
+        for (int i = 0; i < selectedSwatches.size(); i++) {
+            selectedSwatches.get(i).setActive(i == smallIdx);
+        }
         if (bigSwatch != null) {
-            bigSwatch.setColor(state.getMainColor());
-            bigSwatch.setSelected(selection.isMainSelected());
+            bigSwatch.setSelected(vm.mainSelected());
         }
         swatchPanel.revalidate();
         swatchPanel.repaint();
     }
 
-    private void updateAssignment() {
-        List<Assignment.Entry> entries = state.assignment();
-        boolean fallback = state.isFallback();
+    private void updateAssignment(ColorPickerViewModel vm) {
+        List<Assignment.Entry> entries = vm.assignment();
+        boolean fallback = vm.fallbackCycle();
         for (int i = 0; i < windowTiles.size() && i < entries.size(); i++) {
             windowTiles.get(i).setEntry(entries.get(i), fallback);
         }
-        updateCycleStatus();
+        updateCycleStatus(vm);
     }
 
-    private void updateCycleStatus() {
-        int m = state.cycleLength();
-        if (state.isFallback()) {
+    private void updateCycleStatus(ColorPickerViewModel vm) {
+        int m = vm.cycleLength();
+        if (vm.fallbackCycle()) {
             statusCycleLabel.setText("Цикл: резервный — текущий цвет для всех 44 окон");
             statusCycleLabel.setForeground(UiTheme.mix(UiTheme.CORAL, Color.WHITE, 0.25));
             if (cyclePill != null) {
@@ -754,10 +631,11 @@ public final class ColorPickerFrame extends JFrame {
                 assignmentSubtitle.setText("Список выбранных цветов пуст → все 44 окна получают текущий цвет как один цвет цикла");
             }
         } else {
-            statusCycleLabel.setText("Цикл: " + m + " " + colorsWord(m) + " · окно N → цвет[(N−1) mod " + m + "]");
+            statusCycleLabel.setText("Цикл: " + m + " " + RussianPlural.colorsWord(m)
+                    + " · окно N → цвет[(N−1) mod " + m + "]");
             statusCycleLabel.setForeground(UiTheme.CYAN);
             if (cyclePill != null) {
-                cyclePill.set("Цикл: " + m + " " + colorsWord(m) + " · 44 окна", UiTheme.CYAN, UiTheme.ICE);
+                cyclePill.set("Цикл: " + m + " " + RussianPlural.colorsWord(m) + " · 44 окна", UiTheme.CYAN, UiTheme.ICE);
             }
             if (assignmentSubtitle != null) {
                 assignmentSubtitle.setText("Цвета назначаются по кругу: окно N получает цвет с индексом (N − 1) mod " + m
@@ -766,70 +644,25 @@ public final class ColorPickerFrame extends JFrame {
         }
     }
 
-    /** Немедленная синхронная запись состояния в colors.json после каждого изменения (файл маленький). */
-    private void persistNow(String actionMessage) {
-        try {
-            repository.save(state);
-            String saved = repository.locationDescription();
-            String time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"));
-            int m = state.cycleLength();
-            String base = "Сохранено: " + saved + " · " + time + " · " + m + " " + colorsWord(m)
-                    + " цикла · 44 окна" + (state.isFallback() ? " (резервный текущий цвет)" : "");
-            statusOk(actionMessage == null || actionMessage.isEmpty() ? base : base + " · " + actionMessage);
-        } catch (StorageException ex) {
-            String err = "Ошибка сохранения " + repository.locationDescription() + ": " + ex.getMessage();
-            statusWarn(actionMessage == null || actionMessage.isEmpty() ? err : err + " · " + actionMessage);
-        }
-    }
-
-    private void showInitialStatus() {
-        if (initialMessage != null) {
-            statusWarn(initialMessage);
+    private void commitHexField() {
+        if (syncing) {
             return;
         }
-        String location = repository.locationDescription();
-        AppColor main = state.getMainColor();
-        int m = state.cycleLength();
-        if (loadedExisting) {
-            statusInfo("Загружено при старте: " + location + " · текущий " + main.fullLabel() + " " + main.hex()
-                    + " · цикл: " + m + " " + colorsWord(m)
-                    + (state.isFallback() ? " (резервный текущий цвет)" : ""));
-        } else {
-            statusInfo("Файл будет создан при первом изменении: " + location);
+        controller.onHexSubmitted(hexField.getText());
+    }
+
+    private void commitRgbFields() {
+        if (syncing) {
+            return;
         }
+        controller.onRgbSubmitted(rField.getText(), gField.getText(), bField.getText());
     }
 
-    private void statusSet(String text, Color color) {
-        statusLabel.setForeground(color);
-        statusLabel.setText(text);
-        statusLabel.setToolTipText(text);
-    }
-
-    private void statusOk(String text) {
-        statusSet(text, UiTheme.CYAN);
-    }
-
-    private void statusInfo(String text) {
-        statusSet(text, UiTheme.TEXT_SOFT);
-    }
-
-    private void statusWarn(String text) {
-        statusSet(text, UiTheme.CORAL);
-    }
-
-    static String colorsWord(int n) {
-        int m100 = Math.abs(n) % 100;
-        int m10 = m100 % 10;
-        if (m100 >= 11 && m100 <= 19) {
-            return "цветов";
+    private void commitHsvFields() {
+        if (syncing) {
+            return;
         }
-        if (m10 == 1) {
-            return "цвет";
-        }
-        if (m10 >= 2 && m10 <= 4) {
-            return "цвета";
-        }
-        return "цветов";
+        controller.onHsvSubmitted(hueField.getText(), satField.getText(), valField.getText());
     }
 
     // ------------------------------------------------------------- decorations
