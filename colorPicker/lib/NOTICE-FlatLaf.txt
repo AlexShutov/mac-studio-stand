@@ -1,0 +1,19 @@
+FlatLaf 3.8 — тёмная тема интерфейса
+=====================================
+
+Проект: JFormDesigner / FlatLaf
+Copyright FormDev Software GmbH (JFormDesigner). Все права защищены.
+Лицензия: Apache License, Version 2.0
+Полный текст лицензии: lib/LICENSE-FlatLaf-Apache-2.0.txt (и встроен в color-picker.jar как
+META-INF/LICENSE-FlatLaf-Apache-2.0.txt)
+
+Источники:
+- репозиторий: https://github.com/JFormDesigner/FlatLaf (тег 3.8)
+- артефакт Maven Central: https://repo1.maven.org/maven2/com/formdev/flatlaf/3.8/flatlaf-3.8.jar
+  (сохранён как lib/flatlaf-3.8.jar, 1 051 716 байт)
+
+Использование в приложении:
+- FlatDarkLaf.setup() задаёт Look & Feel; поверх него в UiTheme заданы цвета проекта
+  (#1A0924 / #07040D, акценты #F8268E, #FF7E4A, #6EEEFF, #9628D2 и др.).
+- Классы FlatLaf скомпонованы внутрь runnable-архива color-picker.jar (fat jar), чтобы jar
+  работал автономно; исходный jar также лежит в lib/. Код FlatLaf не изменялся.

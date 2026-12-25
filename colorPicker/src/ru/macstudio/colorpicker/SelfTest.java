@@ -1,0 +1,655 @@
+package ru.macstudio.colorpicker;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/** Автономные проверки логики без GUI: java -jar color-picker.jar --test */
+public final class SelfTest {
+    private static int tests;
+    private static int passed;
+    private static final List<String> failures = new ArrayList<>();
+
+    private SelfTest() {
+    }
+
+    public static int run() {
+        tests = 0;
+        passed = 0;
+        failures.clear();
+        System.out.println("Color Picker self-test (headless, no GUI)");
+        test("palette has 18 colors in A/B/C groups, RGB and HEX are consistent", SelfTest::testPalette);
+        test("window numbering 1..44 maps to 4 corners x 11 windows and model names", SelfTest::testNumbering);
+        test("3 colors / 10 windows repeat 1,2,3,1,2,3,1,2,3,1", SelfTest::testCycleThreeColorsTenWindows);
+        test("3 colors / 44 windows: cyclic indices and counts 15/15/14", SelfTest::testCycleThreeColors44Windows);
+        test("5 colors / 44 windows: color_index_in_cycle = (N-1) mod 5", SelfTest::testCycleFiveColors);
+        test("single selected color fills all 44 windows", SelfTest::testSingleColor);
+        test("empty selected list falls back to main color as a 1-color cycle", SelfTest::testFallbackToMain);
+        test("state: duplicate rejection, remove, move up/down, clear, replace", SelfTest::testStateOperations);
+        test("state: setSelected by index allows duplicates, bounds; active index rule", SelfTest::testSetSelectedAndActiveIndex);
+        test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", SelfTest::testHsvConversionAndHuePreservation);
+        test("JSON round-trip with 3 selected colors (save -> parse -> load)", SelfTest::testJsonRoundTrip);
+        test("JSON fallback when selected list is empty", SelfTest::testJsonFallback);
+        test("JSON custom RGB main color and custom selected color", SelfTest::testCustomColorsJson);
+        test("legacy JSON with non-empty palette still loads (palette ignored)", SelfTest::testLegacyPaletteJson);
+        test("JSON parser: UTF-8 Cyrillic, escapes, invalid input handling", SelfTest::testJsonParser);
+        test("output path normalization and colorPicker directory target", SelfTest::testOutputPath);
+        System.out.println();
+        if (failures.isEmpty()) {
+            System.out.println("SELF-TEST RESULT: PASS (" + passed + "/" + tests + " tests)");
+            return 0;
+        }
+        System.out.println("SELF-TEST RESULT: FAIL (" + passed + "/" + tests + ")");
+        for (String f : failures) {
+            System.out.println("  FAILED: " + f);
+        }
+        return 1;
+    }
+
+    private static void test(String name, ThrowingRunnable body) {
+        tests++;
+        try {
+            body.run();
+            passed++;
+            System.out.println("[OK]   " + name);
+        } catch (Throwable t) {
+            failures.add(name + " -> " + t.getMessage());
+            System.out.println("[FAIL] " + name + " -> " + t.getMessage());
+        }
+    }
+
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) {
+            throw new AssertionError(message);
+        }
+    }
+
+    private static void eq(Object expected, Object actual, String message) {
+        if (!Objects.equals(expected, actual)) {
+            throw new AssertionError(message + ": expected=" + expected + " actual=" + actual);
+        }
+    }
+
+    private static void testPalette() {
+        eq(18, Palette.ALL.size(), "palette size");
+        eq(3, Palette.GROUPS.size(), "group count");
+        for (Palette.Group g : Palette.GROUPS) {
+            eq(6, g.colors().size(), "group " + g.code() + " size");
+        }
+        java.util.Set<Integer> rgbKeys = new java.util.HashSet<>();
+        java.util.Set<String> codes = new java.util.HashSet<>();
+        String[][] expected = {
+                {"A1", "Ледяной голубой", "140", "230", "255", "#8CE6FF"},
+                {"A2", "Электрик циан", "110", "238", "255", "#6EEEFF"},
+                {"A3", "Аква-свет", "150", "225", "255", "#96E1FF"},
+                {"A4", "Ледяной белый", "235", "250", "255", "#EBFAFF"},
+                {"A5", "Бледный PETG", "232", "244", "255", "#E8F4FF"},
+                {"A6", "Бледный TPU", "217", "242", "255", "#D9F2FF"},
+                {"B1", "Малина", "248", "38", "142", "#F8268E"},
+                {"B2", "Коралл", "255", "126", "74", "#FF7E4A"},
+                {"B3", "Розовый блик", "255", "80", "140", "#FF508C"},
+                {"B4", "Румянец кромки", "255", "210", "225", "#FFD2E1"},
+                {"B5", "Малиновый bloom", "255", "64", "155", "#FF409B"},
+                {"B6", "Фиолетовый bloom", "150", "40", "210", "#9628D2"},
+                {"C1", "Графитовая слива верх", "62", "46", "78", "#3E2E4E"},
+                {"C2", "Графитовая полоса", "78", "60", "98", "#4E3C62"},
+                {"C3", "Тёмно-пурпурная кромка", "120", "40", "120", "#782878"},
+                {"C4", "Фиолетовая кромка", "150", "120", "190", "#9678BE"},
+                {"C5", "Графит стенки", "72", "84", "100", "#485464"},
+                {"C6", "Островок / деталь", "96", "108", "122", "#606C7A"}
+        };
+        for (int i = 0; i < expected.length; i++) {
+            AppColor c = Palette.ALL.get(i);
+            eq(expected[i][0], c.code, "code at " + i);
+            eq(expected[i][1], c.name, "name at " + i);
+            eq(Integer.parseInt(expected[i][2]), c.r, "R at " + i);
+            eq(Integer.parseInt(expected[i][3]), c.g, "G at " + i);
+            eq(Integer.parseInt(expected[i][4]), c.b, "B at " + i);
+            eq(expected[i][5], c.hex(), "hex at " + i);
+            check(rgbKeys.add((c.r << 16) | (c.g << 8) | c.b), "duplicate RGB in palette: " + c);
+            check(codes.add(c.code), "duplicate code in palette: " + c.code);
+            check(Palette.findByRgb(c.r, c.g, c.b) == c, "findByRgb must return palette entry for " + c.code);
+            eq(c, AppColor.rgb(c.r, c.g, c.b), "AppColor.rgb must resolve palette entry " + c.code);
+            eq(c, AppColor.fromHex(c.hex()), "fromHex roundtrip for " + c.code);
+        }
+        AppColor custom = AppColor.rgb(1, 2, 3);
+        check(!custom.isPalette(), "custom color must not be palette");
+        eq("Пользовательский", custom.displayName(), "custom name");
+        eq("#010203", custom.hex(), "custom hex");
+    }
+
+    private static void testNumbering() {
+        eq(44, Assignment.WINDOW_COUNT, "window count");
+        eq(4, Assignment.CORNERS, "corners");
+        eq(11, Assignment.WINDOWS_PER_CORNER, "windows per corner");
+        Pattern modelPattern = Pattern.compile("вставка_угол_[1-4]_окно_(0[1-9]|1[01])");
+        java.util.Set<String> models = new java.util.HashSet<>();
+        int[] cornerCounts = new int[5];
+        for (int w = 1; w <= 44; w++) {
+            int corner = Assignment.cornerOf(w);
+            int local = Assignment.windowInCorner(w);
+            eq((w - 1) / 11 + 1, corner, "corner of " + w);
+            eq((w - 1) % 11 + 1, local, "window_in_corner of " + w);
+            cornerCounts[corner]++;
+            String model = Assignment.modelName(corner, local);
+            check(modelPattern.matcher(model).matches(), "bad model name: " + model);
+            check(models.add(model), "duplicate model: " + model);
+            eq(w, Assignment.windowNumber(corner, local), "windowNumber inverse for " + w);
+        }
+        for (int c = 1; c <= 4; c++) {
+            eq(11, cornerCounts[c], "windows in corner " + c);
+        }
+        eq("вставка_угол_1_окно_01", Assignment.modelName(1, 1), "model 1");
+        eq("вставка_угол_1_окно_11", Assignment.modelName(1, 11), "model 11");
+        eq("вставка_угол_2_окно_01", Assignment.modelName(2, 1), "model 12");
+        eq("вставка_угол_2_окно_11", Assignment.modelName(2, 11), "model 22");
+        eq("вставка_угол_3_окно_01", Assignment.modelName(3, 1), "model 23");
+        eq("вставка_угол_3_окно_11", Assignment.modelName(3, 11), "model 33");
+        eq("вставка_угол_4_окно_01", Assignment.modelName(4, 1), "model 34");
+        eq("вставка_угол_4_окно_11", Assignment.modelName(4, 11), "model 44");
+    }
+
+    private static void testCycleThreeColorsTenWindows() {
+        AppColor c0 = Palette.ALL.get(6); // B1
+        AppColor c1 = Palette.ALL.get(0); // A1
+        AppColor c2 = Palette.ALL.get(11); // B6
+        List<AppColor> cycle = List.of(c0, c1, c2);
+        List<Assignment.Entry> entries = Assignment.assign(cycle, Palette.ALL.get(7));
+        int[] expectedIndices = {0, 1, 2, 0, 1, 2, 0, 1, 2, 0};
+        for (int w = 1; w <= 10; w++) {
+            Assignment.Entry e = entries.get(w - 1);
+            eq(w, e.window(), "window field");
+            eq(expectedIndices[w - 1], e.colorIndexInCycle(), "cycle index for window " + w);
+            eq(cycle.get(expectedIndices[w - 1]), e.color(), "color for window " + w);
+        }
+    }
+
+    private static void testCycleThreeColors44Windows() {
+        List<AppColor> cycle = List.of(Palette.ALL.get(6), Palette.ALL.get(0), Palette.ALL.get(11));
+        List<Assignment.Entry> entries = Assignment.assign(cycle, Palette.ALL.get(7));
+        eq(44, entries.size(), "assignment size");
+        int[] counts = new int[3];
+        for (int w = 1; w <= 44; w++) {
+            Assignment.Entry e = entries.get(w - 1);
+            int idx = (w - 1) % 3;
+            eq(idx, e.colorIndexInCycle(), "index for window " + w);
+            eq(cycle.get(idx), e.color(), "color for window " + w);
+            eq(Assignment.cornerOf(w), e.corner(), "corner field");
+            eq(Assignment.windowInCorner(w), e.windowInCorner(), "window_in_corner field");
+            eq(Assignment.modelName(e.corner(), e.windowInCorner()), e.model(), "model field");
+            counts[idx]++;
+        }
+        eq(15, counts[0], "index 0 count");
+        eq(15, counts[1], "index 1 count");
+        eq(14, counts[2], "index 2 count");
+        eq(0, entries.get(0).colorIndexInCycle(), "window 1 index");
+        eq(1, entries.get(1).colorIndexInCycle(), "window 2 index");
+        eq(2, entries.get(2).colorIndexInCycle(), "window 3 index");
+        eq(1, entries.get(43).colorIndexInCycle(), "window 44 index ((44-1) mod 3 = 1)");
+    }
+
+    private static void testCycleFiveColors() {
+        List<AppColor> cycle = List.of(Palette.ALL.get(0), Palette.ALL.get(1), Palette.ALL.get(6), Palette.ALL.get(7), Palette.ALL.get(11));
+        List<Assignment.Entry> entries = Assignment.assign(cycle, Palette.ALL.get(4));
+        eq(5, Assignment.cycleLength(cycle), "cycle length");
+        for (int w = 1; w <= 44; w++) {
+            eq((w - 1) % 5, entries.get(w - 1).colorIndexInCycle(), "5-color index at window " + w);
+            eq(cycle.get((w - 1) % 5), entries.get(w - 1).color(), "5-color at window " + w);
+        }
+    }
+
+    private static void testSingleColor() {
+        List<AppColor> cycle = List.of(Palette.ALL.get(6));
+        List<Assignment.Entry> entries = Assignment.assign(cycle, Palette.ALL.get(0));
+        for (Assignment.Entry e : entries) {
+            eq(0, e.colorIndexInCycle(), "single color index");
+            eq(cycle.get(0), e.color(), "single color");
+        }
+    }
+
+    private static void testFallbackToMain() {
+        AppColor main = Palette.ALL.get(7); // B2 Коралл
+        List<AppColor> empty = List.of();
+        check(Assignment.usesFallback(empty), "empty list must use fallback");
+        eq(1, Assignment.cycleLength(empty), "fallback cycle length");
+        List<Assignment.Entry> entries = Assignment.assign(empty, main);
+        eq(44, entries.size(), "fallback assignment size");
+        for (Assignment.Entry e : entries) {
+            eq(0, e.colorIndexInCycle(), "fallback index");
+            eq(main, e.color(), "fallback color must be main");
+        }
+        List<Assignment.Entry> viaNull = Assignment.assign(null, main);
+        eq(44, viaNull.size(), "null selected list also falls back");
+        eq(main, viaNull.get(20).color(), "null list color");
+    }
+
+    private static void testStateOperations() {
+        ColorState st = new ColorState(Palette.ALL.get(0));
+        AppColor a = Palette.ALL.get(0);
+        AppColor b = Palette.ALL.get(7);
+        AppColor c = Palette.ALL.get(11);
+        check(st.addSelected(a), "add a");
+        check(!st.addSelected(a), "duplicate a rejected");
+        check(!st.addSelected(AppColor.rgb(a.r, a.g, a.b)), "duplicate by RGB rejected");
+        check(st.addSelected(b), "add b");
+        check(st.addSelected(c), "add c");
+        eq(3, st.getSelectedColors().size(), "selected size");
+        eq(0, st.indexOfRgb(a.r, a.g, a.b), "indexOfRgb");
+        eq(List.of(a, b, c), st.getSelectedColors(), "order preserved");
+        check(!st.moveUp(0), "moveUp at first is no-op");
+        check(st.moveUp(2), "moveUp last");
+        eq(List.of(a, c, b), st.getSelectedColors(), "after moveUp");
+        check(st.moveDown(0), "moveDown first");
+        eq(List.of(c, a, b), st.getSelectedColors(), "after moveDown");
+        check(!st.moveDown(2), "moveDown at last is no-op");
+        eq(a, st.removeSelected(1), "remove middle");
+        eq(List.of(c, b), st.getSelectedColors(), "after remove");
+        st.replaceSelected(List.of(b, b, a, c));
+        eq(List.of(b, a, c), st.getSelectedColors(), "replaceSelected deduplicates");
+        st.clearSelected();
+        check(st.isFallback(), "clear -> fallback");
+        eq(1, st.cycleLength(), "fallback cycle length");
+        st.setMainColor(AppColor.rgb(10, 20, 30));
+        eq("#0A141E", st.getMainColor().hex(), "setMainColor custom");
+        eq(44, st.assignment().size(), "assignment size");
+        eq(AppColor.rgb(10, 20, 30), st.assignment().get(0).color(), "fallback assignment uses new main");
+    }
+
+    private static void testSetSelectedAndActiveIndex() {
+        ColorState st = new ColorState(Palette.ALL.get(0));
+        eq(-1, st.activeIndexForMain(), "empty list -> active -1");
+        AppColor a = Palette.ALL.get(0);
+        AppColor b = Palette.ALL.get(7);
+        AppColor c = Palette.ALL.get(11);
+        st.addSelected(a);
+        st.addSelected(b);
+        st.addSelected(c);
+        eq(0, st.activeIndexForMain(), "main matches index 0");
+        st.setMainColor(b);
+        eq(1, st.activeIndexForMain(), "main matches index 1");
+        st.setMainColor(AppColor.rgb(1, 2, 3));
+        eq(0, st.activeIndexForMain(), "main not in list -> active 0");
+
+        eq(b, st.getSelectedColors().get(1), "initial index 1");
+        st.setSelected(1, a);
+        eq(a, st.getSelectedColors().get(1), "setSelected replaces only the given index");
+        eq(List.of(a, a, c), st.getSelectedColors(), "editing may create duplicates");
+        eq(0, st.indexOfRgb(a.r, a.g, a.b), "indexOfRgb returns first duplicate");
+        AppColor before = st.getSelectedColors().get(2);
+        st.setSelected(2, null);
+        eq(before, st.getSelectedColors().get(2), "setSelected(null) keeps color");
+        boolean thrown = false;
+        try {
+            st.setSelected(3, a);
+        } catch (IndexOutOfBoundsException ex) {
+            thrown = true;
+        }
+        check(thrown, "setSelected out of range throws");
+        thrown = false;
+        try {
+            st.setSelected(-1, a);
+        } catch (IndexOutOfBoundsException ex) {
+            thrown = true;
+        }
+        check(thrown, "setSelected negative index throws");
+    }
+
+    private static void testHsvConversionAndHuePreservation() {
+        int[][] primaries = {
+                {0, 255, 0, 0},
+                {60, 255, 255, 0},
+                {120, 0, 255, 0},
+                {180, 0, 255, 255},
+                {240, 0, 0, 255},
+                {300, 255, 0, 255},
+                {360, 255, 0, 0}
+        };
+        for (int[] p : primaries) {
+            int[] rgb = ColorPickerPanel.hsvToRgb(p[0], 1f, 1f);
+            eq(p[1], rgb[0], "hsvToRgb R at hue " + p[0]);
+            eq(p[2], rgb[1], "hsvToRgb G at hue " + p[0]);
+            eq(p[3], rgb[2], "hsvToRgb B at hue " + p[0]);
+        }
+        int[] gray = ColorPickerPanel.hsvToRgb(210f, 0f, 0.5f);
+        eq(gray[0], gray[1], "gray R=G");
+        eq(gray[1], gray[2], "gray G=B");
+        int[] black = ColorPickerPanel.hsvToRgb(123f, 1f, 0f);
+        eq(0, black[0] + black[1] + black[2], "val 0 -> black");
+        int[] white = ColorPickerPanel.hsvToRgb(123f, 0f, 1f);
+        eq(255, white[0], "sat 0 val 1 -> white R");
+        eq(255, white[1], "sat 0 val 1 -> white G");
+        eq(255, white[2], "sat 0 val 1 -> white B");
+
+        float[] red = ColorPickerPanel.rgbToHsv(255, 0, 0);
+        eq(0f, red[0], "red hue");
+        eq(1f, red[1], "red sat");
+        eq(1f, red[2], "red val");
+        eq(120f, ColorPickerPanel.rgbToHsv(0, 255, 0)[0], "green hue");
+        eq(240f, ColorPickerPanel.rgbToHsv(0, 0, 255)[0], "blue hue");
+        float[] whiteHsv = ColorPickerPanel.rgbToHsv(255, 255, 255);
+        eq(0f, whiteHsv[1], "white sat");
+        eq(1f, whiteHsv[2], "white val");
+        float[] blackHsv = ColorPickerPanel.rgbToHsv(0, 0, 0);
+        eq(0f, blackHsv[1], "black sat");
+        eq(0f, blackHsv[2], "black val");
+        float[] grayHsv = ColorPickerPanel.rgbToHsv(128, 128, 128);
+        eq(0f, grayHsv[1], "gray sat");
+
+        for (AppColor c : Palette.ALL) {
+            float[] hsv = ColorPickerPanel.rgbToHsv(c.r, c.g, c.b);
+            int[] back = ColorPickerPanel.hsvToRgb(hsv[0], hsv[1], hsv[2]);
+            check(Math.abs(back[0] - c.r) <= 1 && Math.abs(back[1] - c.g) <= 1 && Math.abs(back[2] - c.b) <= 1,
+                    "round-trip palette color " + c.code + " -> " + back[0] + "," + back[1] + "," + back[2]);
+        }
+
+        ColorPickerPanel panel = new ColorPickerPanel(AppColor.rgb(248, 38, 142));
+        float hueBefore = panel.getHueDegrees();
+        panel.setColor(AppColor.rgb(128, 128, 128));
+        eq(hueBefore, panel.getHueDegrees(), "gray keeps chosen hue");
+        eq(0f, panel.getSaturationPercent(), "gray sat 0%");
+        panel.setColor(AppColor.rgb(0, 0, 0));
+        eq(hueBefore, panel.getHueDegrees(), "black keeps chosen hue");
+        eq(0f, panel.getValuePercent(), "black val 0%");
+        AppColor picked = panel.setHsvFromUi(210f, 60f, 80f);
+        check(Math.abs(panel.getHueDegrees() - 210f) < 1e-3f, "setHsvFromUi hue");
+        check(Math.abs(panel.getSaturationPercent() - 60f) < 1e-3f, "setHsvFromUi sat");
+        check(Math.abs(panel.getValuePercent() - 80f) < 1e-3f, "setHsvFromUi val");
+        int[] expect = ColorPickerPanel.hsvToRgb(210f, 0.6f, 0.8f);
+        eq(AppColor.rgb(expect[0], expect[1], expect[2]), picked, "setHsvFromUi rgb");
+        panel.setColor(AppColor.rgb(128, 128, 128));
+        eq(210f, panel.getHueDegrees(), "gray after Ui HSV keeps hue 210");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void testJsonRoundTrip() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-rt-");
+        try {
+            Path file = dir.resolve("sub").resolve("colors.json");
+            ColorState st = new ColorState(Palette.ALL.get(6)); // main B1
+            st.addSelected(Palette.ALL.get(0));  // A1
+            st.addSelected(Palette.ALL.get(7));  // B2
+            st.addSelected(Palette.ALL.get(11)); // B6
+            Path saved = ColorStore.save(st, file);
+            eq(file.toAbsolutePath().normalize(), saved, "saved path");
+            check(Files.exists(saved), "file exists");
+            String text = Files.readString(saved, StandardCharsets.UTF_8);
+            check(text.contains("\"window_count\": 44"), "json has window_count 44");
+            check(text.contains("\"schema_version\": \"1.0\""), "json has schema_version");
+            check(text.contains("\"assignment\""), "json has assignment");
+            check(text.contains("\"вставка_угол_4_окно_11\""), "json has last model name");
+            check(text.contains("\"Малина\""), "json keeps Cyrillic readable");
+
+            Object parsed = Json.parse(text);
+            check(parsed instanceof Map, "root is object");
+            Map<String, Object> root = (Map<String, Object>) parsed;
+            eq("macstudio.colorpicker.colors", root.get("schema"), "schema");
+            eq("1.0", root.get("schema_version"), "schema_version");
+            eq(44, ((Number) root.get("window_count")).intValue(), "window_count");
+            check(root.get("date") instanceof String d && d.matches("\\d{4}-\\d{2}-\\d{2}"), "date YYYY-MM-DD");
+            check(root.get("saved_at") instanceof String s && s.contains("T"), "saved_at ISO datetime");
+            check(root.get("numbering") instanceof String n && n.contains("Угол 1") && n.contains("окна 34..44"), "numbering text");
+
+            check(root.containsKey("palette"), "palette key present");
+            check(root.get("palette") instanceof List<?>, "palette is array");
+            List<Object> palette = (List<Object>) root.get("palette");
+            eq(0, palette.size(), "palette is empty in saved JSON");
+            check(text.contains("\"palette\": []"), "json has palette: []");
+            Map<String, Object> main = (Map<String, Object>) root.get("main_color");
+            eq(List.of(248, 38, 142), main.get("rgb"), "main rgb");
+            eq("#F8268E", main.get("hex"), "main hex");
+            eq("B1", main.get("code"), "main code");
+            eq("Малина", main.get("name"), "main name");
+
+            List<Object> selected = (List<Object>) root.get("selected_colors");
+            eq(3, selected.size(), "selected nodes");
+            String[] expectedHex = {"#8CE6FF", "#FF7E4A", "#9628D2"};
+            for (int i = 0; i < 3; i++) {
+                Map<String, Object> node = (Map<String, Object>) selected.get(i);
+                eq(i + 1, ((Number) node.get("position")).intValue(), "position " + i);
+                eq(expectedHex[i], node.get("hex"), "selected hex " + i);
+                check(node.get("rgb") instanceof List<?> l && l.size() == 3, "selected rgb list " + i);
+            }
+
+            Map<String, Object> cycle = (Map<String, Object>) root.get("cycle");
+            eq(3, ((Number) cycle.get("length")).intValue(), "cycle length");
+            eq(Boolean.FALSE, cycle.get("fallback_to_main_color"), "no fallback with selected colors");
+
+            List<Object> assignment = (List<Object>) root.get("assignment");
+            eq(44, assignment.size(), "assignment nodes");
+            Pattern hexPattern = Pattern.compile("#[0-9A-F]{6}");
+            List<AppColor> cycleColors = List.of(Palette.ALL.get(0), Palette.ALL.get(7), Palette.ALL.get(11));
+            for (int w = 1; w <= 44; w++) {
+                Map<String, Object> node = (Map<String, Object>) assignment.get(w - 1);
+                eq(w, ((Number) node.get("window")).intValue(), "window node " + w);
+                int corner = (w - 1) / 11 + 1;
+                int inCorner = (w - 1) % 11 + 1;
+                eq(corner, ((Number) node.get("corner")).intValue(), "corner node " + w);
+                eq(inCorner, ((Number) node.get("window_in_corner")).intValue(), "in corner node " + w);
+                eq(String.format("вставка_угол_%d_окно_%02d", corner, inCorner), node.get("model"), "model node " + w);
+                int idx = (w - 1) % 3;
+                eq(idx, ((Number) node.get("color_index_in_cycle")).intValue(), "index node " + w);
+                AppColor expected = cycleColors.get(idx);
+                eq(List.of(expected.r, expected.g, expected.b), node.get("rgb"), "rgb node " + w);
+                check(node.get("hex") instanceof String hex && hexPattern.matcher(hex).matches(), "hex format node " + w);
+                eq(expected.hex(), node.get("hex"), "hex node " + w);
+            }
+
+            ColorState loaded = ColorStore.load(saved);
+            check(loaded != null, "loaded state");
+            eq(st.getMainColor(), loaded.getMainColor(), "loaded main color");
+            eq(st.getSelectedColors(), loaded.getSelectedColors(), "loaded selected colors");
+            List<Assignment.Entry> expectedEntries = st.assignment();
+            List<Assignment.Entry> loadedEntries = loaded.assignment();
+            eq(expectedEntries.size(), loadedEntries.size(), "loaded assignment size");
+            for (int i = 0; i < expectedEntries.size(); i++) {
+                eq(expectedEntries.get(i), loadedEntries.get(i), "loaded assignment at " + i);
+            }
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void testJsonFallback() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-fb-");
+        try {
+            Path file = dir.resolve("colors.json");
+            ColorState st = new ColorState(Palette.ALL.get(7)); // B2 Коралл
+            Path saved = ColorStore.save(st, file);
+            Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(saved, StandardCharsets.UTF_8));
+            Map<String, Object> cycle = (Map<String, Object>) root.get("cycle");
+            eq(1, ((Number) cycle.get("length")).intValue(), "fallback cycle length");
+            eq(Boolean.TRUE, cycle.get("fallback_to_main_color"), "fallback flag");
+            eq("main_color", cycle.get("source"), "fallback source");
+            check(root.get("palette") instanceof List<?>, "palette is array in fallback JSON");
+            List<Object> paletteNodes = (List<Object>) root.get("palette");
+            eq(0, paletteNodes.size(), "palette empty in fallback JSON");
+            List<Object> selected = (List<Object>) root.get("selected_colors");
+            eq(0, selected.size(), "selected empty");
+            List<Object> assignment = (List<Object>) root.get("assignment");
+            eq(44, assignment.size(), "fallback assignment size");
+            for (int w = 1; w <= 44; w++) {
+                Map<String, Object> node = (Map<String, Object>) assignment.get(w - 1);
+                eq(List.of(255, 126, 74), node.get("rgb"), "fallback rgb at " + w);
+                eq("#FF7E4A", node.get("hex"), "fallback hex at " + w);
+                eq(0, ((Number) node.get("color_index_in_cycle")).intValue(), "fallback index at " + w);
+            }
+            ColorState loaded = ColorStore.load(saved);
+            eq(Palette.ALL.get(7), loaded.getMainColor(), "fallback loaded main");
+            eq(0, loaded.getSelectedColors().size(), "fallback loaded selected");
+            eq(1, loaded.cycleLength(), "fallback loaded cycle length");
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void testCustomColorsJson() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-custom-");
+        try {
+            Path file = dir.resolve("colors.json");
+            ColorState st = new ColorState(AppColor.rgb(10, 20, 30));
+            st.addSelected(AppColor.rgb(11, 22, 33));
+            st.addSelected(Palette.ALL.get(0));
+            Path saved = ColorStore.save(st, file);
+            Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(saved, StandardCharsets.UTF_8));
+            Map<String, Object> main = (Map<String, Object>) root.get("main_color");
+            eq("#0A141E", main.get("hex"), "custom main hex");
+            eq("Пользовательский", main.get("name"), "custom main name");
+            eq(null, main.get("code"), "custom main code null");
+            List<Object> selected = (List<Object>) root.get("selected_colors");
+            Map<String, Object> first = (Map<String, Object>) selected.get(0);
+            eq("#0B1621", first.get("hex"), "custom selected hex");
+            eq("Пользовательский", first.get("name"), "custom selected name");
+            Map<String, Object> second = (Map<String, Object>) selected.get(1);
+            eq("A1", second.get("code"), "palette selected keeps code");
+            ColorState loaded = ColorStore.load(saved);
+            eq(10, loaded.getMainColor().r, "custom loaded r");
+            eq(20, loaded.getMainColor().g, "custom loaded g");
+            eq(30, loaded.getMainColor().b, "custom loaded b");
+            eq(AppColor.rgb(11, 22, 33), loaded.getSelectedColors().get(0), "custom selected loaded");
+            eq(Palette.ALL.get(0), loaded.getSelectedColors().get(1), "palette selected loaded");
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void testLegacyPaletteJson() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-legacy-");
+        try {
+            Map<String, Object> root = new LinkedHashMap<>();
+            root.put("schema", ColorStore.SCHEMA);
+            root.put("schema_version", ColorStore.SCHEMA_VERSION);
+            List<Object> legacyPalette = new ArrayList<>();
+            for (AppColor c : Palette.ALL) {
+                Map<String, Object> node = new LinkedHashMap<>();
+                node.put("code", c.code);
+                node.put("name", c.displayName());
+                node.put("rgb", List.of(c.r, c.g, c.b));
+                node.put("hex", c.hex());
+                legacyPalette.add(node);
+            }
+            root.put("palette", legacyPalette);
+            Map<String, Object> main = new LinkedHashMap<>();
+            main.put("code", "B1");
+            main.put("name", "Малина");
+            main.put("rgb", List.of(248, 38, 142));
+            main.put("hex", "#F8268E");
+            root.put("main_color", main);
+            List<Object> sel = new ArrayList<>();
+            Map<String, Object> first = new LinkedHashMap<>();
+            first.put("position", 1);
+            first.put("code", "A1");
+            first.put("name", "Ледяной голубой");
+            first.put("rgb", List.of(140, 230, 255));
+            first.put("hex", "#8CE6FF");
+            sel.add(first);
+            Map<String, Object> second = new LinkedHashMap<>();
+            second.put("position", 2);
+            second.put("code", "B1");
+            second.put("name", "Малина");
+            second.put("rgb", List.of(248, 38, 142));
+            second.put("hex", "#F8268E");
+            sel.add(second);
+            Map<String, Object> third = new LinkedHashMap<>();
+            third.put("position", 3);
+            third.put("code", null);
+            third.put("name", "Пользовательский");
+            third.put("rgb", List.of(11, 22, 33));
+            third.put("hex", "#0B1621");
+            sel.add(third);
+            root.put("selected_colors", sel);
+
+            Path file = dir.resolve("legacy_colors.json");
+            Files.writeString(file, Json.stringify(root), StandardCharsets.UTF_8);
+            ColorState loaded = ColorStore.load(file);
+            check(loaded != null, "legacy file loaded");
+            eq(Palette.ALL.get(6), loaded.getMainColor(), "legacy main loaded");
+            eq(3, loaded.getSelectedColors().size(), "legacy selected loaded");
+            eq(Palette.ALL.get(0), loaded.getSelectedColors().get(0), "legacy first selected");
+            eq(Palette.ALL.get(6), loaded.getSelectedColors().get(1), "legacy palette selected");
+            eq(AppColor.rgb(11, 22, 33), loaded.getSelectedColors().get(2), "legacy custom selected");
+            eq(1, loaded.activeIndexForMain(), "legacy active index matches main at position 2");
+
+            Path resaved = ColorStore.save(loaded, dir.resolve("resaved.json"));
+            Map<String, Object> resavedRoot = (Map<String, Object>) Json.parse(
+                    Files.readString(resaved, StandardCharsets.UTF_8));
+            check(((List<Object>) resavedRoot.get("palette")).isEmpty(), "resaved palette is empty");
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    private static void testJsonParser() {
+        Map<String, Object> obj = new LinkedHashMap<>();
+        obj.put("строка", "Кавычки \" и \\ слэш, перевод\nстроки, таб\t, юникод \u00A9");
+        obj.put("числа", List.of(0, -1, 255, 3.5, 1e3));
+        obj.put("да/нет", Boolean.TRUE);
+        obj.put("пусто", null);
+        obj.put("вложенный", Map.of("массив", List.of(1, 2, 3)));
+        String text = Json.stringify(obj);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> back = (Map<String, Object>) Json.parse(text);
+        eq(obj.get("строка"), back.get("строка"), "string roundtrip");
+        eq("Кавычки \" и \\ слэш, перевод\nстроки, таб\t, юникод \u00A9", back.get("строка"), "exact string");
+        eq(Boolean.TRUE, back.get("да/нет"), "boolean");
+        check(back.containsKey("пусто") && back.get("пусто") == null, "null value");
+        check(Json.parse("{\"a\":[1,2,{\"b\":true}]}") instanceof Map, "valid parse");
+        boolean thrown = false;
+        try {
+            Json.parse("{\"a\": }");
+        } catch (IllegalArgumentException ex) {
+            thrown = true;
+        }
+        check(thrown, "invalid JSON must throw");
+        thrown = false;
+        try {
+            Json.parse("");
+        } catch (IllegalArgumentException ex) {
+            thrown = true;
+        }
+        check(thrown, "empty JSON must throw");
+    }
+
+    private static void testOutputPath() {
+        String cwd = System.getProperty("user.dir");
+        Path defaultPath = ColorStore.resolveOutputPath();
+        check(defaultPath.isAbsolute(), "default output path is absolute");
+        if (System.getenv("COLOR_PICKER_OUT") == null) {
+            eq(Path.of(cwd).resolve("colors.json").toAbsolutePath().normalize(), defaultPath, "default path under cwd");
+        }
+        Path p1 = ColorStore.normalizeTarget(Path.of("C:", "temp", "my_colors.json"));
+        eq("my_colors.json", p1.getFileName().toString(), "json file name kept");
+        Path p2 = ColorStore.normalizeTarget(Path.of("C:", "temp", "colorPicker"));
+        eq("colors.json", p2.getFileName().toString(), "directory gets colors.json");
+        eq("colorPicker", p2.getParent().getFileName().toString(), "directory kept as parent");
+    }
+
+    private static void deleteTree(Path dir) throws IOException {
+        if (dir == null || !Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                }
+            });
+        }
+    }
+}
