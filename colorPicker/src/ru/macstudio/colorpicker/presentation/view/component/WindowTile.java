@@ -20,8 +20,8 @@ public final class WindowTile extends JComponent {
     public WindowTile(Assignment.Entry entry, boolean fallback) {
         this.entry = entry;
         this.fallback = fallback;
-        setPreferredSize(new Dimension(46, 58));
-        setMinimumSize(new Dimension(36, 58));
+        setPreferredSize(new Dimension(46, 44));
+        setMinimumSize(new Dimension(36, 44));
         setToolTipText(tooltip(entry, fallback));
     }
 

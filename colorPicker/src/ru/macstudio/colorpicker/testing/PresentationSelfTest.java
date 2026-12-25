@@ -19,6 +19,7 @@ import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
@@ -30,13 +31,16 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
+import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.component.BigSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
+import ru.macstudio.colorpicker.presentation.view.component.CornerLabel;
 import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.SelectedSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.SwatchWrapPanel;
+import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /** Проверки слоя представления без Swing-окна: контроллер+фейковая view, парсеры, отрисовка, раскладка. */
 public final class PresentationSelfTest extends TestSuite {
@@ -49,6 +53,7 @@ public final class PresentationSelfTest extends TestSuite {
     public void run() {
         test("selected list layout: 1.5x main swatch, 0.5 cm gap, wrap grid, wrap_content height", this::testSwatchLayout);
         test("palette strip width: exactly 3 swatches (206 px), swatch 54 px", this::testPaletteStripWidth);
+        test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("selection outline paint: clean light-blue ICE only when selected, no pink glow", this::testSelectionOutlinePaint);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", this::testHsvConversionAndHuePreservation);
         test("input helpers: ColorInputParser clamp/fallback and RussianPlural", this::testInputHelpers);
@@ -134,6 +139,40 @@ public final class PresentationSelfTest extends TestSuite {
         });
         eq(206, card.getPreferredSize().width, "palette card preferred width");
         eq(18, PALETTE_SERVICE.all().size(), "18 presets in palette strip");
+    }
+
+    private void testAssignmentCard() throws IOException {
+        Harness h = fresh();
+        try {
+            AssignmentCard card = new AssignmentCard(h.controller.viewModel());
+            List<WindowTile> tiles = new ArrayList<>();
+            List<CornerLabel> corners = new ArrayList<>();
+            collectComponents(card, WindowTile.class, tiles);
+            collectComponents(card, CornerLabel.class, corners);
+            eq(Assignment.WINDOWS_PER_CORNER, 11, "windows per corner");
+            eq(Assignment.CORNERS, 4, "corners");
+            eq(44, tiles.size(), "assignment card has 44 window tiles");
+            eq(4, corners.size(), "assignment card has 4 corner labels");
+            for (WindowTile tile : tiles) {
+                eq(44, tile.getPreferredSize().height, "compact window tile height");
+            }
+            for (CornerLabel corner : corners) {
+                eq(44, corner.getPreferredSize().height, "compact corner label height");
+            }
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private static <T> void collectComponents(java.awt.Container root, Class<T> type, List<T> out) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (type.isInstance(child)) {
+                out.add(type.cast(child));
+            }
+            if (child instanceof java.awt.Container nested) {
+                collectComponents(nested, type, out);
+            }
+        }
     }
 
     private static BufferedImage render(JComponent component) {

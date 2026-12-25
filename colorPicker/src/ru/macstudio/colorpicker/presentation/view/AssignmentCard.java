@@ -26,7 +26,7 @@ import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /**
  * Карточка «Назначение цветов окнам 1–44»: плитки 4 групп по 11 окон и сводка цикла.
- * В окне скрыта (SHOW_ASSIGNMENT=false в ColorPickerFrame), но строится и обновляется.
+ * Обновляется из снимка контроллера при каждом изменении цикла.
  */
 public final class AssignmentCard extends CardPanel {
 
@@ -36,9 +36,9 @@ public final class AssignmentCard extends CardPanel {
 
     public AssignmentCard(ColorPickerViewModel vm) {
         super(new BorderLayout());
-        JPanel inner = new JPanel(new BorderLayout(0, 6));
+        JPanel inner = new JPanel(new BorderLayout(0, 4));
         inner.setOpaque(false);
-        inner.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
+        inner.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
 
         JPanel header = new JPanel(new BorderLayout(10, 0));
         header.setOpaque(false);
@@ -72,9 +72,9 @@ public final class AssignmentCard extends CardPanel {
         for (int corner = 1; corner <= Assignment.CORNERS; corner++) {
             JPanel row = new JPanel(new BorderLayout(8, 0));
             row.setOpaque(false);
-            row.setPreferredSize(new Dimension(600, 58));
-            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
-            row.setMinimumSize(new Dimension(400, 58));
+            row.setPreferredSize(new Dimension(600, 44));
+            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+            row.setMinimumSize(new Dimension(400, 44));
             row.setAlignmentX(Component.LEFT_ALIGNMENT);
             row.add(new CornerLabel(corner, accents[corner - 1]), BorderLayout.WEST);
             JPanel tiles = new JPanel(new GridLayout(1, Assignment.WINDOWS_PER_CORNER, 6, 0));
@@ -88,7 +88,7 @@ public final class AssignmentCard extends CardPanel {
             row.add(tiles, BorderLayout.CENTER);
             groups.add(row);
             if (corner < Assignment.CORNERS) {
-                groups.add(Box.createVerticalStrut(6));
+                groups.add(Box.createVerticalStrut(4));
             }
         }
         JPanel groupsWrap = new JPanel(new BorderLayout());

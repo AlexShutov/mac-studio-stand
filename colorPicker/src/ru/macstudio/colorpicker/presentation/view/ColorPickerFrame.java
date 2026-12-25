@@ -21,7 +21,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * Не содержит бизнес-логики, путей и формата файла; действия делегирует контроллеру.
  */
 public final class ColorPickerFrame extends JFrame implements ColorPickerView {
-    private static final boolean SHOW_ASSIGNMENT = false;
+    private static final boolean SHOW_ASSIGNMENT = true;
 
     private MainColorCard mainColorCard;
     private SelectedColorsCard selectedColorsCard;
@@ -56,10 +56,10 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
 
         render(vm);
 
-        setMinimumSize(new Dimension(1120, 740));
+        setMinimumSize(new Dimension(1120, 830));
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
         int w = Math.max(1120, Math.min(1480, screen.width - 40));
-        int h = Math.max(740, Math.min(940, screen.height - 70));
+        int h = Math.min(940, Math.max(830, screen.height - 70));
         setSize(w, h);
         setLocationRelativeTo(null);
     }

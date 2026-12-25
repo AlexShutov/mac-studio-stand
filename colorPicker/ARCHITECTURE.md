@@ -97,7 +97,7 @@ src/ru/macstudio/colorpicker/
       SelectedColorsCard.java            # карточка «Список выбранных цветов»: большой свотч + сетка
       PaletteCard.java                   # узкая полоса палитры проекта (3 колонки, скролл)
       PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
-      AssignmentCard.java                # скрытая карточка назначения окон 1–44 (SHOW_ASSIGNMENT=false)
+      AssignmentCard.java                # карточка назначения окон 1–44 (4×11 плиток)
       StatusBarPanel.java                # нижняя строка статуса и цикла
     view/component/
       PaintUtils.java                    # rr(), paintSwatch(), truncateDraw(), paintSelectionOutline()
@@ -205,7 +205,7 @@ ColorPickerFrame ◀────────────── render(viewModel)
 - **`ColorPickerView`** — узкий интерфейс (`render(viewModel)`, `showStatus(StatusMessage)`,
   `beep()`), реализуемый `ColorPickerFrame`. Контроллер не знает о `JFrame`/`JTextField`.
 - **Окно** собирает панели-карточки (HeaderPanel, PaletteCard, MainColorCard, SelectedColorsCard,
-  скрытая AssignmentCard, StatusBarPanel), подписывает виджеты на команды контроллера и только
+  AssignmentCard, StatusBarPanel), подписывает виджеты на команды контроллера и только
   отрисовывает снимок. Никаких JSON/путей/правил состояния в окне и компонентах.
 - **Компоненты** — один public-класс на файл в `presentation.view.component`; доменные типы
   только как входные данные для отрисовки. `PaintUtils` — общие примитивы рисования
@@ -236,8 +236,8 @@ SwingUtilities.invokeLater(() -> {
   `--example`) и тестах.
 - CLI-режимы (`--test`, `--example`, `--help`) обрабатываются в `app.CliRunner` до создания
   Swing-окна; `--example` использует те же доменные сервисы/репозиторий, а не отдельную логику.
-- Назначение окон 1–44 скрыто: карточка строится и обновляется из view-model, но не добавляется
-  в компоновку (`SHOW_ASSIGNMENT=false` в `ColorPickerFrame`).
+- Назначение окон 1–44 видимо: карточка `AssignmentCard` строится и обновляется из view-model
+  в компоновке окна (`SHOW_ASSIGNMENT=true` в `ColorPickerFrame`).
 
 ## 7. Сборка и тесты без Maven/Gradle
 
