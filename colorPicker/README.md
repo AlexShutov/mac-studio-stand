@@ -316,35 +316,56 @@ colorPicker\
   preview.png                 скриншот окна с примером цикла из 3 цветов (активен A1)
   colors.example.json         пример формата (текущий B1, цикл A1 → B2 → B6, palette: []), НЕ colors.json
   colors.json                 пользовательское состояние (не перезаписывается тестами)
-  README.md                   этот файл
+  README.md                   этот файл (доменные правила, UI, формат)
+  AGENTS.md                   домен-независимые правила для агентов (слои, SOLID, тесты, сборка)
+  ARCHITECTURE.md             архитектура слоёв, порты/адаптеры, схема зависимостей
+  TESTING.md                  правила самопроверок SelfTest (без JUnit)
+  BUILD.md                    сборка/запуск без Maven/Gradle
   lib\
     flatlaf-3.8.jar                  оригинальный jar темы
     LICENSE-FlatLaf-Apache-2.0.txt   текст лицензии Apache-2.0
     NOTICE-FlatLaf.txt               атрибуция и источники FlatLaf
   runtime\                    автономный jlink-рантайм Zulu JDK 21.0.5 (java/javac/jar, ~59 МБ)
   src\ru\macstudio\colorpicker\
-    ColorPickerApp.java       main, CLI (--test, --example, --out, --help)
-    ColorPickerFrame.java     главное окно Swing и логика UI (выделение свотчей, немедленная запись)
-    ColorPickerPanel.java     Photoshop-style пикер: SV-канвас + полоса Hue, HSV<->RGB, маркеры
-    UiComponents.java         свотчи (PaletteSwatch, BigSwatch, SelectedSwatch), карточки, кнопки,
-                              SwatchWrapPanel (сетка с переносом), плитки окон
-    UiTheme.java              тёмная тема проекта поверх FlatLaf Dark
-    AppColor.java             RGB-цвет, HEX, яркость, привязка к палитре
-    Palette.java              встроенная палитра проекта 18 цветов A/B/C (полоса слева; в JSON не пишется)
-    SwatchSelection.java      взаимоисключающее выделение NONE/MAIN/SMALL и переходы при правках списка
-    Assignment.java           нумерация 44 окон и циклическое назначение
-    ColorState.java           текущий цвет, список цикла, setSelected, activeIndexForMain
-    ColorStore.java           colors.json: путь, сохранение (palette: []), загрузка
-    Json.java                 миниатюрный JSON-сериализатор/парсер без зависимостей
-    SelfTest.java             автономные проверки (--test)
+    ColorPickerApp.java       тонкий composition root (Main-Class): CLI -> сборка зависимостей -> GUI
+    app\
+      CliOptions.java         разбор --test/--selftest, --example, --out, --help
+      CliRunner.java          выполнение CLI-режимов без Swing (--example через сервис+репозиторий)
+    domain\                   только JDK: без Swing/AWT/FlatLaf/IO/JSON/статической палитры
+      model\ AppColor, PaletteColor, PaletteGroup, Palette, ColorState, SwatchSelection,
+             Assignment, HsvColor
+      service\ PaletteService, AssignmentService, ColorSelectionService
+      port\ ColorStateRepository, PaletteSource
+      exception\ StorageException
+    data\                     адаптеры портов; не зависит от presentation
+      json\ Json, ColorJsonMapper, JsonColorStateRepository
+      palette\ BuiltInPaletteSource (18 цветов A/B/C)
+      storage\ OutputPathResolver (COLOR_PICKER_OUT/--out/папка/файл/user.dir)
+    presentation\             Swing/Java2D; не импортирует data.*
+      controller\ ColorPickerController, ColorPickerViewModel, StatusMessage, ColorInputParser,
+                  RussianPlural (без Swing/AWT, тестируются headless)
+      view\ ColorPickerView, ColorPickerFrame, HeaderPanel, BrandMark, AppIconFactory,
+            MainColorCard, SelectedColorsCard, PaletteCard, PaletteStrip, AssignmentCard, StatusBarPanel
+      view.component\ PaintUtils, CardPanel, AccentButton, RoundButton, MainSwatch, PaletteSwatch,
+                      BigSwatch, SelectedSwatch, SwatchWrapPanel, PillLabel, CornerLabel, WindowTile,
+                      ColorPickerPanel (один public-класс на файл; без wildcard-импортов)
+      theme\ UiTheme (FlatLaf Dark, цвета/шрифты, awt(AppColor))
+    testing\                  SelfTest (агрегатор), TestRecorder, TestSuite, DomainSelfTest,
+                              DataSelfTest, PresentationSelfTest, ArchitectureGuard
 ```
+
+Архитектурный каркас воспроизводит подход референса **RGiskard7/jylos** (MIT, JavaFX,
+слои `ui → service → data/dao`, порты, guard-тесты зависимостей, ручная сборка зависимостей),
+адаптированный под Java 17 Swing/Java2D и сборку без Maven/Gradle. Детали и обоснование:
+[`ARCHITECTURE.md`](ARCHITECTURE.md), [`AGENTS.md`](AGENTS.md), [`TESTING.md`](TESTING.md),
+[`BUILD.md`](BUILD.md) и отчёт исследования `..\_architecture_ref\ОТЧЕТ.md`.
 
 `colors.json` появится в папке при первом изменении цвета/списка (немедленная запись после каждого действия).
 Временные файлы сборки создаются в `%TEMP%\color_picker_build` и удаляются.
 
 ---
 
-## 6. Проверки (выполнены 25.12.2026 после багфиксов)
+## 6. Проверки (багфиксы 1–6, выполнены 25.12.2026; рефакторинг P1–P5 — см. 6A)
 
 1. **Java/javac на машине:** изначально отсутствовали (`java`/`javac` не найдены в PATH и на дисках).
    Скачан Azul Zulu JDK 21.0.5 во временную папку, из него собран jlink-рантайм `runtime\`,
@@ -421,6 +442,57 @@ colorPicker\
    3 колонки, пикер «Цвет», список из A1/B2/B6 с большим свотчем 96×66 слева и маленькими 64×44
    справа, выделения при старте нет, кнопки сохранения в шапке нет.
 
+### 6A. Рефакторинг архитектуры (P1–P5, 25.12.2026)
+
+Внешнее поведение и вид окна сохранены; внутреннее устройство разделено на слои
+`domain → data / presentation → app` по SOLID (см. [`ARCHITECTURE.md`](ARCHITECTURE.md)):
+
+- **P1 domain** — чистые модели и сервисы без Swing/IO/статической палитры: `AppColor`,
+  `PaletteColor/PaletteGroup/Palette`, `ColorState` (агрегат main + selected + выделение),
+  `SwatchSelection`, `Assignment`, `HsvColor` (чистая HSV↔RGB-математика из пикера),
+  `PaletteService` (распознавание RGB/HEX по палитре через порт `PaletteSource`),
+  `AssignmentService`, `ColorSelectionService` (use-case'ы), порты `ColorStateRepository`/`PaletteSource`,
+  `StorageException`.
+- **P2 data/ports** — `Json`, `ColorJsonMapper` (формат `palette: []`, legacy непустой palette читается),
+  `JsonColorStateRepository` (UTF-8, отсутствие файла → `Optional.empty`, битый JSON/путь → `StorageException`),
+  `OutputPathResolver`, `BuiltInPaletteSource`. Старые корневые `ColorStore/Json/Palette/...` удалены.
+- **P3 controller/view-model headless** — `ColorPickerController`, неизменяемый `ColorPickerViewModel`,
+  `StatusMessage`, `ColorInputParser`, `RussianPlural`, порт `ColorPickerView`; немедленное синхронное
+  сохранение выполняется контроллером после каждого изменяющего действия (без таймеров/dirty).
+  Окно делегирует действия контроллеру и только отрисовывает снимок.
+- **P4 разбор god-классов** — `ColorPickerFrame` стал тонким окном; карточки/панели вынесены в
+  `presentation.view` (`HeaderPanel`, `BrandMark`, `AppIconFactory`, `MainColorCard`,
+  `SelectedColorsCard`, `PaletteCard`, `PaletteStrip`, `AssignmentCard`, `StatusBarPanel`);
+  `UiComponents` разобран на один public-класс на файл в `presentation.view.component`
+  (`PaintUtils`, `CardPanel`, `AccentButton`, `RoundButton`, `MainSwatch`, `PaletteSwatch`,
+  `BigSwatch`, `SelectedSwatch`, `SwatchWrapPanel`, `PillLabel`, `CornerLabel`, `WindowTile`,
+  `ColorPickerPanel`); `UiTheme` → `presentation.theme`; старые неиспользуемые компоненты удалены.
+- **P5 CLI/тесты/финал** — `app.CliOptions`/`app.CliRunner` (`--test/--selftest`, `--example`, `--out`,
+  `--help`), тонкий `ColorPickerApp` как единственный класс в корне; `SelfTest` разделён на слоистые
+  наборы `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest` (контроллер через фейковую view,
+  без Swing-окна) и `ArchitectureGuard` с агрегатором и прежним форматом вывода `[OK]/[FAIL]`.
+
+**Результаты проверки рефакторинга:**
+
+- `cmd /c build.bat` — успешно, без новых зависимостей; fat-jar с FlatLaf и
+  `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`.
+- `java -Djava.awt.headless=true -jar color-picker.jar --test` — **PASS (39/39 tests)**
+  (13 доменных, 8 данных, 12 presentation/контроллера, 6 ArchitectureGuard); код возврата 0.
+- **ArchitectureGuard: 0 нарушений** — направления импортов domain/data/presentation,
+  один public top-level класс на файл с совпадением имени, без wildcard-импортов, без статических
+  сервисов/синглтонов и изменяемых static-полей в production-коде, без `System.out/err` в
+  domain/data/presentation, в корневом пакете только `ColorPickerApp.java`.
+- **CLI**: `--help` печатает справку; `--example --out <временный файл>` пишет валидный пример
+  (текущий B1 «Малина», цикл A1 → B2 → B6, `palette: []`, 44 назначения); `--selftest` — алиас `--test`.
+- **GUI-смоук после рефакторинга** (временный `--out`, клики Win32, скриншоты, `stderr` пуст):
+  палитра 3 колонки, клик по пресету копирует в текущий и сбрасывает выделение; клик по маленькому
+  свотчу копирует цвет и ставит ICE-обводку; ввод HEX меняет только текущий цвет и большой свотч
+  (свотч списка и пресет палитры не меняются), файл обновляется немедленно; «Добавить в список»
+  добавляет текущий цвет с отклонением дубля; клик по большому свотчу выделяет MAIN (обводка ICE,
+  маленькие без обводки); сужение окна до 1120×740 сохраняет раскладку и wrap-высоту карточки;
+  карточка назначения окон скрыта; кнопки сохранения нет.
+- Скриншот `preview.png` перегенерирован из финальной сборки (визуально не изменился).
+
 ---
 
 ## 7. Анализ похожих проектов и использованные источники / лицензии
@@ -435,6 +507,7 @@ colorPicker\
 | dheid/colorpicker | BSD-3-Clause | Swing-пикер с визуальным выбором и полями RGB/HEX | Референс; код не копировался |
 | Drumber/ColorPicker | Apache-2.0 | «Modern and simple Java Swing ColorPicker» | Референс; код не копировался |
 | trong0dn/PaletteGenerator | без указанной лицензии | Генератор случайных палитр на Swing | Только обзор; код не копировался |
+| **RGiskard7/jylos** | MIT | JavaFX-приложение со слоями `ui → service → data/dao`, портами и guard-тестами архитектуры | **Переиспользован архитектурный каркас** (не код предметной области): слои `presentation → domain ← data`, порты `ColorStateRepository`/`PaletteSource`, composition root без DI-фреймворков, самописный раннер тестов с `ArchitectureGuard`, агентские правила (AGENTS/ARCHITECTURE/TESTING/BUILD). Клон референса и отчёт исследования лежат рядом в `..\ref_jylos` и `..\_architecture_ref\ОТЧЕТ.md` |
 
 Собственная часть приложения (данные палитры, список цветов цикла с порядком и активным свотчем,
 нумерация 44 окон, циклическое назначение, `colors.json`, все кастомные компоненты Java2D,
@@ -463,22 +536,26 @@ cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио под�
 `Multi-Release: true` и лицензией FlatLaf в `META-INF/`, затем удаляет временную папку
 `%TEMP%\color_picker_build`. Для Linux/macOS есть эквивалент `build.sh` (нужен JDK 17+ в PATH или `JAVA_HOME`).
 
-После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (21/21 tests)`).
+После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (39/39 tests)`).
 
 ## 9. Примечания
 
 - Единицы цветов — обычные 8-битные sRGB (0..255), HEX в верхнем регистре `#RRGGBB`.
-- Внутри пикера оттенок H хранится отдельно от RGB: для серого/чёрного/белого цвет не теряет
-  выбранный оттенок, поля H/S/V показывают внутреннее состояние пикера, а не пересчёт из RGB.
-- Данные 18 цветов палитры лежат в `Palette.java` и показываются в UI узкой полосой слева
-  (3 колонки); в JSON `palette` всегда `[]`. `AppColor.rgb` возвращает палитровый экземпляр при
-  точном совпадении RGB (код/название). Загрузка старых файлов с заполненной `palette` работает.
+- Оттенок H хранится отдельно от RGB в состоянии представления (`HsvColor` в `ColorPickerViewModel`,
+  чистая математика — `domain.model.HsvColor`): для серого/чёрного/белого цвет не теряет выбранный
+  оттенок, поля H/S/V показывают состояние контроллера/пикера, а не пересчёт из RGB.
+- Данные 18 цветов палитры лежат в адаптере `data.palette.BuiltInPaletteSource` за портом
+  `PaletteSource` и показываются в UI узкой полосой слева (3 колонки); в JSON `palette` всегда `[]`.
+  `PaletteService.resolve/fromHex` возвращает палитровый экземпляр при точном совпадении RGB
+  (код/название); `AppColor` — чистый value object без статических обращений к палитре.
+  Загрузка старых файлов с заполненной `palette` работает.
 - Текущий цвет (`main_color` в JSON) полностью независим от списка выбранных цветов и от пресетов
   палитры: клики по палитре/маленькому свотчу копируют цвет в текущий, правки пикера меняют только
   текущий цвет, а список хранит цвета такими, какими их добавили. Выделение свотча — отдельное
   взаимоисключающее состояние UI (`NONE`/`MAIN`/`SMALL`), по умолчанию и при старте — `NONE`.
   При пустом списке текущий цвет используется как резервный цвет всех 44 окон.
-- Скрытая карточка «Назначение цветов окнам 1–44» полностью сохранена в коде и включается
-  флагом `SHOW_ASSIGNMENT = true`; назначение в JSON всё равно пересчитывается при каждом изменении.
+- Скрытая карточка «Назначение цветов окнам 1–44» полностью сохранена в коде
+  (`presentation.view.AssignmentCard`) и включается флагом `SHOW_ASSIGNMENT = true` в `ColorPickerFrame`;
+  назначение в JSON и view-model всё равно пересчитывается при каждом изменении.
 - Приложение не меняет ничего вне папки `colorPicker` (кроме файла сохранения, если путь
   `--out`/`COLOR_PICKER_OUT` указан наружу).

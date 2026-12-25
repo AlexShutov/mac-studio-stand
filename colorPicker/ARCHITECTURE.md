@@ -109,10 +109,11 @@ src/ru/macstudio/colorpicker/
       UiTheme.java                       # FlatLaf Dark + цвета/шрифты темы, awt(AppColor)
   testing/
     SelfTest.java                        # агрегатор проверок (--test), вывод [OK]/[FAIL], код 0/1
+    TestRecorder.java / TestSuite.java   # формат [OK]/[FAIL] и общие утверждения для наборов
     DomainSelfTest.java                  # палитра, цвета, циклы, состояние/выделение, HSV, сервисы
     DataSelfTest.java                    # JSON-маппер/формат, репозиторий, пути, ошибки
-    PresentationSelfTest.java            # контроллер + фейковая view, парсеры полей, плюрализация
-    ArchitectureGuard.java               # запреты импортов/структуры по исходникам
+    PresentationSelfTest.java            # контроллер + фейковая view, парсеры полей, плюрализация, отрисовка/раскладка
+    ArchitectureGuard.java               # запреты импортов/структуры по исходникам (0 нарушений)
   (корень) ColorPickerApp.java           # composition root; ничего кроме него в корне нет
 ```
 
