@@ -39,6 +39,7 @@ public final class SelfTest {
         test("selected list layout: 1.5x main swatch, 0.5 cm gap, wrap grid, wrap_content height", SelfTest::testSwatchLayout);
         test("selection: none by default; main/small mutually exclusive; palette clears; move/remove rules", SelfTest::testSelection);
         test("selection outline paint: clean light-blue ICE only when selected, no pink glow", SelfTest::testSelectionOutlinePaint);
+        test("independence: main edits/copies never mutate selected swatches or palette presets", SelfTest::testMainIndependence);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", SelfTest::testHsvConversionAndHuePreservation);
         test("JSON round-trip with 3 selected colors (save -> parse -> load)", SelfTest::testJsonRoundTrip);
         test("JSON fallback when selected list is empty", SelfTest::testJsonFallback);
@@ -510,6 +511,57 @@ public final class SelfTest {
                 check(!pink, "pink glow pixel in " + what + " at " + x + "," + y + " = " + hexColor(p));
             }
         }
+    }
+
+    private static void testMainIndependence() {
+        AppColor a1 = Palette.ALL.get(0);
+        AppColor b2 = Palette.ALL.get(7);
+        AppColor b6 = Palette.ALL.get(11);
+        ColorState st = new ColorState(Palette.ALL.get(6));
+        check(st.addSelected(a1), "add A1");
+        check(st.addSelected(b2), "add B2");
+        check(st.addSelected(b6), "add B6");
+        List<AppColor> snapshot = List.copyOf(st.getSelectedColors());
+
+        AppColor picked = AppColor.rgb(b2.r, b2.g, b2.b);
+        eq(b2, picked, "palette click resolves palette preset via AppColor.rgb");
+        st.setMainColor(picked);
+        eq(b2, st.getMainColor(), "palette click copies preset into main");
+        eq(snapshot, st.getSelectedColors(), "palette click leaves selected list untouched");
+
+        AppColor fromList = st.getSelectedColors().get(1);
+        st.setMainColor(fromList);
+        eq(b2, st.getMainColor(), "selected swatch click copies its color to main");
+        eq(snapshot, st.getSelectedColors(), "selected swatch itself stays unchanged");
+
+        for (int i = 0; i < 3; i++) {
+            st.setMainColor(AppColor.rgb(10 + i, 20 + i, 30 + i));
+        }
+        AppColor edited = AppColor.rgb(17, 34, 51);
+        st.setMainColor(edited);
+        eq(edited, st.getMainColor(), "picker edit updates main");
+        eq(snapshot, st.getSelectedColors(), "picker edit never mutates selected list");
+        eq(a1, st.getSelectedColors().get(0), "first selected swatch keeps preset");
+        eq(b2, st.getSelectedColors().get(1), "second selected swatch keeps preset");
+        eq(b6, st.getSelectedColors().get(2), "third selected swatch keeps preset");
+
+        eq("#8CE6FF", Palette.findByRgb(a1.r, a1.g, a1.b).hex(), "palette A1 unchanged");
+        eq("#FF7E4A", Palette.findByRgb(b2.r, b2.g, b2.b).hex(), "palette B2 unchanged");
+        eq("#9628D2", Palette.findByRgb(b6.r, b6.g, b6.b).hex(), "palette B6 unchanged");
+        for (AppColor p : Palette.ALL) {
+            eq(p, AppColor.rgb(p.r, p.g, p.b), "palette preset immutable and resolvable: " + p.code);
+        }
+
+        check(st.addSelected(st.getMainColor()), "add current main color to list");
+        eq(4, st.getSelectedColors().size(), "list grows by one");
+        eq(edited, st.getSelectedColors().get(3), "added main color at the end");
+        check(!st.addSelected(AppColor.rgb(edited.r, edited.g, edited.b)), "duplicate main rejected");
+        eq(snapshot, st.getSelectedColors().subList(0, 3), "previous swatches unchanged after add");
+
+        st.removeSelected(1);
+        eq(edited, st.getMainColor(), "removing selected swatch does not change main");
+        st.clearSelected();
+        eq(edited, st.getMainColor(), "clearing list does not change main");
     }
 
     private static void testHsvConversionAndHuePreservation() {

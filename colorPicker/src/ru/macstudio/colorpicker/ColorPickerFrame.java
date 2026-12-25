@@ -608,19 +608,10 @@ public final class ColorPickerFrame extends JFrame {
             return;
         }
         boolean changed = !state.getMainColor().sameRgb(c);
-        List<AppColor> sel = state.getSelectedColors();
-        int active = selection.smallIndex();
-        boolean activeChanged = active >= 0 && active < sel.size() && !sel.get(active).sameRgb(c);
         state.setMainColor(c);
-        if (active >= 0 && active < sel.size()) {
-            state.setSelected(active, c);
-            if (activeChanged && active < selectedSwatches.size()) {
-                selectedSwatches.get(active).setColor(c);
-            }
-        }
         applyMainColorToControls();
         updateAssignment();
-        if (changed || activeChanged) {
+        if (changed) {
             scheduleAutosave();
         }
     }
@@ -693,8 +684,8 @@ public final class ColorPickerFrame extends JFrame {
         if (changed) {
             scheduleAutosave();
         }
-        statusInfo("Текущий цвет: " + c.fullLabel() + " " + c.hex() + " · позиция "
-                + (index + 1) + " из " + sel.size());
+        statusInfo("Текущий цвет: " + c.fullLabel() + " " + c.hex() + " · скопирован из позиции "
+                + (index + 1) + " из " + sel.size() + " (свотч списка не меняется)");
     }
 
     private void onBigSwatchClicked() {
@@ -753,15 +744,10 @@ public final class ColorPickerFrame extends JFrame {
         if (index < 0 || index >= state.getSelectedColors().size()) {
             return;
         }
-        boolean wasSelected = selection.isSmallSelected(index);
         AppColor removed = state.removeSelected(index);
         int newSize = state.getSelectedColors().size();
         selection.onRemove(index);
         selection.onListSizeChanged(newSize);
-        if (wasSelected && newSize > 0) {
-            int ni = Math.min(index, newSize - 1);
-            state.setMainColor(state.getSelectedColors().get(ni));
-        }
         applyMainColorToControls();
         refreshSelectedList(false);
         updateAssignment();

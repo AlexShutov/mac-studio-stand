@@ -1403,7 +1403,7 @@ public final class UiComponents {
         private void updateTooltip() {
             setToolTipText("<html><b>Позиция " + (index + 1) + " из " + total + "</b><br>"
                     + color.fullLabel() + " · " + color.hex() + "<br>RGB " + color.rgbText()
-                    + "<br><span style='color:#8E7AA6'>ЛКМ — выбрать как текущий · ПКМ — переместить / удалить</span></html>");
+                    + "<br><span style='color:#8E7AA6'>ЛКМ — скопировать в текущий цвет · ПКМ — переместить / удалить</span></html>");
         }
 
         @Override

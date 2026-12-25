@@ -46,7 +46,7 @@ public final class ColorState {
         return true;
     }
 
-    /** Заменяет цвет по индексу (дубли разрешены: редактируется именно этот свотч). */
+    /** Заменяет цвет по индексу (дубли разрешены). Правки основного цвета в пикере список не меняют. */
     public void setSelected(int index, AppColor color) {
         if (index < 0 || index >= selected.size()) {
             throw new IndexOutOfBoundsException("Нет цвета с позицией " + index);
