@@ -19,6 +19,8 @@
 - Каркас и обоснование архитектуры: [`ARCHITECTURE.md`](ARCHITECTURE.md),
   [`TESTING.md`](TESTING.md), [`BUILD.md`](BUILD.md), отчёт `..\_architecture_ref\ОТЧЕТ.md`,
   референс `..\ref_jylos` (MIT).
+- Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
+- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` (+ исключение `domain.exception.StandGeometryException`), панели — `presentation.view.StandRenderPanel`/`StandPlaceholderPanel`, CLI-режимы — `app.StandPosterRunner`/`StandSpikeRunner`/`StandTestGeometry`.
 
 ## 1. Архитектура в одном абзаце
 

@@ -6,11 +6,14 @@
 
 ## Как собирается проект
 
-- Компиляция: `javac --release 17 -encoding UTF-8 -cp lib\flatlaf-3.8.jar -d <temp>\classes`
+- Компиляция: `javac --release 17 -encoding UTF-8 -cp "lib\*" -d <temp>\classes`
   по списку всех `src/**/*.java` (рекурсивно).
-- Упаковка: распаковка `lib/flatlaf-3.8.jar` во временную папку, добавление скомпилированных
-  классов, лицензий FlatLaf и манифеста с `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`,
-  `Multi-Release: true`; результат — `color-picker.jar` в корне приложения.
+- Упаковка (на Windows — `tools\build_step.ps1`, на macOS/Linux — цикл в `build.sh`): распаковка
+  всех jar из `lib/` во временную папку с проверкой дублей (файлы `META-INF/*` разносятся по
+  `META-INF/<имя-jar>/`, служебные `MANIFEST.MF`, `module-info.class`, подписи пропускаются),
+  добавление скомпилированных классов, лицензий (`LICENSE-*`/`NOTICE-*` в `META-INF`) и манифеста
+  с `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`, `Multi-Release: true`; результат —
+  `color-picker.jar` в корне приложения (один fat-jar с нативами Windows и macOS arm64).
 - Временная папка сборки — `%TEMP%\color_picker_build` (удаляется при успехе).
 
 Следствия для рефакторинга:
@@ -19,9 +22,29 @@
   `build.bat`/`build.sh` под новую структуру пакетов не нужно**.
 - Корневой класс запуска остаётся `ru.macstudio.colorpicker.ColorPickerApp` (единственный
   класс в корневом пакете).
-- Внешние зависимости не добавляются; единственная библиотека — FlatLaf в `lib/`.
+- Внешние зависимости — FlatLaf и стек визуализации LibGDX + LWJGL в `lib/` (см. раздел ниже).
 - Если добавляете ресурсы (например, JSON-файл палитры), учтите, что скрипты копируют только
-  классы; подключение ресурсов потребует правки обоих скриптов и проверки.
+  классы (и `assets/`, если папка есть); подключение ресурсов потребует правки обоих скриптов и проверки.
+
+## Внешние зависимости
+
+| Jar | Версия | Лицензия | Назначение |
+|---|---|---|---|
+| flatlaf-3.8.jar | 3.8 | Apache-2.0 | тема Swing |
+| gdx-1.14.2.jar | 1.14.2 | Apache-2.0 | LibGDX: окно, GL-контекст, цикл |
+| gdx-jnigen-loader-2.5.2.jar | 2.5.2 | Apache-2.0 | загрузчик натив libGDX (транзитивная зависимость gdx) |
+| gdx-backend-lwjgl3-1.14.2.jar | 1.14.2 | Apache-2.0 | LWJGL3-бэкенд LibGDX |
+| gdx-platform-1.14.2-natives-desktop.jar | 1.14.2 | Apache-2.0 | нативная libgdx |
+| lwjgl-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | ядро LWJGL |
+| lwjgl-glfw-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | GLFW (окно/контекст) |
+| lwjgl-opengl-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | вызовы OpenGL |
+| lwjgl-openal-3.3.3.jar | 3.3.3 | BSD-3-Clause | только классы (аудио выключено), нативы не нужны |
+
+Загрузка и проверка сумм: `python tools\fetch_libs.py` (закреплено в `tools/libs.lock`).
+Сборка fat-jar с нативами: `tools/build_step.ps1` (вызывается из `build.bat`); в `build.sh` — тот же
+алгоритм. Нативы включают **Windows (x64)** и **macOS arm64** (Apple Silicon).
+Нативы mac x64 не включаются: у LWJGL файлы разных платформ называются одинаково, в одном jar возможна только одна
+архитектура macOS. Поддерживается Apple Silicon (arm64). Точный перечень jar и лицензий — в `lib/README.md` и `lib/`.
 
 ## Обязательная проверка после изменений
 
