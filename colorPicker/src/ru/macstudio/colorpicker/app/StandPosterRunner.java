@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
+import ru.macstudio.colorpicker.data.asset.StandGeometryBinarySource;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
 import ru.macstudio.colorpicker.domain.model.Assignment;
@@ -69,7 +70,10 @@ public final class StandPosterRunner {
     }
 
     private StandGeometry loadGeometry(CliOptions options) {
-        return StandTestGeometry.create();
+        if (options.testGeometry()) {
+            return StandTestGeometry.create();
+        }
+        return new StandGeometryBinarySource().load();
     }
 
     private int[] loadPalette(CliOptions options) {
