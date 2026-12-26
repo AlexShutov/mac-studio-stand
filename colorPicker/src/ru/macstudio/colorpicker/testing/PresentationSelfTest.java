@@ -707,6 +707,7 @@ public final class PresentationSelfTest extends TestSuite {
                 }
             }
             check(canvas != null && canvas.getWidth() == 200, "compact SV canvas width is 200");
+            eq(150, canvas.getHeight(), "compact SV canvas actual height is 150");
             dispatchPress(canvas, canvas.getWidth() * 3 / 10, canvas.getHeight() * 3 / 10);
             eq(savesBefore + 2, h.repo.saves, "rect picker click persists edited color");
             ColorPickerViewModel vm2 = h.controller.viewModel();

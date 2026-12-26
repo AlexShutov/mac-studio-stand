@@ -5,6 +5,7 @@ import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 
 import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
@@ -29,7 +30,7 @@ import java.awt.geom.Point2D;
 
 /** Пикер цвета в стиле Adobe Photoshop: компактный 2D SV-канвас и вертикальная полоса оттенка Hue. */
 public final class ColorPickerPanel extends JPanel implements ColorPicker {
-    /** Предпочтительный размер компактного пикера: SV 200×166 + зазор 8 + Hue 22. */
+    /** Предпочтительный размер компактного пикера: SV 200×150 + зазор 8 + Hue 22×150 + поля 8 сверху/снизу. */
     public static final int PREFIX_W = 230;
     public static final int PREFIX_H = 166;
     public static final int SV_PREF_W = 200;
@@ -49,6 +50,7 @@ public final class ColorPickerPanel extends JPanel implements ColorPicker {
     public ColorPickerPanel(AppColor initial) {
         super(new BorderLayout(8, 0));
         setOpaque(false);
+        setBorder(BorderFactory.createEmptyBorder(8, 0, 8, 0));
         add(canvas, BorderLayout.CENTER);
         add(hueBar, BorderLayout.EAST);
         canvas.setParentPanel(this);

@@ -57,14 +57,15 @@ src/ru/macstudio/colorpicker/
       PaletteColor.java                  # запись палитры: группа, код, название, RGB
       PaletteGroup.java                  # группа палитры: код и цвета
       Palette.java                       # неизменяемый каталог палитры (группы, all, findByRgb)
-      ColorState.java                    # агрегат: main + selected + выделение (NONE/MAIN/SMALL)
-      SwatchSelection.java               # правила взаимоисключающего выделения свотчей
+      ColorState.java                    # агрегат: main + selected + выделение (NONE/MAIN/SMALL/NEW) + pending-цвет нового слота
+      SwatchSelection.java               # правила взаимоисключающего выделения свотчей (включая NEW/pending)
       Assignment.java                    # нумерация 44 окон и циклическое назначение
       HsvColor.java                      # HSV-значение и чистая конвертация HSV <-> RGB
+      HslColor.java                      # чистая HSL↔RGB и HSL↔HSV-математика hex-сетки (без Swing/IO)
     service/
       PaletteService.java                # распознавание RGB/HEX с учётом палитры (через порт)
       AssignmentService.java             # расчёт назначения по состоянию (делегат Assignment)
-      ColorSelectionService.java         # use-case'ы состояния: загрузка/выбор/копирование/добавление/перемещение/удаление/очистка/сохранение
+      ColorSelectionService.java         # use-case'ы состояния: загрузка/выбор/копирование/добавление/перемещение/удаление/очистка/сохранение + begin/clear/commit pending
     port/
       ColorStateRepository.java          # загрузка/сохранение состояния
       PaletteSource.java                 # источник данных палитры
@@ -94,8 +95,8 @@ src/ru/macstudio/colorpicker/
       ColorPickerFrame.java              # тонкое окно: собирает панели, реализует ColorPickerView, EDT
       HeaderPanel.java                   # шапка с градиентом и логотипом
       BrandMark.java                     # логотип-знак
-      ColorPickerCard.java               # карточка «Цвет»: пикер SV/Hue редактируемого слота, поля HEX/RGB/HSV, «Добавить»
-      SelectedColorsCard.java            # карточка «Список выбранных цветов»: основной ColorSlot + ColorSequence
+      ColorPickerCard.java               # карточка «Цвет»: WEST HexagonalColorPicker, CENTER компактный ColorPickerPanel, EAST поля HEX/RGB/HSV/превью; оба пикера через контракт ColorPicker
+      SelectedColorsCard.java            # карточка «Список выбранных цветов»: основной ColorSlot + ColorSequence + pending-split пустой слот
       PaletteCard.java                   # узкая полоса палитры проекта (3 колонки, скролл)
       PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
       AssignmentCard.java                # карточка назначения окон 1–44 (4×11 плиток)
@@ -103,10 +104,12 @@ src/ru/macstudio/colorpicker/
     view/component/
       PaintUtils.java                    # rr(), paintSwatch(), truncateDraw(), paintSelectionOutline()
       CardPanel.java, AccentButton.java, RoundButton.java, MainSwatch.java, PaletteSwatch.java
-      ColorSlot.java                     # единый слот MAIN/SECONDARY/EMPTY: отрисовка + выбор (ЛКМ/клавиши/ПКМ)
-      ColorSequence.java                 # контейнер второстепенных ColorSlot, пустой слот всегда последний
+      ColorSlot.java                     # единый слот MAIN/SECONDARY/EMPTY: отрисовка + выбор (ЛКМ/клавиши/ПКМ); EMPTY idle/pending-split, hit-test половин
+      ColorSequence.java                 # контейнер второстепенных ColorSlot, пустой слот всегда последний; wrap-grid по строкам
       PillLabel.java, CornerLabel.java, WindowTile.java
-      ColorPickerPanel.java              # SV-канвас + полоса Hue (отрисовка/ввод; HSV через HsvColor)
+      ColorPicker.java                   # публичный интерфейс вью-пикера: component/showColor/Listener/selectedColor/selectedHsv
+      HexagonalColorPicker.java          # honeycomb-пикер 300×204: 61 цветная ячейка (HSL), hue 24, серый ряд 6, превью/ICE-маркеры
+      ColorPickerPanel.java              # компактный Photoshop-style пикер 230×166 (SV 200×150 + Hue 22×150), реализует ColorPicker
     theme/
       UiTheme.java                       # FlatLaf Dark + цвета/шрифты темы, awt(AppColor)
   testing/
@@ -166,19 +169,29 @@ B — Wildberries, C — Лазурные оттенки, D — Весенние
 ## 4. Use-case'ы и агрегат состояния
 
 - **Агрегат** `domain.model.ColorState` хранит текущий цвет (`mainColor`), упорядоченный список
-  цветов цикла и выделение (`SwatchSelection`: `NONE`/`MAIN`/`SMALL`). Инварианты:
-  дубли при добавлении отклоняются, `setSelected(index, color)` — низкоуровневая замена с
+  цветов цикла, выделение (`SwatchSelection`: `NONE`/`MAIN`/`SMALL`/`NEW`) и временный
+  pending-цвет нового пустого слота (не сериализуется). Инварианты:
+  дубли при обычном добавлении отклоняются, `setSelected(index, color)` — низкоуровневая замена с
   разрешёнными дублями, перемещение меняет порядок и ведёт выделение за элементом, удаление
   выделенного сбрасывает выделение (без авто-выделения соседа), очистка сбрасывает маленькое
   выделение и сохраняет основное, правка `mainColor` не меняет ни список, ни выделение.
-  По умолчанию и при загрузке выделение — `NONE`.
+  По умолчанию и при загрузке выделение — `NONE`. `beginNewSlot()` выбирает `NEW` и берёт начальный
+  pending-цвет от предыдущего элемента последовательности (последний выбранный цвет, иначе основной);
+  правка pending меняет только его; `commitPending()` добавляет pending-цвет в конец списка с
+  разрешёнными дубликатами и выделяет последний слот (`SMALL`); `clearPending()` сбрасывает `NEW`
+  в `NONE`. Выделение `MAIN`/`SMALL`/`NEW` взаимоисключающее; `selectMain`, `selectSmall`,
+  палитра, добавление, перемещение, удаление, очистка и замена списка сбрасывают pending.
 - **Сервисы домена** (`domain.service.*`) содержат сценарии, которые раньше жили в окне:
   `PaletteService` (распознавание цветов палитры), `AssignmentService` (назначение по окнам),
   `ColorSelectionService` (`loadOrDefault`, `copyPalettePreset`, `selectMain`, `selectSmall`,
-  `applyMainColor`, `addCurrent`, `moveUp/moveDown`, `removeSelected`, `clearSelected`, `save`).
-  Возвращают данные/результаты (`AddResult`, `LoadResult`), а не строки интерфейса.
-- **Цвет и математика** — чистые value objects `AppColor` (HEX/яркость/контраст текста) и
-  `HsvColor` (HSV↔RGB из пикера). Никаких статических обращений к палитре из модели.
+  `editSelectedSlot`, `beginNewSlot`, `clearPendingSlot`, `commitPendingSlot`, `addCurrentToSelected`,
+  `moveSelected`, `removeSelected`, `clearSelected`, `save`). `SlotEdit` различает цель правки
+  `MAIN`/`SELECTED`/`PENDING` (`slotIndex` −1/≥0/−2); правка pending идёт через тот же
+  `editSelectedSlot` и не сохраняется до коммита. Возвращают данные/результаты (`AddResult`,
+  `SlotEdit`, `LoadResult`), а не строки интерфейса.
+- **Цвет и математика** — чистые value objects `AppColor` (HEX/яркость/контраст текста),
+  `HsvColor` (HSV↔RGB из пикера) и `HslColor` (HSL↔RGB/HSL↔HSV для hex-сетки и маркеров).
+  Никаких статических обращений к палитре из модели.
 - **Форматирование текстов** (склонения, статусы) — в `presentation.controller`/`RussianPlural`,
   домен возвращает данные/коды, а не готовые фразы.
 
@@ -196,17 +209,27 @@ ColorPickerFrame ◀────────────── render(viewModel)
 
 - **`ColorPickerController`** не импортирует Swing/AWT (чистая презентационная логика,
   тестируется headless через фейковую `ColorPickerView`): принимает действия пользователя
-  (`onPaletteSwatchClicked`, `onBigSwatchClicked`, `onSelectedSwatchClicked`, `onEmptySlotClicked`,
+  (`onPaletteSwatchClicked`, `onBigSwatchClicked`, `onSelectedSwatchClicked`,
+  `onEmptySlotSelected`, `onEmptySlotRightClicked`, `onEmptySlotCommitted`,
   `onPickerColorChanged`, `onHexSubmitted`, `onRgbSubmitted`, `onHsvSubmitted`,
   `onAddCurrentClicked`, `onMoveSwatch`, `onRemoveSwatch`, `onClearClicked`), вызывает доменные
   сервисы, формирует неизменяемый `ColorPickerViewModel` и `StatusMessage`. Немедленное
   сохранение выполняется синхронно в контроллере после каждого изменяющего действия
-  (`persistNow`); таймеров и отложенного автосохранения нет. Тексты статусов — здесь же.
+  (`persistNow`); правка pending-нового цвета файл не пишет, коммит pending сохраняет сразу;
+  таймеров и отложенного автосохранения нет. Тексты статусов — здесь же.
 - **`ColorPickerViewModel`** — неизменяемый снимок: основной цвет (`mainColor`), редактируемый
-  цвет выбранного слота (`editedColor`), список цветов, вид и индекс выделения, признак резервного
+  цвет выбранного слота (`editedColor`), список цветов, вид и индекс выделения (`NONE`/`MAIN`/
+  `SMALL`/`NEW`), признак `newSlotSelected` и `pendingColor` (только для `NEW`), признак резервного
   режима, длина цикла, назначение по 44 окнам, пресеты палитры, описание пути сохранения,
-  доступность кнопки очистки. Пикер и поля показывают `editedColor`, а правка меняет только
-  выбранный слот через `ColorSelectionService.editSelectedSlot`.
+  доступность кнопки очистки. Оба пикера и поля показывают `editedColor` и один и тот же `hsv`,
+  а правка меняет только выбранный слот через `ColorSelectionService.editSelectedSlot`.
+- **Контракт пикера `ColorPicker`** (`presentation.view.component.ColorPicker`): `component()`,
+  `showColor(HsvColor)` (внешняя синхронизация без события), `setOnColorChanged(Listener)`
+  (`Listener.colorChanged(AppColor, HsvColor)`), `selectedColor()`, `selectedHsv()`. Пикер не хранит
+  независимого «истинного» состояния — только отображает переданный снимок и излучает действия
+  пользователя. Оба пикера (`HexagonalColorPicker` 300×204 и компактный `ColorPickerPanel`
+  230×166) реализуют контракт; `ColorPickerCard` держит их как `ColorPicker`, подписывает на один
+  колбэк контроллера и передаёт обоим `vm.hsv()` в `showEditedColor`.
 - **`ColorPickerView`** — узкий интерфейс (`render(viewModel)`, `showStatus(StatusMessage)`,
   `beep()`), реализуемый `ColorPickerFrame`. Контроллер не знает о `JFrame`/`JTextField`.
 - **Окно** собирает панели-карточки (HeaderPanel, PaletteCard, ColorPickerCard, SelectedColorsCard,
@@ -214,11 +237,17 @@ ColorPickerFrame ◀────────────── render(viewModel)
   отрисовывает снимок. Никаких JSON/путей/правил состояния в окне и компонентах.
 - **Компоненты** — один public-класс на файл в `presentation.view.component`; доменные типы
   только как входные данные для отрисовки. `ColorSlot` объединяет отрисовку и механизмы выбора
-  одного слота (`MAIN` 96×66, `SECONDARY` 64×44, `EMPTY` 64×44: только обводка и полупрозрачный
-  серый фон); `ColorSequence` — контейнер второстепенных вьюшек `ColorSlot` с wrap-grid и пустым
-  слотом строго последним (добавление нового цвета). `SelectedColorsCard` только передаёт
-  контроллеру индексы и показывает снимок. `PaintUtils` — общие примитивы рисования
-  (скруглённый прямоугольник, свотч, обводка выделения ICE, обрезка текста).
+  одного слота (`MAIN` 96×66, `SECONDARY` 64×44, `EMPTY` 64×44): пустой слот в покое — только
+  обводка и полупрозрачный серый фон, в pending-состоянии (`NEW`) делится вертикально (левая
+  половина `x < width/2` окрашена pending-цветом, правая `x >= width/2` серая, ICE-обводка
+  2.4 px), ЛКМ/Enter/Space выбирают/коммитят, правая половина/Esc отменяют. `ColorSequence` —
+  контейнер второстепенных вьюшек `ColorSlot` с wrap-grid по строкам и пустым слотом строго
+  последним в последней ячейке; pending-split раскладку не меняет. `HexagonalColorPicker` —
+  honeycomb-пикер (61 цветная ячейка HSL текущего оттенка, hue-полоса 24 гексагональных ячеек,
+  серый ряд 6, превью, ICE-маркеры, клик/драг). `ColorPickerPanel` — компактный прямоугольный
+  пикер (SV 200×150 + Hue 22×150). `SelectedColorsCard` только передаёт контроллеру действия и
+  показывает снимок. `PaintUtils` — общие примитивы рисования (скруглённый прямоугольник, свотч,
+  обводка выделения ICE, обрезка текста).
 - **Тема** `UiTheme` — только presentation: FlatLaf Dark, цвета/шрифты, `awt(AppColor)`.
 
 ## 6. Composition root и ручная сборка зависимостей
@@ -247,10 +276,14 @@ SwingUtilities.invokeLater(() -> {
   Swing-окна; `--example` использует те же доменные сервисы/репозиторий, а не отдельную логику.
 - Назначение окон 1–44 видимо: карточка `AssignmentCard` строится и обновляется из view-model
   в компоновке окна (`SHOW_ASSIGNMENT=true` в `ColorPickerFrame`).
-- Выбранный слот — это цель правки пикера: `NONE`/`MAIN` → основной цвет (`mainColor`);
-  `SMALL` → только элемент `selectedColors[index]`; пустой последний `ColorSlot` вызывает
-  `onEmptySlotClicked` → `ColorSelectionService.addNewSlotFromMain` (добавить основной цвет,
-  выделить новый слот, сохранить немедленно).
+- Выбранный слот — это цель правки пикеров/полей: `NONE`/`MAIN` → основной цвет (`mainColor`);
+  `SMALL` → только элемент `selectedColors[index]`; `NEW` → временный pending-цвет (не пишется в
+  файл до коммита). Пустой последний `ColorSlot` в покое вызывает `onEmptySlotSelected` →
+  `ColorSelectionService.beginNewSlot` (выбрать `NEW`, pending от предыдущего элемента или
+  основного, без сохранения); левая половина/Enter/Space → `onEmptySlotCommitted` →
+  `commitPendingSlot` (добавить в конец списка с разрешёнными дубликатами, выделить новый слот
+  `SMALL`, сохранить немедленно); правая половина/Esc → `onEmptySlotRightClicked` →
+  `clearPendingSlot` (`NONE`, основной цвет, без сохранения).
 
 ## 7. Сборка и тесты без Maven/Gradle
 
