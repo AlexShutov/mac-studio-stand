@@ -12,16 +12,19 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
+import ru.macstudio.colorpicker.data.asset.StandBinParser;
 import ru.macstudio.colorpicker.data.json.ColorJsonMapper;
 import ru.macstudio.colorpicker.data.json.Json;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
+import ru.macstudio.colorpicker.domain.exception.StandGeometryException;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Проверки слоя данных: JSON-маппер, репозиторий, пути, ошибки, немедленная запись. */
@@ -43,6 +46,8 @@ public final class DataSelfTest extends TestSuite {
         test("immediate persistence: each state change is written to JSON at once", this::testImmediatePersist);
         test("JSON main_colors round-trip: 5 roles in order with codes/titles/glyphs, main_color mirrors BACKLIGHT", this::testMainColorsRoundTrip);
         test("JSON migration: legacy main_color fills all 5 roles; partial main_colors fills missing from legacy", this::testMainColorsMigration);
+        test("stand.bin parser: fixture round-trip, bad magic, bad version, truncated, CRC mismatch", this::testStandBinParser);
+        test("stand.bin asset: body, 44 window inserts, 4 sign panels, sane bounds", this::testStandAsset);
     }
 
     private JsonColorStateRepository repository(Path path) {
@@ -627,6 +632,93 @@ public final class DataSelfTest extends TestSuite {
                 } catch (IOException ignored) {
                 }
             });
+        }
+    }
+
+    private void testStandBinParser() {
+        byte[] data = standFixture();
+        StandGeometry geometry = StandBinParser.parse(data);
+        eq(1, geometry.parts.length, "part count");
+        eq("window_01", geometry.parts[0].name(), "part name");
+        eq(2, geometry.parts[0].id(), "part id");
+        eq(4, geometry.ids.length, "vertex count");
+        eq(6, geometry.indices.length, "index count");
+        eq(2, geometry.ids[0], "vertex id");
+        eq(10.0f, geometry.positions[3], "second vertex x");
+        eq(1.0f, geometry.normals[5], "first vertex normal z");
+        eq(20.0f, geometry.boundsMax[0], "bounds max x");
+        expectStandFailure(mutate(data, bytes -> bytes[0] = 'X'), "сигнатура");
+        expectStandFailure(mutate(data, bytes -> bytes[4] = 2), "версия");
+        expectStandFailure(java.util.Arrays.copyOf(data, data.length - 10), "Контрольная сумма");
+        expectStandFailure(mutate(data, bytes -> bytes[bytes.length - 1] ^= 1), "Контрольная сумма");
+    }
+
+    private void testStandAsset() throws IOException {
+        StandGeometry geometry;
+        try (java.io.InputStream input = DataSelfTest.class.getResourceAsStream("/assets/stand.bin")) {
+            check(input != null, "assets/stand.bin is packed into the jar");
+            if (input == null) {
+                return;
+            }
+            geometry = StandBinParser.parse(input.readAllBytes());
+        }
+        check(geometry.hasPartId(StandGeometry.ID_BODY), "asset has body");
+        for (int id = StandGeometry.ID_WINDOW_FIRST; id <= StandGeometry.ID_SIGN_LAST; id++) {
+            check(geometry.hasPartId(id), "asset has part id " + id);
+        }
+        float dx = geometry.boundsMax[0] - geometry.boundsMin[0];
+        float dy = geometry.boundsMax[1] - geometry.boundsMin[1];
+        float dz = geometry.boundsMax[2] - geometry.boundsMin[2];
+        check(dx > 280f && dx < 300f, "asset width ~290: " + dx);
+        check(dz > 280f && dz < 300f, "asset depth ~290: " + dz);
+        check(dy > 120f && dy < 200f, "asset height sane: " + dy);
+        check(geometry.ids.length >= 10_000 && geometry.ids.length <= 3_000_000,
+                "vertex count sane: " + geometry.ids.length);
+    }
+
+    private static byte[] standFixture() {
+        String name = "window_01";
+        java.nio.ByteBuffer head = java.nio.ByteBuffer
+                .allocate(44 + 22 + name.length() + 4 * 28 + 6 * 4)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        head.put("MCS1".getBytes(StandardCharsets.US_ASCII)).putShort((short) 1).putShort((short) 0);
+        head.putInt(1).putInt(4).putInt(6);
+        head.putFloat(0f).putFloat(0f).putFloat(0f).putFloat(20f).putFloat(10f).putFloat(20f);
+        head.putShort((short) name.length()).put(name.getBytes(StandardCharsets.UTF_8));
+        head.putInt(2).putInt(0).putInt(4).putInt(0).putInt(6);
+        float[][] vertices = {{0, 0, 0, 0, 0, 1, 2}, {10, 0, 0, 0, 0, 1, 2}, {10, 10, 0, 0, 0, 1, 2}, {0, 10, 0, 0, 0, 1, 2}};
+        for (float[] row : vertices) {
+            for (float value : row) {
+                head.putFloat(value);
+            }
+        }
+        for (int index : new int[] {0, 1, 2, 0, 2, 3}) {
+            head.putInt(index);
+        }
+        head.flip();
+        byte[] body = new byte[head.remaining()];
+        head.get(body);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(body);
+        byte[] all = java.util.Arrays.copyOf(body, body.length + 4);
+        java.nio.ByteBuffer.wrap(all, all.length - 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt((int) crc.getValue());
+        return all;
+    }
+
+    private static byte[] mutate(byte[] data, java.util.function.Consumer<byte[]> change) {
+        byte[] copy = data.clone();
+        change.accept(copy);
+        return copy;
+    }
+
+    private static void expectStandFailure(byte[] data, String text) {
+        try {
+            StandBinParser.parse(data);
+            check(false, "ожидалась ошибка ассета: " + text);
+        } catch (StandGeometryException expected) {
+            check(expected.getMessage() != null && expected.getMessage().contains(text),
+                    "текст ошибки содержит «" + text + "»: " + expected.getMessage());
         }
     }
 }
