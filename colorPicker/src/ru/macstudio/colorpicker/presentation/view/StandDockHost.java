@@ -36,6 +36,7 @@ public final class StandDockHost extends JPanel {
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner) {
         super(new CardLayout());
+        setLayout(cards);
         this.repository = repository;
         setOpaque(false);
         String reason = geometry == null ? "Модель подставки не найдена (assets/stand.bin)" : null;
@@ -117,6 +118,7 @@ public final class StandDockHost extends JPanel {
         DockState saved = repository.load().orElse(null);
         view.getParent().remove(view);
         window.add(view, BorderLayout.CENTER);
+        view.setVisible(true);
         window.setSize(saved == null ? 960 : Math.max(480, saved.width()),
                 saved == null ? 640 : Math.max(360, saved.height()));
         window.setLocationRelativeTo(null);
