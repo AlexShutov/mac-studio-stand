@@ -23,6 +23,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $jars = @(
     'flatlaf-3.8.jar',
     'gdx-1.14.2.jar',
+    'gdx-jnigen-loader-2.5.2.jar',
     'gdx-backend-lwjgl3-1.14.2.jar',
     'gdx-platform-1.14.2-natives-desktop.jar',
     'lwjgl-3.3.3.jar',

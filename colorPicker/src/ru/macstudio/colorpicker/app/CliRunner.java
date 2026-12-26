@@ -49,6 +49,12 @@ public final class CliRunner {
         if (options.example()) {
             return writeExample(options.outArg(), out, err);
         }
+        if (options.standSpike()) {
+            return new StandSpikeRunner().run(options, err);
+        }
+        if (options.posterPath() != null) {
+            return new StandPosterRunner(paletteService).run(options, out, err);
+        }
         return null;
     }
 
@@ -83,6 +89,9 @@ public final class CliRunner {
         out.println("  java -jar color-picker.jar --test          автономные проверки логики (без GUI)");
         out.println("  java -jar color-picker.jar --example       записать пример colors.example.json (5 ролей и 3 цвета цикла)");
         out.println("  java -jar color-picker.jar --out <путь>    сохранять в указанный .json или папку");
+        out.println("  java -jar color-picker.jar --stand-poster <png> [--size ШxВ] [--colors colors.json] [--yaw град] [--report json]");
+        out.println("                                             кадр рендера подставки без GUI (по умолчанию --size 1210x250)");
+        out.println("  java -jar color-picker.jar --stand-spike   тестовое окно с панелью визуализации");
         out.println("Переменная окружения COLOR_PICKER_OUT задаёт путь сохранения вместо --out.");
         out.println("По умолчанию: <рабочая папка запуска>/colors.json");
     }

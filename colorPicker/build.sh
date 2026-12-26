@@ -14,7 +14,7 @@ mkdir -p "$TMP/classes" "$TMP/fat"
 find src -name '*.java' > "$TMP/src.txt"
 "$JAVAC" --release 17 -encoding UTF-8 -cp "lib/*" -d "$TMP/classes" @"$TMP/src.txt"
 
-for j in flatlaf-3.8.jar gdx-1.14.2.jar gdx-backend-lwjgl3-1.14.2.jar gdx-platform-1.14.2-natives-desktop.jar \
+for j in flatlaf-3.8.jar gdx-1.14.2.jar gdx-jnigen-loader-2.5.2.jar gdx-backend-lwjgl3-1.14.2.jar gdx-platform-1.14.2-natives-desktop.jar \
          lwjgl-3.3.3.jar lwjgl-3.3.3-natives-windows.jar lwjgl-3.3.3-natives-macos-arm64.jar \
          lwjgl-glfw-3.3.3.jar lwjgl-glfw-3.3.3-natives-windows.jar lwjgl-glfw-3.3.3-natives-macos-arm64.jar \
          lwjgl-opengl-3.3.3.jar lwjgl-opengl-3.3.3-natives-windows.jar lwjgl-opengl-3.3.3-natives-macos-arm64.jar \

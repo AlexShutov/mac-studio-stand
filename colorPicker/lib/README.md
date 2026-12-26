@@ -4,6 +4,7 @@
 |---|---|---|---|
 | flatlaf-3.8.jar | 3.8 | Apache-2.0 | тема Swing |
 | gdx-1.14.2.jar | 1.14.2 | Apache-2.0 | LibGDX: окно, GL-контекст, цикл |
+| gdx-jnigen-loader-2.5.2.jar | 2.5.2 | Apache-2.0 | загрузчик натив libGDX (транзитивная зависимость gdx) |
 | gdx-backend-lwjgl3-1.14.2.jar | 1.14.2 | Apache-2.0 | LWJGL3-бэкенд LibGDX |
 | gdx-platform-1.14.2-natives-desktop.jar | 1.14.2 | Apache-2.0 | нативная libgdx |
 | lwjgl-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | ядро LWJGL |

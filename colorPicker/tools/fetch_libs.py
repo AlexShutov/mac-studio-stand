@@ -20,6 +20,7 @@ GDX = "com/badlogicgames/gdx"
 LWJGL = "org/lwjgl"
 ARTIFACTS = [
     (GDX, "gdx", "1.14.2", None),
+    (GDX, "gdx-jnigen-loader", "2.5.2", None),
     (GDX, "gdx-backend-lwjgl3", "1.14.2", None),
     (GDX, "gdx-platform", "1.14.2", "natives-desktop"),
     (LWJGL, "lwjgl", "3.3.3", None),
