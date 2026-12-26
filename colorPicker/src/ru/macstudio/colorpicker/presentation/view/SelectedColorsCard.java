@@ -22,7 +22,8 @@ import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
 /**
  * Карточка «Список выбранных цветов»: большой основной {@link ColorSlot} слева (1.5× маленьких)
  * и контейнер второстепенных слотов {@link ColorSequence} справа с отступом 0.5 см.
- * Последний элемент последовательности — пустой ColorSlot для добавления нового цвета.
+ * Последний элемент последовательности — пустой ColorSlot для нового цвета: в покое серый,
+ * в pending-состоянии (NEW) разделён на левую цветную (коммит) и правую серую (отмена) половины.
  * Карточка растягивается по ширине правой колонки и имеет высоту по содержимому.
  */
 public final class SelectedColorsCard extends CardPanel {
@@ -58,7 +59,10 @@ public final class SelectedColorsCard extends CardPanel {
         inner.add(header, BorderLayout.NORTH);
 
         mainSlot = ColorSlot.main(vm.mainColor(), () -> controller.onBigSwatchClicked());
-        emptySlot = ColorSlot.empty(() -> controller.onEmptySlotClicked());
+        emptySlot = ColorSlot.empty(
+                () -> controller.onEmptySlotSelected(),
+                () -> controller.onEmptySlotCommitted(),
+                () -> controller.onEmptySlotRightClicked());
         sequence = new ColorSequence();
         sequence.setSlots(List.of(), emptySlot);
 
@@ -70,9 +74,9 @@ public final class SelectedColorsCard extends CardPanel {
         add(inner, BorderLayout.CENTER);
     }
 
-    /** Отрисовка списка, выделения и основного слота по снимку контроллера. */
+    /** Отрисовка списка, выделения, pending-нового слота и основного слота по снимку контроллера. */
     public void render(List<AppColor> selected, boolean mainSelected, int smallSelectedIndex,
-                       AppColor mainColor, boolean canClear) {
+                       boolean newSlotSelected, AppColor pendingColor, AppColor mainColor, boolean canClear) {
         boolean same = selected.size() == renderedSelected.size();
         if (same) {
             for (int i = 0; i < selected.size(); i++) {
@@ -100,6 +104,7 @@ public final class SelectedColorsCard extends CardPanel {
         }
         mainSlot.setColor(mainColor);
         mainSlot.setSelected(mainSelected);
+        emptySlot.setPending(newSlotSelected, pendingColor);
         clearButton.setEnabled(canClear);
         sequence.revalidate();
         sequence.repaint();

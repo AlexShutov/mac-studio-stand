@@ -22,8 +22,14 @@ public final class ColorSelectionService {
     public record ColorChange(AppColor color, boolean changed) {
     }
 
-    /** Правка выбранного слота: slotIndex = -1 для основного цвета, иначе позиция в списке. */
-    public record SlotEdit(AppColor color, boolean changed, int slotIndex) {
+    /** Какой слот правится: основной, элемент списка или pending-новый цвет пустого слота. */
+    public enum EditTarget { MAIN, SELECTED, PENDING }
+
+    /** Индекс pending-слота в {@link SlotEdit#slotIndex()} (основной = -1, список >= 0). */
+    public static final int PENDING_SLOT_INDEX = -2;
+
+    /** Правка выбранного слота: -1 основной, >= 0 элемент списка, -2 pending-новый цвет. */
+    public record SlotEdit(AppColor color, boolean changed, int slotIndex, EditTarget target) {
     }
 
     public record AddResult(boolean added, int position, int duplicateIndex) {
@@ -98,9 +104,16 @@ public final class ColorSelectionService {
         return sel.get(index);
     }
 
-    /** Цвет, который сейчас редактируется пикером: выбранный маленький слот или основной при NONE/MAIN. */
+    /**
+     * Цвет, который сейчас редактируется пикером: pending-новый цвет при выделении NEW,
+     * выбранный маленький слот при SMALL, иначе основной цвет (NONE/MAIN).
+     */
     public AppColor editTargetColor() {
         ColorState st = state();
+        if (st.isNewSelected()) {
+            AppColor pending = st.pendingColor();
+            return pending != null ? pending : st.getMainColor();
+        }
         int idx = st.smallSelectedIndex();
         if (idx >= 0 && idx < st.getSelectedColors().size()) {
             return st.getSelectedColors().get(idx);
@@ -108,9 +121,15 @@ public final class ColorSelectionService {
         return st.getMainColor();
     }
 
-    /** Индекс редактируемого маленького слота или -1, если редактируется основной цвет. */
+    /**
+     * Индекс редактируемого слота: -1 основной цвет, >= 0 позиция списка,
+     * {@link #PENDING_SLOT_INDEX} (-2) для pending-нового цвета пустого слота.
+     */
     public int editTargetIndex() {
         ColorState st = state();
+        if (st.isNewSelected()) {
+            return PENDING_SLOT_INDEX;
+        }
         int idx = st.smallSelectedIndex();
         return idx >= 0 && idx < st.getSelectedColors().size() ? idx : -1;
     }
@@ -128,19 +147,36 @@ public final class ColorSelectionService {
     }
 
     /**
-     * Правка цвета в пикере/полях: меняет ТОЛЬКО текущий выбранный слот — выбранный маленький
-     * свотч, либо основной цвет при выделении MAIN/NONE. Остальные цвета и палитра не меняются.
+     * Правка цвета в пикере/полях: меняет ТОЛЬКО текущий выбранный слот — pending-новый цвет
+     * при выделении NEW, выбранный маленький свотч при SMALL, либо основной цвет при MAIN/NONE.
+     * Остальные цвета и палитра не меняются.
      */
     public SlotEdit editSelectedSlot(AppColor rawColor) {
         ColorState st = state();
+        if (st.isNewSelected()) {
+            AppColor current = st.pendingColor();
+            if (current == null) {
+                current = st.getMainColor();
+            }
+            if (rawColor == null) {
+                return new SlotEdit(current, false, PENDING_SLOT_INDEX, EditTarget.PENDING);
+            }
+            AppColor resolved = paletteService.resolve(rawColor.r, rawColor.g, rawColor.b);
+            boolean changed = !current.sameRgb(resolved);
+            if (changed) {
+                st.setPendingColor(resolved);
+            }
+            return new SlotEdit(resolved, changed, PENDING_SLOT_INDEX, EditTarget.PENDING);
+        }
         List<AppColor> sel = st.getSelectedColors();
         int idx = st.smallSelectedIndex();
         if (idx < 0 || idx >= sel.size()) {
             idx = -1;
         }
         AppColor current = idx >= 0 ? sel.get(idx) : st.getMainColor();
+        EditTarget target = idx >= 0 ? EditTarget.SELECTED : EditTarget.MAIN;
         if (rawColor == null) {
-            return new SlotEdit(current, false, idx);
+            return new SlotEdit(current, false, idx, target);
         }
         AppColor resolved = paletteService.resolve(rawColor.r, rawColor.g, rawColor.b);
         boolean changed = !current.sameRgb(resolved);
@@ -149,21 +185,32 @@ public final class ColorSelectionService {
         } else {
             st.setMainColor(resolved);
         }
-        return new SlotEdit(resolved, changed, idx);
+        return new SlotEdit(resolved, changed, idx, target);
     }
 
-    /** Добавляет текущий основной цвет в конец списка; точный RGB-дубль отклоняется. */
+    /** Клик по пустому последнему слоту в покое: выбирает pending-новый цвет без добавления в список. */
+    public AppColor beginNewSlot() {
+        return state().beginNewSlot();
+    }
+
+    /** Отмена pending-нового цвета (правая половина пустого слота или Esc): выделение → NONE. */
+    public void clearPendingSlot() {
+        state().clearPending();
+    }
+
+    /**
+     * Коммит pending-нового цвета (левая половина пустого слота/Enter): добавляет его в конец
+     * списка как обычный элемент (дубликаты разрешены) и выделяет последний слот SMALL.
+     * Возвращает добавленный цвет или null, если pending не выбран.
+     */
+    public AppColor commitPendingSlot() {
+        return state().commitPending();
+    }
+
+    /** Добавляет текущий основной цвет в конец списка; точный RGB-дубль отклоняется; pending сбрасывается. */
     public AddResult addCurrentToSelected() {
+        state().clearPending();
         return appendMainColor();
-    }
-
-    /** Пустой последний слот: добавляет основной цвет в конец и делает новый слот редактируемым. */
-    public AddResult addNewSlotFromMain() {
-        AddResult result = appendMainColor();
-        if (result.added()) {
-            state().selectSmall(result.position() - 1);
-        }
-        return result;
     }
 
     private AddResult appendMainColor() {
@@ -201,9 +248,10 @@ public final class ColorSelectionService {
         return st.removeSelected(index);
     }
 
-    /** Очищает список выбранных цветов (если он не пуст); основной цвет сохраняется. */
+    /** Очищает список выбранных цветов (если он не пуст); основной цвет сохраняется, pending сбрасывается. */
     public boolean clearSelected() {
         ColorState st = state();
+        st.clearPending();
         if (st.isFallback()) {
             return false;
         }

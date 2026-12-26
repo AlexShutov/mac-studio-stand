@@ -22,11 +22,16 @@ public record ColorPickerViewModel(
         List<Assignment.Entry> assignment,
         List<AppColor> paletteColors,
         String locationDescription,
-        boolean canClearSelected) {
+        boolean canClearSelected,
+        boolean newSlotSelected,
+        AppColor pendingColor) {
 
     public ColorPickerViewModel {
         selectedColors = selectedColors == null ? List.of() : List.copyOf(selectedColors);
         assignment = assignment == null ? List.of() : List.copyOf(assignment);
         paletteColors = paletteColors == null ? List.of() : List.copyOf(paletteColors);
+        if (!newSlotSelected) {
+            pendingColor = null;
+        }
     }
 }

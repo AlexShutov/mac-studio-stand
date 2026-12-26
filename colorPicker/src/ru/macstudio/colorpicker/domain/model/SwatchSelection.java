@@ -1,11 +1,12 @@
 package ru.macstudio.colorpicker.domain.model;
 
 /**
- * Взаимоисключающее выделение свотчей: основной (большой), один из списка выбранных цветов
- * или ничего. По умолчанию выделения нет; действия со списком не создают его самовольно.
+ * Взаимоисключающее выделение свотчей: основной (большой), один из списка выбранных цветов,
+ * новый цвет в последнем пустом слоте (NEW, pending) или ничего. По умолчанию выделения нет;
+ * действия со списком не создают его самовольно.
  */
 public final class SwatchSelection {
-    public enum Kind { NONE, MAIN, SMALL }
+    public enum Kind { NONE, MAIN, SMALL, NEW }
 
     private Kind kind = Kind.NONE;
     private int smallIndex = -1;
@@ -16,6 +17,11 @@ public final class SwatchSelection {
 
     public boolean isMainSelected() {
         return kind == Kind.MAIN;
+    }
+
+    /** Выбран последний пустой слот как «новый цвет» (pending, ещё не добавлен в список). */
+    public boolean isNewSelected() {
+        return kind == Kind.NEW;
     }
 
     public int smallIndex() {
@@ -43,6 +49,12 @@ public final class SwatchSelection {
         }
         kind = Kind.SMALL;
         smallIndex = index;
+    }
+
+    /** Выбирает последний пустой слот как pending-новый цвет. */
+    public void selectNew() {
+        kind = Kind.NEW;
+        smallIndex = -1;
     }
 
     /** Клик по палитре проекта сбрасывает выделение в «нет выделения». */
@@ -81,9 +93,9 @@ public final class SwatchSelection {
         }
     }
 
-    /** Очистка списка: выделение маленького свотча сбрасывается, основной остаётся выделенным. */
+    /** Очистка списка: выделение маленького свотча или pending сбрасывается, основной остаётся выделенным. */
     public void onClear() {
-        if (kind == Kind.SMALL) {
+        if (kind == Kind.SMALL || kind == Kind.NEW) {
             clear();
         }
     }

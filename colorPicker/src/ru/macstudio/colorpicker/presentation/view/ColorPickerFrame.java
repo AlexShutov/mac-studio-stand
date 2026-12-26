@@ -110,7 +110,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         }
         colorPickerCard.showEditedColor(vm.editedColor(), vm.hsv());
         selectedColorsCard.render(vm.selectedColors(), vm.mainSelected(), vm.selectedSmallIndex(),
-                vm.mainColor(), vm.canClearSelected());
+                vm.newSlotSelected(), vm.pendingColor(), vm.mainColor(), vm.canClearSelected());
         assignmentCard.update(vm);
         statusBar.showCycle(vm.fallbackCycle(), vm.cycleLength());
     }

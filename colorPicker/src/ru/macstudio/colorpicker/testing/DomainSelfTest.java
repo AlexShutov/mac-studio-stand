@@ -40,6 +40,8 @@ public final class DomainSelfTest extends TestSuite {
         test("state selection aggregate: palette clears, add keeps, move/remove/clear rules", this::testStateSelection);
         test("independence: main edits never mutate selected swatches or palette presets", this::testMainIndependence);
         test("HSL math: primaries, gray/black/white bounds, round-trip, HSL<->HSV hue preservation", this::testHslColor);
+        test("pending NEW slot model: kind NEW, initial from last selected/main, duplicate commit allowed, reset rules", this::testPendingNewSlot);
+        test("pending service: begin/edit/clear/commit, SlotEdit targets PENDING/MAIN/SELECTED, duplicates, resets", this::testPendingService);
         test("services: palette/assignment/selection use cases, slot edit targets selected slot", this::testServices);
     }
 
@@ -528,6 +530,257 @@ public final class DomainSelfTest extends TestSuite {
         eq(0f, HslColor.hueDistance(45f, 45f), "hue distance same");
     }
 
+    private void testPendingNewSlot() {
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        AppColor b1 = PALETTE_SERVICE.all().get(6);
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        AppColor custom = AppColor.rgb(17, 34, 51);
+
+        ColorState emptyList = new ColorState(a1);
+        eq(SwatchSelection.Kind.NONE, emptyList.selectionKind(), "initial selection NONE");
+        check(!emptyList.isNewSelected(), "not NEW initially");
+        eq(null, emptyList.pendingColor(), "no pending color initially");
+        AppColor pending = emptyList.beginNewSlot();
+        eq(a1, pending, "empty list pending starts from main color");
+        eq(SwatchSelection.Kind.NEW, emptyList.selectionKind(), "beginNewSlot sets kind NEW");
+        check(emptyList.isNewSelected(), "isNewSelected true");
+        check(!emptyList.isMainSelected(), "NEW is not MAIN");
+        eq(-1, emptyList.smallSelectedIndex(), "NEW has no small index");
+        eq(List.of(), emptyList.getSelectedColors(), "begin does not add list item");
+        eq(a1, emptyList.getMainColor(), "begin keeps main color");
+        emptyList.setPendingColor(custom);
+        eq(custom, emptyList.pendingColor(), "edit pending color");
+        eq(List.of(), emptyList.getSelectedColors(), "edit pending keeps list empty");
+        eq(a1, emptyList.getMainColor(), "edit pending keeps main");
+        AppColor committed = emptyList.commitPending();
+        eq(custom, committed, "commit returns appended pending color");
+        eq(List.of(custom), emptyList.getSelectedColors(), "commit adds pending color");
+        eq(SwatchSelection.Kind.SMALL, emptyList.selectionKind(), "commit selects SMALL");
+        eq(0, emptyList.smallSelectedIndex(), "commit selects last slot");
+        check(!emptyList.isNewSelected(), "commit clears NEW");
+        eq(null, emptyList.pendingColor(), "commit clears pending color");
+        eq(a1, emptyList.getMainColor(), "commit keeps main");
+        eq(null, emptyList.commitPending(), "commit without NEW returns null");
+
+        emptyList.beginNewSlot();
+        eq(custom, emptyList.pendingColor(), "non-empty list pending starts from previous/last element");
+        emptyList.clearPending();
+        eq(SwatchSelection.Kind.NONE, emptyList.selectionKind(), "cancel clears NEW selection");
+        eq(null, emptyList.pendingColor(), "cancel clears pending");
+        eq(List.of(custom), emptyList.getSelectedColors(), "cancel keeps list");
+        eq(a1, emptyList.getMainColor(), "cancel keeps main");
+
+        emptyList.beginNewSlot();
+        emptyList.commitPending();
+        eq(List.of(custom, custom), emptyList.getSelectedColors(), "commitPending allows duplicates");
+        eq(1, emptyList.smallSelectedIndex(), "duplicate committed slot selected");
+
+        ColorState withList = new ColorState(a1);
+        withList.addSelected(b1);
+        withList.addSelected(b2);
+        eq(b2, withList.beginNewSlot(), "pending starts from last element b2 not main");
+        withList.setPendingColor(b1);
+        withList.commitPending();
+        eq(List.of(b1, b2, b1), withList.getSelectedColors(), "commit appends edited pending color");
+        eq(2, withList.smallSelectedIndex(), "edited pending slot selected");
+
+        ColorState r1 = new ColorState(a1);
+        r1.addSelected(b1);
+        r1.addSelected(b2);
+        r1.beginNewSlot();
+        r1.selectMain();
+        eq(SwatchSelection.Kind.MAIN, r1.selectionKind(), "selectMain resets pending to MAIN");
+        eq(null, r1.pendingColor(), "selectMain clears pendingColor");
+
+        ColorState r2 = new ColorState(a1);
+        r2.addSelected(b1);
+        r2.addSelected(b2);
+        r2.beginNewSlot();
+        r2.selectSmall(0);
+        eq(SwatchSelection.Kind.SMALL, r2.selectionKind(), "selectSmall resets pending to SMALL");
+        eq(null, r2.pendingColor(), "selectSmall clears pendingColor");
+
+        ColorState r3 = new ColorState(a1);
+        r3.addSelected(b1);
+        r3.addSelected(b2);
+        r3.beginNewSlot();
+        r3.onPaletteClick();
+        eq(SwatchSelection.Kind.NONE, r3.selectionKind(), "palette click resets NEW to NONE");
+        eq(null, r3.pendingColor(), "palette click clears pending");
+
+        ColorState r4 = new ColorState(a1);
+        r4.addSelected(b1);
+        r4.addSelected(b2);
+        r4.beginNewSlot();
+        r4.clearSelection();
+        eq(SwatchSelection.Kind.NONE, r4.selectionKind(), "clearSelection resets NEW");
+        eq(null, r4.pendingColor(), "clearSelection clears pending");
+
+        ColorState r5 = new ColorState(a1);
+        r5.addSelected(b1);
+        r5.addSelected(b2);
+        r5.beginNewSlot();
+        check(!r5.addSelected(b2), "duplicate addSelected still returns false");
+        eq(SwatchSelection.Kind.NONE, r5.selectionKind(), "duplicate add resets pending selection");
+        eq(null, r5.pendingColor(), "duplicate add clears pendingColor");
+
+        ColorState r6 = new ColorState(a1);
+        r6.addSelected(b1);
+        r6.addSelected(b2);
+        r6.beginNewSlot();
+        check(r6.moveUp(1), "move valid");
+        eq(null, r6.pendingColor(), "moveUp clears pending");
+        eq(SwatchSelection.Kind.NONE, r6.selectionKind(), "moveUp resets NEW to NONE");
+        eq(List.of(b2, b1), r6.getSelectedColors(), "moveUp reorders list");
+        r6.beginNewSlot();
+        check(r6.moveDown(0), "moveDown valid");
+        eq(null, r6.pendingColor(), "moveDown clears pending");
+
+        ColorState r7 = new ColorState(a1);
+        r7.addSelected(b1);
+        r7.addSelected(b2);
+        r7.beginNewSlot();
+        eq(b1, r7.removeSelected(0), "remove valid");
+        eq(null, r7.pendingColor(), "removeSelected clears pending");
+        eq(SwatchSelection.Kind.NONE, r7.selectionKind(), "remove resets NEW to NONE");
+        eq(List.of(b2), r7.getSelectedColors(), "remove drops item");
+
+        ColorState r8 = new ColorState(a1);
+        r8.addSelected(b1);
+        r8.addSelected(b2);
+        r8.beginNewSlot();
+        r8.clearSelected();
+        eq(null, r8.pendingColor(), "clearSelected clears pending");
+        eq(SwatchSelection.Kind.NONE, r8.selectionKind(), "clearSelected resets NEW");
+        check(r8.getSelectedColors().isEmpty(), "clearSelected empties list");
+
+        ColorState r9 = new ColorState(a1);
+        r9.addSelected(b1);
+        r9.addSelected(b2);
+        r9.beginNewSlot();
+        r9.replaceSelected(List.of(b1));
+        eq(null, r9.pendingColor(), "replaceSelected clears pending");
+        eq(SwatchSelection.Kind.NONE, r9.selectionKind(), "replaceSelected resets NEW");
+
+        SwatchSelection direct = new SwatchSelection();
+        direct.selectNew();
+        check(direct.isNewSelected(), "SwatchSelection selectNew");
+        direct.onPaletteClick();
+        eq(SwatchSelection.Kind.NONE, direct.kind(), "SwatchSelection palette clears NEW");
+        direct.selectNew();
+        direct.onClear();
+        eq(SwatchSelection.Kind.NONE, direct.kind(), "SwatchSelection onClear clears NEW");
+    }
+
+    private void testPendingService() {
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        FakeRepository repo = new FakeRepository();
+        ColorSelectionService service = new ColorSelectionService(repo, PALETTE_SERVICE);
+        service.loadOrDefault();
+        eq(a1, service.editTargetColor(), "main is edit target initially");
+        eq(-1, service.editTargetIndex(), "main edit target index -1");
+
+        eq(a1, service.beginNewSlot(), "service beginNewSlot with empty list returns main");
+        eq(SwatchSelection.Kind.NEW, service.state().selectionKind(), "service kind NEW");
+        eq(ColorSelectionService.PENDING_SLOT_INDEX, service.editTargetIndex(), "pending edit index -2");
+        eq(-2, ColorSelectionService.PENDING_SLOT_INDEX, "PENDING_SLOT_INDEX constant -2");
+        eq(a1, service.editTargetColor(), "pending color is edit target");
+
+        AppColor custom = AppColor.rgb(17, 34, 51);
+        ColorSelectionService.SlotEdit edit = service.editSelectedSlot(custom);
+        check(edit.changed(), "pending edit changed");
+        eq(ColorSelectionService.EditTarget.PENDING, edit.target(), "SlotEdit target PENDING");
+        eq(ColorSelectionService.PENDING_SLOT_INDEX, edit.slotIndex(), "pending SlotEdit index -2");
+        check(edit.color().sameRgb(custom), "pending SlotEdit resolved color");
+        check(service.state().pendingColor().sameRgb(custom), "pending color updated in state");
+        eq(List.of(), service.state().getSelectedColors(), "pending edit keeps list empty");
+        eq(a1, service.state().getMainColor(), "pending edit keeps main");
+        check(service.editTargetColor().sameRgb(custom), "edit target is edited pending color");
+        ColorSelectionService.SlotEdit same = service.editSelectedSlot(custom);
+        check(!same.changed(), "same pending color not changed");
+        eq(ColorSelectionService.EditTarget.PENDING, same.target(), "same edit still target PENDING");
+
+        AppColor committed = service.commitPendingSlot();
+        check(committed != null && committed.sameRgb(custom), "commitPendingSlot returns appended color");
+        eq(1, service.state().getSelectedColors().size(), "commit adds one list item");
+        check(service.state().getSelectedColors().get(0).sameRgb(custom), "committed color stored");
+        eq(SwatchSelection.Kind.SMALL, service.state().selectionKind(), "commit selects SMALL");
+        eq(0, service.editTargetIndex(), "after commit edit target index 0");
+        check(!service.state().isNewSelected(), "after commit NEW cleared");
+        eq(null, service.state().pendingColor(), "after commit pending cleared");
+        eq(null, service.commitPendingSlot(), "second commit returns null");
+        eq(custom, service.beginNewSlot(), "pending now starts from last selected custom");
+        check(service.state().pendingColor().sameRgb(custom), "pending matches last selected");
+        AppColor b2Rgb = AppColor.rgb(203, 17, 171);
+        ColorSelectionService.SlotEdit paletteEdit = service.editSelectedSlot(b2Rgb);
+        eq(ColorSelectionService.EditTarget.PENDING, paletteEdit.target(), "pending palette edit target");
+        eq("B2", paletteEdit.color().code, "pending edit resolves palette preset");
+        check(paletteEdit.changed(), "pending palette edit changed");
+        AppColor committedB2 = service.commitPendingSlot();
+        eq("B2", committedB2.code, "committed palette-resolved color");
+        eq(2, service.state().getSelectedColors().size(), "second commit adds another item");
+        eq(1, service.editTargetIndex(), "second commit selects last index 1");
+
+        service.beginNewSlot();
+        service.clearPendingSlot();
+        eq(SwatchSelection.Kind.NONE, service.state().selectionKind(), "clearPendingSlot -> NONE");
+        eq(null, service.state().pendingColor(), "clearPendingSlot clears color");
+        eq(a1, service.editTargetColor(), "after cancel edit target is main");
+        eq(-1, service.editTargetIndex(), "after cancel edit index -1");
+
+        service.beginNewSlot();
+        service.selectMain();
+        check(!service.state().isNewSelected(), "selectMain clears pending");
+        service.beginNewSlot();
+        service.selectSmall(0);
+        eq(SwatchSelection.Kind.SMALL, service.state().selectionKind(), "selectSmall clears pending to SMALL");
+        eq(null, service.state().pendingColor(), "selectSmall pending null");
+
+        service.beginNewSlot();
+        AppColor picked = service.copyPalettePreset(203, 17, 171);
+        eq(b2, picked, "palette click resolves B2");
+        eq(SwatchSelection.Kind.NONE, service.state().selectionKind(), "palette click clears NEW");
+        eq(null, service.state().pendingColor(), "palette click pending null");
+        eq(b2, service.state().getMainColor(), "palette click sets main");
+
+        repo.loaded = null;
+        service.loadOrDefault();
+        service.addCurrentToSelected();
+        eq(List.of(a1), service.state().getSelectedColors(), "button add main A1");
+        service.beginNewSlot();
+        ColorSelectionService.AddResult dup = service.addCurrentToSelected();
+        check(!dup.added() && dup.duplicateIndex() == 0, "duplicate button add rejected");
+        check(!service.state().isNewSelected(), "duplicate add resets NEW");
+        eq(null, service.state().pendingColor(), "duplicate add clears pending");
+        eq(List.of(a1), service.state().getSelectedColors(), "duplicate add keeps list");
+
+        service.beginNewSlot();
+        service.commitPendingSlot();
+        eq(2, service.state().getSelectedColors().size(), "pending duplicate commit allowed");
+        check(service.state().getSelectedColors().get(0).sameRgb(a1)
+                && service.state().getSelectedColors().get(1).sameRgb(a1), "both list colors A1");
+        eq(1, service.state().smallSelectedIndex(), "duplicate committed slot selected");
+
+        service.beginNewSlot();
+        ColorSelectionService.MoveResult moved = service.moveSelected(1, -1);
+        check(moved.moved(), "move while pending succeeds");
+        eq(null, service.state().pendingColor(), "move clears pending");
+        check(!service.state().isNewSelected(), "move resets NEW");
+
+        service.beginNewSlot();
+        check(service.removeSelected(0) != null, "remove while pending succeeds");
+        eq(null, service.state().pendingColor(), "remove clears pending");
+        eq(1, service.state().getSelectedColors().size(), "remove drops one item");
+
+        service.beginNewSlot();
+        check(service.clearSelected(), "clear while pending succeeds");
+        check(!service.state().isNewSelected(), "clear resets NEW");
+        eq(null, service.state().pendingColor(), "clear clears pending");
+        check(service.state().getSelectedColors().isEmpty(), "clear empties list");
+
+    }
+
     private void testServices() {
         AppColor a1 = PALETTE_SERVICE.all().get(0);
         AppColor b1 = PALETTE_SERVICE.all().get(6);
@@ -584,6 +837,7 @@ public final class DomainSelfTest extends TestSuite {
         AppColor customColor = AppColor.rgb(17, 34, 51);
         ColorSelectionService.SlotEdit smallEdit = service.editSelectedSlot(customColor);
         check(smallEdit.changed(), "selected slot edit changed");
+        eq(ColorSelectionService.EditTarget.SELECTED, smallEdit.target(), "selected slot target SELECTED");
         eq(1, smallEdit.slotIndex(), "edited slot index");
         eq("#112233", smallEdit.color().hex(), "edited slot hex");
         eq(b1, service.state().getMainColor(), "selected slot edit keeps main");
@@ -598,6 +852,7 @@ public final class DomainSelfTest extends TestSuite {
         eq(b1, service.editTargetColor(), "main edit target color");
         ColorSelectionService.SlotEdit mainEdit = service.editSelectedSlot(customColor);
         check(mainEdit.changed(), "selected main edit changed");
+        eq(ColorSelectionService.EditTarget.MAIN, mainEdit.target(), "main slot target MAIN");
         eq(-1, mainEdit.slotIndex(), "edited main slot index");
         eq(customColor, service.state().getMainColor(), "main slot updated");
         eq(List.of(a1, customColor), service.state().getSelectedColors(), "main edit keeps selected list");

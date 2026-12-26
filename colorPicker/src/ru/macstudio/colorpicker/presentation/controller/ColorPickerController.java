@@ -103,23 +103,52 @@ public final class ColorPickerController {
                 + " — правки пикера меняют его"));
     }
 
-    /** Клик по пустому последнему слоту: добавляет основной цвет в конец и выделяет новый слот. */
-    public void onEmptySlotClicked() {
-        AppColor c = selection.state().getMainColor();
-        ColorSelectionService.AddResult result = selection.addNewSlotFromMain();
-        if (!result.added()) {
-            if (view != null) {
-                view.beep();
-            }
-            render();
-            setStatus(StatusMessage.warn("Цвет " + c.fullLabel() + " " + c.hex() + " уже есть в списке (позиция "
-                    + (result.duplicateIndex() + 1) + ") — дубль не добавлен"));
+    /**
+     * Клик по пустому последнему слоту в покое: выбирает его как «новый цвет» (pending, NEW),
+     * начальный цвет — последний элемент списка или основной, если список пуст. В список пока
+     * ничего не добавляется и файл не пишется.
+     */
+    public void onEmptySlotSelected() {
+        if (selection.state().isNewSelected()) {
             return;
         }
-        syncHsvFromColor(c);
+        AppColor pending = selection.beginNewSlot();
+        syncHsvFromColor(pending);
         render();
-        persistNow("Новый цвет " + c.fullLabel() + " " + c.hex() + " добавлен и выделен (позиция "
-                + result.position() + " из " + selection.state().cycleLength() + ")");
+        setStatus(StatusMessage.info("Выбран новый цвет " + pending.fullLabel() + " " + pending.hex()
+                + " — правки пикера меняют будущий слот; ЛКМ по левой половине добавит его в список"));
+    }
+
+    /** Клик по правой (серой) половине pending-слота: отмена выбора, выделение сбрасывается в NONE. */
+    public void onEmptySlotRightClicked() {
+        if (!selection.state().isNewSelected()) {
+            return;
+        }
+        selection.clearPendingSlot();
+        syncHsvToTargetIfDiffers();
+        render();
+        setStatus(StatusMessage.info("Выделение нового цвета отменено — редактируется основной цвет"));
+    }
+
+    /**
+     * Клик по левой (цветной) половине pending-слота или Enter/Space: pending-цвет добавляется
+     * в конец списка обычным цветным слотом (дубликаты разрешены), выделение переходит на него,
+     * сохранение выполняется немедленно.
+     */
+    public void onEmptySlotCommitted() {
+        if (!selection.state().isNewSelected()) {
+            return;
+        }
+        AppColor appended = selection.commitPendingSlot();
+        if (appended == null) {
+            return;
+        }
+        syncHsvFromColor(appended);
+        render();
+        int total = selection.state().getSelectedColors().size();
+        persistNow("Новый цвет " + appended.fullLabel() + " " + appended.hex()
+                + " добавлен и выделен (позиция " + total + " из "
+                + selection.state().cycleLength() + ")");
     }
 
     /** Изменение цвета в пикере (SV-канвас / полоса Hue): меняет текущий выбранный слот. */
@@ -133,7 +162,11 @@ public final class ColorPickerController {
         ColorSelectionService.SlotEdit change = selection.editSelectedSlot(rawColor);
         render();
         if (change.changed()) {
-            persistNow(actionMessage(change));
+            if (change.target() == ColorSelectionService.EditTarget.PENDING) {
+                setStatus(StatusMessage.info(actionMessage(change) + " — новый цвет ещё не добавлен в список"));
+            } else {
+                persistNow(actionMessage(change));
+            }
         }
     }
 
@@ -172,14 +205,19 @@ public final class ColorPickerController {
         ColorSelectionService.SlotEdit change = selection.editSelectedSlot(AppColor.rgb(rgb[0], rgb[1], rgb[2]));
         render();
         if (change.changed()) {
-            persistNow(actionMessage(change));
+            if (change.target() == ColorSelectionService.EditTarget.PENDING) {
+                setStatus(StatusMessage.info(actionMessage(change) + " — новый цвет ещё не добавлен в список"));
+            } else {
+                persistNow(actionMessage(change));
+            }
         }
     }
 
-    /** Кнопка «Добавить в список»: добавляет текущий основной цвет в конец; дубль → beep + предупреждение. */
+    /** Кнопка «Добавить в список»: добавляет текущий основной цвет в конец; дубль → beep + предупреждение; pending сбрасывается. */
     public void onAddCurrentClicked() {
         AppColor c = selection.state().getMainColor();
         ColorSelectionService.AddResult result = selection.addCurrentToSelected();
+        syncHsvToTargetIfDiffers();
         if (!result.added()) {
             if (view != null) {
                 view.beep();
@@ -194,12 +232,13 @@ public final class ColorPickerController {
                 + result.position() + " из " + selection.state().cycleLength() + ")");
     }
 
-    /** Перемещение свотча (direction −1 вверх, +1 вниз); выделение следует за элементом. */
+    /** Перемещение свотча (direction −1 вверх, +1 вниз); выделение следует за элементом, pending сбрасывается. */
     public void onMoveSwatch(int index, int direction) {
         ColorSelectionService.MoveResult result = selection.moveSelected(index, direction);
         if (!result.moved()) {
             return;
         }
+        syncHsvToTargetIfDiffers();
         render();
         AppColor c = result.color();
         persistNow("Цвет " + c.fullLabel() + " " + c.hex() + " перемещён на позицию "
@@ -219,9 +258,16 @@ public final class ColorPickerController {
                 + remaining + " " + RussianPlural.colorsWord(remaining));
     }
 
-    /** Кнопка «Очистить список»: очищает список выбранных цветов, основной цвет сохраняется. */
+    /** Кнопка «Очистить список»: очищает список выбранных цветов, основной цвет сохраняется, pending сбрасывается. */
     public void onClearClicked() {
-        if (!selection.clearSelected()) {
+        boolean hadPending = selection.state().isNewSelected();
+        boolean cleared = selection.clearSelected();
+        if (!cleared) {
+            if (hadPending) {
+                syncHsvToTargetIfDiffers();
+                render();
+                setStatus(StatusMessage.info("Выделение нового цвета снято — редактируется основной цвет"));
+            }
             return;
         }
         syncHsvToTargetIfDiffers();
@@ -238,13 +284,24 @@ public final class ColorPickerController {
         }
         render();
         if (change.changed()) {
-            persistNow(actionMessage(change));
+            if (change.target() == ColorSelectionService.EditTarget.PENDING) {
+                setStatus(StatusMessage.info(actionMessage(change) + " — новый цвет ещё не добавлен в список"));
+            } else {
+                persistNow(actionMessage(change));
+            }
         }
     }
 
-    /** Текст действия для статуса: основной слот или конкретная позиция списка. */
+    /** Текст действия для статуса: основной слот, позиция списка или pending-новый цвет. */
     private static String actionMessage(ColorSelectionService.SlotEdit edit) {
-        String prefix = edit.slotIndex() >= 0 ? "Цвет позиции " + (edit.slotIndex() + 1) + ": " : "Текущий цвет: ";
+        String prefix;
+        if (edit.target() == ColorSelectionService.EditTarget.PENDING) {
+            prefix = "Новый цвет: ";
+        } else if (edit.target() == ColorSelectionService.EditTarget.SELECTED && edit.slotIndex() >= 0) {
+            prefix = "Цвет позиции " + (edit.slotIndex() + 1) + ": ";
+        } else {
+            prefix = "Текущий цвет: ";
+        }
         return prefix + edit.color().fullLabel() + " " + edit.color().hex();
     }
 
@@ -315,7 +372,9 @@ public final class ColorPickerController {
                 entries,
                 paletteService.all(),
                 selection.locationDescription(),
-                !selected.isEmpty());
+                !selected.isEmpty(),
+                st.isNewSelected(),
+                st.isNewSelected() ? st.pendingColor() : null);
     }
 
     private void render() {

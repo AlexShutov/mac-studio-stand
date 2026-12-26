@@ -5,6 +5,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.event.ActionEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -28,6 +29,7 @@ import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.domain.model.SwatchSelection;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
@@ -64,6 +66,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("palette strip width: exactly 3 swatches (206 px), swatch 54 px", this::testPaletteStripWidth);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("ColorSlot paint: clean light-blue ICE outline only selected, empty slot gray fill + outline", this::testSelectionOutlinePaint);
+        test("ColorSlot EMPTY pending: split paint (left pending color, right gray, ICE outline), hit-test halves, callbacks, keyboard", this::testEmptySlotPendingSplit);
+        test("ColorSequence wrap with 30 colors + empty slot: wide/narrow rows, last cell, pending does not change layout", this::testColorSequenceManyColors);
         test("ColorPicker contract: compact rectangular picker sizes, showColor without event", this::testColorPickerContract);
         test("HexagonalColorPicker: honeycomb/hue/gray cells, paint colors, markers, preview", this::testHexagonalPickerPaint);
         test("HexagonalColorPicker: click/drag cells, hue strip, gray row keep hue, showColor sync", this::testHexagonalPickerInteraction);
@@ -76,7 +80,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller: picker edit changes selected slot only, preserves HSV, persists on change", this::testControllerPickerEdit);
         test("controller: HEX/RGB/HSV fields parse, clamp, warn on bad HEX, keep hue", this::testControllerFields);
         test("controller: add duplicate beep, add, move/remove/clear selection rules, persist", this::testControllerListActions);
-        test("controller: empty slot adds new color, selects it, edits only new slot", this::testControllerEmptySlot);
+        test("controller: empty slot pending NEW (select, edit without save, right cancel, left commit, duplicates allowed, resets)", this::testControllerEmptySlot);
         test("controller: save failure -> warning status, UI state still applied", this::testControllerSaveError);
     }
 
@@ -100,7 +104,7 @@ public final class PresentationSelfTest extends TestSuite {
         for (int i = 0; i < 12; i++) {
             secondary.add(ColorSlot.secondary(i, 12, gray, () -> { }, () -> { }, () -> { }, () -> { }));
         }
-        ColorSlot emptySlot = ColorSlot.empty(() -> { });
+        ColorSlot emptySlot = ColorSlot.empty(() -> { }, () -> { }, () -> { });
         sequence.setSlots(secondary, emptySlot);
         eq(13, sequence.getSlots().size(), "12 secondary slots plus trailing empty slot");
         check(sequence.getEmptySlot() == emptySlot, "empty slot is last in sequence");
@@ -245,7 +249,7 @@ public final class PresentationSelfTest extends TestSuite {
         check((render(big).getRGB(big.getWidth() / 2, 2) & 0xFFFFFF) == bigBg,
                 "inactive main ColorSlot has no outline");
 
-        ColorSlot empty = ColorSlot.empty(() -> { });
+        ColorSlot empty = ColorSlot.empty(() -> { }, () -> { }, () -> { });
         empty.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
         BufferedImage emptyImg = render(empty);
         int center = emptyImg.getRGB(empty.getWidth() / 2, empty.getHeight() / 2);
@@ -262,6 +266,157 @@ public final class PresentationSelfTest extends TestSuite {
         check((outline & 0xFFFFFF) != (center & 0xFFFFFF) && eb - er >= 20,
                 "empty slot draws visible outline, got " + hexColor(outline));
         checkNoPink(emptyImg, "empty slot");
+    }
+
+    private void testEmptySlotPendingSplit() {
+        int[] select = {0};
+        int[] commit = {0};
+        int[] cancel = {0};
+        ColorSlot empty = ColorSlot.empty(() -> select[0]++, () -> commit[0]++, () -> cancel[0]++);
+        empty.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+        check(!empty.isPending(), "empty slot starts idle");
+        check(empty.getColor() == null, "idle empty slot has no color");
+        check(empty.isLeftHalf(0) && empty.isLeftHalf(31), "left half is x < width/2");
+        check(!empty.isLeftHalf(32) && !empty.isLeftHalf(63), "right half is x >= width/2");
+
+        BufferedImage idleImg = render(empty);
+        int idleCenter = idleImg.getRGB(32, 22);
+        dispatchClick(empty, 10, 22);
+        eq(1, select[0], "idle left click selects NEW (no commit)");
+        eq(0, commit[0], "idle click never commits");
+        eq(0, cancel[0], "idle click never cancels");
+
+        AppColor pending = PALETTE_SERVICE.all().get(0);
+        empty.setPending(true, pending);
+        check(empty.isPending(), "empty slot pending after select");
+        check(empty.isSelected(), "pending slot is highlighted as selected");
+        check(empty.getColor().sameRgb(pending), "pending slot keeps pending color");
+        BufferedImage splitImg = render(empty);
+        int leftPx = splitImg.getRGB(12, 22) & 0xFFFFFF;
+        eq((pending.r << 16) | (pending.g << 8) | pending.b, leftPx,
+                "left half filled with pending color");
+        int rightPx = splitImg.getRGB(50, 22);
+        int rr = (rightPx >> 16) & 0xFF;
+        int rg = (rightPx >> 8) & 0xFF;
+        int rb = rightPx & 0xFF;
+        check(rr < 120 && rg < 120 && rb < 120, "right half is translucent gray, not pending color: " + hexColor(rightPx));
+        check(Math.abs(rr - rg) <= 25 && rb - rr <= 50, "right half is neutral gray: " + hexColor(rightPx));
+        eq(idleCenter & 0xFFFFFF, rightPx & 0xFFFFFF, "right half stays the same translucent gray as idle");
+        int topPixel = splitImg.getRGB(32, 1);
+        check(isLightBlueIce(topPixel), "pending split has clean ICE outline, got " + hexColor(topPixel));
+        check(countIceAround(splitImg, 32, 22, 44) > 12, "pending split ICE outline spans the slot");
+        checkNoPink(splitImg, "pending empty slot");
+
+        dispatchClick(empty, 31, 22);
+        eq(1, commit[0], "pending left half commits");
+        eq(0, cancel[0], "cancel count unchanged after left click");
+        dispatchClick(empty, 32, 22);
+        eq(1, cancel[0], "pending right half at x=width/2 cancels");
+        eq(1, commit[0], "commit count unchanged after right click");
+        dispatchClick(empty, 10, 22);
+        eq(2, commit[0], "pending left click after right click commits");
+        eq(1, cancel[0], "cancel count unchanged after left click again");
+        fireAction(empty, "activate");
+        eq(3, commit[0], "Enter/Space on pending commits (not cancel)");
+        fireAction(empty, "cancel");
+        eq(2, cancel[0], "Esc on pending cancels");
+
+        empty.setPending(false, null);
+        check(!empty.isPending() && !empty.isSelected(), "cancel clears pending state and highlight");
+        check(empty.getColor() == null, "idle again has no color");
+        fireAction(empty, "activate");
+        eq(2, select[0], "Enter/Space on idle selects NEW");
+        fireAction(empty, "cancel");
+        eq(2, cancel[0], "Esc on idle does nothing");
+        int afterIdleCenter = render(empty).getRGB(32, 22);
+        check((afterIdleCenter & 0xFFFFFF) != ((pending.r << 16) | (pending.g << 8) | pending.b),
+                "idle empty slot returns to gray without pending color");
+    }
+
+    private void testColorSequenceManyColors() {
+        AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
+        ColorSequence sequence = new ColorSequence();
+        List<ColorSlot> secondary = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            secondary.add(ColorSlot.secondary(i, 30, gray, () -> { }, () -> { }, () -> { }, () -> { }));
+        }
+        int[] sel = {0};
+        int[] com = {0};
+        int[] can = {0};
+        ColorSlot emptySlot = ColorSlot.empty(() -> sel[0]++, () -> com[0]++, () -> can[0]++);
+        sequence.setSlots(secondary, emptySlot);
+        eq(31, sequence.getSlots().size(), "30 colors + trailing empty slot");
+        eq(30, sequence.getSecondarySlots().size(), "30 secondary slots");
+        check(sequence.getSlots().get(30) == emptySlot, "empty slot is last sequence element");
+        check(sequence.getEmptySlot() == emptySlot, "getEmptySlot returns trailing empty slot");
+        check(sequence.getComponent(30) == emptySlot, "empty slot is last child component");
+
+        sequence.setSize(2000, 100);
+        sequence.getLayout().layoutContainer(sequence);
+        int colsWide = sequence.columnsForWidth(2000);
+        eq(27, colsWide, "wide 2000 px fits 27 columns");
+        eq(2, (31 + colsWide - 1) / colsWide, "31 slots wrap into 2 rows wide");
+        eq((30 % colsWide) * (ColorSlot.SMALL_W + ColorSequence.HGAP), emptySlot.getX(),
+                "wide: empty slot at last grid cell x");
+        eq((30 / colsWide) * (ColorSlot.SMALL_H + ColorSequence.VGAP), emptySlot.getY(),
+                "wide: empty slot at last grid cell y");
+        eq(2 * ColorSlot.SMALL_H + ColorSequence.VGAP, sequence.getPreferredSize().height,
+                "wide wrap height = 2 rows");
+        eq(98, sequence.contentHeightForWidth(2000), "content height wide 98");
+
+        sequence.setSize(240, 100);
+        sequence.getLayout().layoutContainer(sequence);
+        int colsNarrow = sequence.columnsForWidth(240);
+        eq(3, colsNarrow, "narrow 240 px fits 3 columns");
+        int rowsNarrow = (31 + colsNarrow - 1) / colsNarrow;
+        eq(11, rowsNarrow, "31 slots wrap into 11 rows narrow");
+        eq(0, emptySlot.getX(), "narrow: trailing empty slot starts row 11 column 0");
+        eq(10 * (ColorSlot.SMALL_H + ColorSequence.VGAP), emptySlot.getY(),
+                "narrow: empty slot on last row");
+        eq(rowsNarrow * ColorSlot.SMALL_H + (rowsNarrow - 1) * ColorSequence.VGAP,
+                sequence.getPreferredSize().height, "narrow wrap height = 11 rows * slot height + gaps");
+        eq(584, sequence.getPreferredSize().height, "narrow wrap height 584");
+        for (int i = 0; i < 31; i++) {
+            ColorSlot s = sequence.getSlots().get(i);
+            eq((i % colsNarrow) * (ColorSlot.SMALL_W + ColorSequence.HGAP), s.getX(),
+                    "slot " + i + " x in narrow grid");
+            eq((i / colsNarrow) * (ColorSlot.SMALL_H + ColorSequence.VGAP), s.getY(),
+                    "slot " + i + " y in narrow grid");
+            eq(ColorSlot.SMALL_W, s.getWidth(), "slot " + i + " fixed width");
+            eq(ColorSlot.SMALL_H, s.getHeight(), "slot " + i + " fixed height");
+        }
+        check(emptySlot.getY() >= secondary.get(29).getY(), "empty slot is on last row after all colors");
+
+        int[] beforeX = new int[31];
+        int[] beforeY = new int[31];
+        for (int i = 0; i < 31; i++) {
+            ColorSlot s = sequence.getSlots().get(i);
+            beforeX[i] = s.getX();
+            beforeY[i] = s.getY();
+        }
+        int prefHBefore = sequence.getPreferredSize().height;
+        emptySlot.setPending(true, PALETTE_SERVICE.all().get(0));
+        sequence.setSize(240, 100);
+        sequence.getLayout().layoutContainer(sequence);
+        eq(prefHBefore, sequence.getPreferredSize().height, "pending split keeps wrap height");
+        for (int i = 0; i < 31; i++) {
+            ColorSlot s = sequence.getSlots().get(i);
+            eq(beforeX[i], s.getX(), "pending split keeps slot " + i + " x");
+            eq(beforeY[i], s.getY(), "pending split keeps slot " + i + " y");
+        }
+        check(sequence.getComponent(30) == emptySlot, "pending split keeps empty slot last");
+    }
+
+    private static void dispatchClick(JComponent c, int x, int y) {
+        MouseEvent ev = new MouseEvent(c, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+                MouseEvent.BUTTON1_DOWN_MASK, x, y, 1, false, MouseEvent.BUTTON1);
+        c.dispatchEvent(ev);
+    }
+
+    private static void fireAction(JComponent c, String key) {
+        javax.swing.Action action = c.getActionMap().get(key);
+        check(action != null, "action '" + key + "' installed on ColorSlot");
+        action.actionPerformed(new ActionEvent(c, ActionEvent.ACTION_PERFORMED, key));
     }
 
     private static boolean isLightBlueIce(int argb) {
@@ -1264,46 +1419,193 @@ public final class PresentationSelfTest extends TestSuite {
         Harness h = fresh();
         try {
             AppColor a1 = PALETTE_SERVICE.all().get(0);
+            AppColor b2 = PALETTE_SERVICE.all().get(7);
             AppColor custom = AppColor.rgb(17, 34, 51);
-            int saves = h.repo.saves;
-            h.controller.onEmptySlotClicked();
+            int saves = 0;
+
+            h.controller.onEmptySlotSelected();
             ColorPickerViewModel vm = h.controller.viewModel();
-            eq(List.of(a1), vm.selectedColors(), "empty slot adds main color");
-            eq(0, vm.selectedSmallIndex(), "new slot is selected for editing");
-            check(!vm.mainSelected(), "main outline cleared after adding via empty slot");
-            eq(a1, vm.mainColor(), "adding from empty slot keeps main A1");
-            eq(a1, vm.editedColor(), "new slot is edit target");
-            eq(saves + 1, h.repo.saves, "empty slot add persists");
-            check(h.view.lastStatus.text().contains("добавлен и выделен (позиция 1 из 1)"),
-                    "empty slot status: " + h.view.lastStatus.text());
+            check(vm.newSlotSelected(), "idle empty click selects NEW pending state");
+            check(vm.pendingColor().sameRgb(a1), "empty list pending color = main color A1");
+            eq(List.of(), vm.selectedColors(), "selecting new slot does not add to list");
+            eq(SwatchSelection.Kind.NEW, h.selection.state().selectionKind(), "domain selection kind NEW");
+            eq(a1, vm.mainColor(), "pending select keeps main A1");
+            eq(a1, vm.editedColor(), "pending color is edit target");
+            eq(saves, h.repo.saves, "pending select does not persist");
+            check(!Files.exists(h.file), "pending select does not create file");
+            check(h.view.lastStatus.text().contains("Выбран новый цвет")
+                    && h.view.lastStatus.text().contains("ЛКМ по левой половине"), "pending select status: "
+                    + h.view.lastStatus.text());
 
             h.controller.onPickerColorChanged(custom, 210f, 60f, 80f);
             vm = h.controller.viewModel();
-            eq(a1, vm.mainColor(), "new slot edit keeps main A1");
-            eq(List.of(custom), vm.selectedColors(), "new slot edited to custom");
-            eq(custom, vm.editedColor(), "edited slot stays selected");
-            eq(saves + 2, h.repo.saves, "new slot edit persists");
-            Map<String, Object> json = readJson(h.file);
-            eq("#FCEE0A", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main still A1");
-            eq("#112233", ((Map<String, Object>) ((List<Object>) json.get("selected_colors")).get(0)).get("hex"),
-                    "file new slot custom");
+            check(vm.pendingColor().sameRgb(custom), "picker edits pending color");
+            eq(List.of(), vm.selectedColors(), "pending edit does not add list item");
+            eq(a1, vm.mainColor(), "pending edit keeps main A1");
+            eq(custom, vm.editedColor(), "edited pending color is edit target");
+            eq(saves, h.repo.saves, "pending edit does not persist");
+            check(!Files.exists(h.file), "pending edit creates no file");
+            check(h.view.lastStatus.text().contains("новый цвет ещё не добавлен"), "pending edit status: "
+                    + h.view.lastStatus.text());
+            check(Math.abs(vm.hsv().hue() - 210f) < 1e-3f && Math.abs(vm.hsv().saturation() - 0.6f) < 1e-3f
+                    && Math.abs(vm.hsv().value() - 0.8f) < 1e-3f, "pending edit updates HSV state");
 
-            h.controller.onEmptySlotClicked();
+            h.controller.onHexSubmitted("#112233");
             vm = h.controller.viewModel();
-            eq(List.of(custom, a1), vm.selectedColors(), "second empty slot click appends main color A1");
-            eq(1, vm.selectedSmallIndex(), "second added slot selected");
-            eq(a1, vm.editedColor(), "second added slot edit target");
-            eq(saves + 3, h.repo.saves, "second add persists");
-            eq(2, ((List<Object>) readJson(h.file).get("selected_colors")).size(), "file has 2 selected");
+            eq("#112233", vm.pendingColor().hex(), "HEX field edits pending color");
+            eq(saves, h.repo.saves, "pending HEX edit does not persist");
+            h.controller.onRgbSubmitted("10", "20", "30");
+            eq("#0A141E", h.controller.viewModel().pendingColor().hex(), "RGB fields edit pending color");
+            eq(saves, h.repo.saves, "pending RGB edit does not persist");
+            h.controller.onHsvSubmitted("300", "50", "40");
+            vm = h.controller.viewModel();
+            int[] hsvRgb = HsvColor.hsvToRgb(300f, 0.5f, 0.4f);
+            check(vm.pendingColor().sameRgb(AppColor.rgb(hsvRgb[0], hsvRgb[1], hsvRgb[2])),
+                    "HSV fields edit pending color");
+            check(Math.abs(vm.hsv().hue() - 300f) < 1e-3f && Math.abs(vm.hsv().saturation() - 0.5f) < 1e-3f
+                    && Math.abs(vm.hsv().value() - 0.4f) < 1e-3f, "pending HSV fields keep exact HSV");
+            eq(saves, h.repo.saves, "pending HSV edit does not persist");
+            h.controller.onHexSubmitted("#112233");
+            eq("#112233", h.controller.viewModel().pendingColor().hex(), "pending back to #112233");
 
-            h.controller.onEmptySlotClicked();
-            eq(1, h.view.beeps, "duplicate via empty slot beeps");
-            eq(StatusMessage.Level.WARN, h.view.lastStatus.level(), "duplicate via empty slot warning");
-            check(h.view.lastStatus.text().contains("уже есть в списке (позиция 2) — дубль не добавлен"),
-                    "duplicate empty slot text: " + h.view.lastStatus.text());
-            eq(saves + 3, h.repo.saves, "duplicate empty slot does not persist");
-            eq(2, h.controller.viewModel().selectedColors().size(), "duplicate not added via empty slot");
-            eq(1, h.controller.viewModel().selectedSmallIndex(), "selection stays after duplicate click");
+            h.controller.onEmptySlotRightClicked();
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected(), "right half click cancels pending");
+            check(vm.pendingColor() == null, "cancel clears pending color");
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "cancel sets selection NONE");
+            eq(List.of(), vm.selectedColors(), "cancel adds nothing");
+            eq(a1, vm.mainColor(), "cancel keeps main");
+            eq(a1, vm.editedColor(), "cancel returns edit target to main");
+            eq(saves, h.repo.saves, "cancel does not persist");
+            check(!Files.exists(h.file), "cancel leaves no file");
+            check(h.view.lastStatus.text().contains("отменено"), "cancel status: " + h.view.lastStatus.text());
+
+            h.controller.onEmptySlotSelected();
+            check(h.controller.viewModel().pendingColor().sameRgb(a1), "pending starts from main when list empty");
+            h.controller.onEmptySlotCommitted();
+            vm = h.controller.viewModel();
+            eq(List.of(a1), vm.selectedColors(), "left half commit adds pending color (main A1)");
+            eq(0, vm.selectedSmallIndex(), "committed slot selected SMALL index 0");
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "commit clears pending state");
+            eq(SwatchSelection.Kind.SMALL, h.selection.state().selectionKind(), "commit selection SMALL");
+            eq(a1, vm.mainColor(), "commit keeps main A1");
+            eq(a1, vm.editedColor(), "committed slot is edit target");
+            eq(saves + 1, h.repo.saves, "commit persists immediately");
+            check(h.view.lastStatus.text().startsWith("Сохранено:"), "commit status starts with Сохранено");
+            check(h.view.lastStatus.text().contains("добавлен и выделен (позиция 1 из 1)"),
+                    "commit status text: " + h.view.lastStatus.text());
+            eq(1, ((List<Object>) readJson(h.file).get("selected_colors")).size(), "file has 1 color after commit");
+
+            h.controller.onEmptySlotSelected();
+            vm = h.controller.viewModel();
+            check(vm.pendingColor().sameRgb(a1), "pending starts from previous list element (last selected A1)");
+            h.controller.onPickerColorChanged(custom, 210f, 60f, 80f);
+            eq(saves + 1, h.repo.saves, "editing pending after list non-empty still does not persist");
+            h.controller.onEmptySlotCommitted();
+            vm = h.controller.viewModel();
+            eq(2, vm.selectedColors().size(), "second committed slot appended");
+            check(vm.selectedColors().get(1).sameRgb(custom), "second slot has edited pending color");
+            eq(1, vm.selectedSmallIndex(), "second committed slot selected");
+            eq(saves + 2, h.repo.saves, "second commit persists");
+            check(h.view.lastStatus.text().contains("позиция 2 из 2"), "second commit status position");
+            eq(2, ((List<Object>) readJson(h.file).get("selected_colors")).size(), "file has 2 colors");
+
+            h.controller.onEmptySlotSelected();
+            vm = h.controller.viewModel();
+            check(vm.pendingColor().sameRgb(custom), "pending starts from last element (custom)");
+            h.controller.onEmptySlotCommitted();
+            vm = h.controller.viewModel();
+            eq(3, vm.selectedColors().size(), "duplicate pending commit allowed");
+            check(vm.selectedColors().get(1).sameRgb(custom) && vm.selectedColors().get(2).sameRgb(custom),
+                    "duplicate color appended next to identical previous element");
+            eq(2, vm.selectedSmallIndex(), "new duplicate slot selected (last)");
+            eq(saves + 3, h.repo.saves, "duplicate commit persists");
+            eq(0, h.view.beeps, "duplicate commit does not beep");
+            eq(3, vm.cycleLength(), "cycle length 3 with duplicate");
+            check(h.view.lastStatus.text().contains("позиция 3 из 3"), "duplicate commit status position");
+            List<Object> fileColors = (List<Object>) readJson(h.file).get("selected_colors");
+            eq(3, fileColors.size(), "file has 3 colors including duplicate");
+            eq("#112233", ((Map<String, Object>) fileColors.get(1)).get("hex"), "file duplicate 1 hex");
+            eq("#112233", ((Map<String, Object>) fileColors.get(2)).get("hex"), "file duplicate 2 hex");
+
+            h.controller.onEmptySlotSelected();
+            check(h.controller.viewModel().pendingColor().sameRgb(custom), "pending picks up duplicate last");
+            h.controller.onEmptySlotRightClicked();
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "right click cancels after duplicate");
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "cancel from SMALL -> NONE");
+            eq(saves + 3, h.repo.saves, "cancel persists nothing");
+
+            h.controller.onEmptySlotSelected();
+            h.controller.onBigSwatchClicked();
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "big slot click resets pending");
+            check(vm.mainSelected(), "big slot click selects MAIN");
+            eq(saves + 3, h.repo.saves, "big click no persist");
+
+            h.controller.onEmptySlotSelected();
+            h.controller.onSelectedSwatchClicked(0);
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "small slot click resets pending");
+            eq(0, vm.selectedSmallIndex(), "small slot click selects SMALL 0");
+            eq(saves + 3, h.repo.saves, "small click no persist");
+
+            h.controller.onEmptySlotSelected();
+            h.controller.onPickerColorChanged(custom, 210f, 60f, 80f);
+            h.controller.onPaletteSwatchClicked(b2);
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "palette click resets pending");
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "palette click selection NONE");
+            eq(b2, vm.mainColor(), "palette click sets main B2");
+            eq(saves + 4, h.repo.saves, "palette persists once (pending edit not saved)");
+            eq(3, vm.selectedColors().size(), "palette click keeps list");
+
+            h.controller.onEmptySlotSelected();
+            h.controller.onAddCurrentClicked();
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "add button resets pending");
+            eq(4, vm.selectedColors().size(), "add button appends main B2");
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "add button keeps selection NONE");
+            eq(saves + 5, h.repo.saves, "add button persists");
+            check(vm.selectedColors().get(3).sameRgb(b2), "added color is main B2");
+
+            h.controller.onEmptySlotSelected();
+            h.controller.onAddCurrentClicked();
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "duplicate add button resets pending");
+            eq(1, h.view.beeps, "duplicate add button beeps");
+            eq(4, vm.selectedColors().size(), "duplicate add button adds nothing");
+            eq(saves + 5, h.repo.saves, "duplicate add button does not persist");
+
+            h.controller.onEmptySlotSelected();
+            h.controller.onMoveSwatch(1, 1);
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "move resets pending");
+            eq(saves + 6, h.repo.saves, "move persists");
+
+            h.controller.onEmptySlotSelected();
+            h.controller.onRemoveSwatch(0);
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "remove resets pending");
+            eq(3, vm.selectedColors().size(), "remove drops one color");
+            eq(saves + 7, h.repo.saves, "remove persists");
+
+            h.controller.onEmptySlotSelected();
+            h.controller.onClearClicked();
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "clear resets pending");
+            check(vm.selectedColors().isEmpty(), "clear empties list");
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "clear keeps NONE");
+            eq(saves + 8, h.repo.saves, "clear persists");
+
+            h.controller.onEmptySlotSelected();
+            check(h.controller.viewModel().newSlotSelected(), "pending can be selected with empty list");
+            h.controller.onClearClicked();
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "clear on empty list still resets pending");
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "clear-empty selects NONE");
+            eq(saves + 8, h.repo.saves, "clear-empty no persist");
+            eq(b2, vm.editedColor(), "clear-empty returns to main B2");
         } finally {
             deleteTree(tmpDir(h));
         }
