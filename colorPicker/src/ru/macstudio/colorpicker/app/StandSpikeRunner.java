@@ -12,8 +12,10 @@ import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
+import ru.macstudio.colorpicker.data.asset.StandGeometryBinarySource;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
+import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
@@ -39,7 +41,9 @@ public final class StandSpikeRunner {
         try {
             SwingUtilities.invokeAndWait(() -> {
                 UiTheme.setup();
-                StandRenderPanel panel = new StandRenderPanel(StandTestGeometry.create(), null,
+                StandGeometry geometry = options.testGeometry()
+                        ? StandTestGeometry.create() : new StandGeometryBinarySource().load();
+                StandRenderPanel panel = new StandRenderPanel(geometry, null,
                         target -> JOptionPane.showMessageDialog(null, "Клик по вырезу: " + target));
                 panel.update(controller.viewModel());
                 JFrame frame = new JFrame("Stand spike (T0)");
