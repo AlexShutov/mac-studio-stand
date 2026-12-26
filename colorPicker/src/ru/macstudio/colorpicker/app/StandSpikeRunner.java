@@ -10,6 +10,8 @@ import java.util.concurrent.CountDownLatch;
 
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.OverlayLayout;
 import javax.swing.SwingUtilities;
 
 import ru.macstudio.colorpicker.data.asset.StandGeometryBinarySource;
@@ -22,6 +24,7 @@ import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.StandControlsBar;
 import ru.macstudio.colorpicker.presentation.view.StandRenderPanel;
 
 /** Тест-стенд T0: окно с панелью визуализации. Клик по модели показывает, что найдено. */
@@ -46,9 +49,21 @@ public final class StandSpikeRunner {
                 StandRenderPanel panel = new StandRenderPanel(geometry, null,
                         target -> JOptionPane.showMessageDialog(null, "Клик по вырезу: " + target));
                 panel.update(controller.viewModel());
-                JFrame frame = new JFrame("Stand spike (T0)");
+                JFrame frame = new JFrame("Stand spike (T0/T3)");
                 frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-                frame.add(panel, BorderLayout.CENTER);
+                JPanel view = new JPanel();
+                view.setLayout(new OverlayLayout(view));
+                panel.setAlignmentX(0.5f);
+                panel.setAlignmentY(0.5f);
+                panel.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+                StandControlsBar bar = new StandControlsBar(panel, () -> {
+                });
+                bar.setAlignmentX(0.5f);
+                bar.setAlignmentY(1.0f);
+                bar.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 32));
+                view.add(panel);
+                view.add(bar);
+                frame.add(view, BorderLayout.CENTER);
                 frame.setSize(1250, 330);
                 frame.setLocationRelativeTo(null);
                 frame.addWindowListener(new WindowAdapter() {
