@@ -239,8 +239,13 @@ ColorPickerFrame ◀────────────── render(viewModel)
   Адаптивность окна: горизонтально растягивается только `ColorPickerPanel` в CENTER (BoxLayout.X,
   max width не ограничен); hex 300×204 (min=pref=max), EAST-превью/поля 232, HEX-поле 116×40 и
   кнопка 196×40 постоянны. Минимум окна считается из layout после `pack()`:
-  `root.getPreferredSize() + insets` (~1090×840 на Windows; карточка «Цвет» минимум 820 px); по
-  вертикали карточки не растягиваются (`weighty=0`, растёт glue), высоты контролов постоянны.
+  `root.getPreferredSize() + insets` предварительно (~1090×840), а после показа
+  `ColorPickerFrame.setVisible` пересчитывает минимум по фактической высоте декораций
+  (`getWidth()-root.getWidth()`, `getHeight()-root.getHeight()`) → ~1090×870; меньше окно не
+  сжимается (карточка «Цвет» минимум 820×282). По вертикали карточки не растягиваются
+  (`weighty=0`, растёт glue), высоты контролов постоянны: hex в BoxLayout.Y-обёртке 300×204,
+  прямоугольный пикер 230×166 (SV 200×150 растёт только по ширине), EAST-превью 84, поля 110.
+  При программном сжатии ниже минимума `ComponentListener` возвращает размер к минимуму.
 - **`ColorPickerView`** — узкий интерфейс (`render(viewModel)`, `showStatus(StatusMessage)`,
   `beep()`), реализуемый `ColorPickerFrame`. Контроллер не знает о `JFrame`/`JTextField`.
 - **Окно** собирает панели-карточки (HeaderPanel, PaletteCard, ColorPickerCard, SelectedColorsCard,

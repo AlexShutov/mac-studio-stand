@@ -121,7 +121,15 @@ public final class ColorPickerCard extends CardPanel {
         hexPicker.showColor(vm.hsv());
         hexPicker.setOnColorChanged(this::forwardPickerChange);
         rectPicker.setOnColorChanged(this::forwardPickerChange);
-        content.add(hexPicker.component(), BorderLayout.WEST);
+        // Hex-пикер вертикально постоянен 300×204: BoxLayout.Y держит высоту 204 и кладёт
+        // свободное место в glue, даже если контейнер строки почему-то выше.
+        JPanel hexHolder = new JPanel();
+        hexHolder.setOpaque(false);
+        hexHolder.setLayout(new BoxLayout(hexHolder, BoxLayout.Y_AXIS));
+        hexPicker.component().setAlignmentX(Component.LEFT_ALIGNMENT);
+        hexHolder.add(hexPicker.component());
+        hexHolder.add(Box.createVerticalGlue());
+        content.add(hexHolder, BorderLayout.WEST);
 
         // Прямоугольный пикер — единственный растягиваемый по ширине контрол в карточке:
         // BoxLayout.X растягивает его до max width = Integer.MAX_VALUE, а по высоте держит 166.

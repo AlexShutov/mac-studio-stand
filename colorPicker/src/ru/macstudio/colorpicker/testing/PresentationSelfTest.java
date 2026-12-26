@@ -755,6 +755,21 @@ public final class PresentationSelfTest extends TestSuite {
             eq(300, hex.getWidth(), "hex width constant after resize back");
             eq(232, swatch.getWidth(), "EAST preview width constant after resize back");
 
+            // Вертикальное растягивание: пикеры и контролы не масштабируются по высоте.
+            eq(282, card.getMinimumSize().height, "color card minimum height keeps pickers unscaled");
+            card.setSize(1210, 500);
+            layoutTree(card);
+            eq(300, hex.getWidth(), "hex width stays 300 when card is taller");
+            eq(204, hex.getHeight(), "hex height stays 204 when card is taller");
+            eq(166, rect.getHeight(), "rect picker height stays 166 when card is taller");
+            eq(150, rect.getComponent(0).getHeight(), "SV canvas height stays 150 when card is taller");
+            eq(22, rect.getComponent(1).getWidth(), "hue width stays 22 when card is taller");
+            eq(84, swatch.getHeight(), "EAST preview height stays 84 when card is taller");
+            card.setSize(1210, 282);
+            layoutTree(card);
+            eq(204, hex.getHeight(), "hex height restored 204");
+            eq(166, rect.getHeight(), "rect height restored 166");
+
             ColorPickerViewModel vm0 = h.controller.viewModel();
             check(hex.selectedColor().sameRgb(vm0.editedColor()), "initial hex picker shows edited color");
             check(rect.selectedColor().sameRgb(vm0.editedColor()), "initial rect picker shows edited color");

@@ -6,6 +6,8 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.Toolkit;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 
 import javax.swing.BorderFactory;
 import javax.swing.JFrame;
@@ -28,6 +30,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private SelectedColorsCard selectedColorsCard;
     private AssignmentCard assignmentCard;
     private final StatusBarPanel statusBar;
+    private JPanel rootPanel;
+    private boolean enforcingMinimum;
 
     public ColorPickerFrame(ColorPickerController controller) {
         super("Mac Studio · Color Picker — цвета 44 окон");
@@ -41,6 +45,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
 
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(UiTheme.BG_DEEP);
+        rootPanel = root;
         setContentPane(root);
 
         root.add(new HeaderPanel(), BorderLayout.NORTH);
@@ -73,6 +78,52 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         int h = Math.max(min.height, Math.min(940, screen.height - 70));
         setSize(w, h);
         setLocationRelativeTo(null);
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                enforceMinimumSizeFromLayout();
+            }
+        });
+    }
+
+    @Override
+    public void setVisible(boolean visible) {
+        super.setVisible(visible);
+        if (visible) {
+            enforceMinimumSizeFromLayout();
+        }
+    }
+
+    /**
+     * Не даёт окну сжиматься ниже реального минимума layout: учитывает фактическую высоту
+     * декораций (заголовок окна), которую JFrame.getInsets() до показа занижает. Поэтому при
+     * уменьшении высоты окно останавливается там, где карточка «Цвет» ещё целиком помещается
+     * (hex 300×204, прямоугольный пикер 230×166 — без вертикального масштабирования).
+     */
+    private void enforceMinimumSizeFromLayout() {
+        if (rootPanel == null || enforcingMinimum) {
+            return;
+        }
+        enforcingMinimum = true;
+        try {
+            int rootW = rootPanel.getWidth();
+            int rootH = rootPanel.getHeight();
+            if (rootW <= 0 || rootH <= 0) {
+                return;
+            }
+            Dimension pref = rootPanel.getPreferredSize();
+            int decoW = Math.max(0, getWidth() - rootW);
+            int decoH = Math.max(0, getHeight() - rootH);
+            Dimension min = new Dimension(pref.width + decoW, pref.height + decoH);
+            if (!min.equals(getMinimumSize())) {
+                setMinimumSize(min);
+            }
+            if (getWidth() < min.width || getHeight() < min.height) {
+                setSize(Math.max(getWidth(), min.width), Math.max(getHeight(), min.height));
+            }
+        } finally {
+            enforcingMinimum = false;
+        }
     }
 
     private JPanel buildRightColumn(ColorPickerController controller, ColorPickerViewModel vm) {
