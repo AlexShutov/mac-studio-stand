@@ -104,7 +104,7 @@ public final class StandCamera {
 
     /**
      * Дистанция, при которой весь габарит помещается в кадр при любом повороте (перебор yaw с шагом 5°),
-     * поэтому во время вращения модель не «дышит». Поля: сверху 12%, снизу 15% (там панель кнопок), по бокам 7%.
+     * поэтому во время вращения модель не «дышит». Поля: сверху 12%, снизу 15% (там панель кнопок), по бокам 17.5%.
      */
     public static float fitDistance(float[] min, float[] max, float pitchDeg, float fovYDeg, float aspect) {
         float[] c = center(min, max);
@@ -124,10 +124,30 @@ public final class StandCamera {
                 float up = dot(d, u);
                 float need = up >= 0f ? alongForward + up / (0.76f * (float) tanV)
                         : alongForward + (-up) / (0.70f * (float) tanV);
-                need = Math.max(need, alongForward + Math.abs(right) / (0.86f * (float) tanH));
+                need = Math.max(need, alongForward + Math.abs(right) / (0.65f * (float) tanH));
                 best = Math.max(best, need);
             }
         }
         return best;
+    }
+
+    /** Радиус описанной сферы габарита вокруг его центра: половина диагонали коробки. */
+    public static float radius(float[] min, float[] max) {
+        float dx = max[0] - min[0];
+        float dy = max[1] - min[1];
+        float dz = max[2] - min[2];
+        return 0.5f * (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /** Точка (x, y, z, 1) в clip-координатах: {x, y, z, w}. */
+    public static float[] transformPoint(float[] m, float[] p) {
+        float[] v = {p[0], p[1], p[2], 1f};
+        float[] r = new float[4];
+        for (int row = 0; row < 4; row++) {
+            for (int k = 0; k < 4; k++) {
+                r[row] += m[k * 4 + row] * v[k];
+            }
+        }
+        return r;
     }
 }
