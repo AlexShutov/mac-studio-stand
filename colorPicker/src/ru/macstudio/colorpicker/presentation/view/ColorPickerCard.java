@@ -25,6 +25,7 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
+import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
 import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 
@@ -36,7 +37,7 @@ import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 public final class ColorPickerCard extends CardPanel {
 
     private final ColorPickerController controller;
-    private final ColorPickerPanel picker;
+    private final ColorPicker picker;
     private final MainSwatch mainSwatch;
     private final JTextField hexField;
     private final JTextField rField;
@@ -104,14 +105,21 @@ public final class ColorPickerCard extends CardPanel {
 
         JPanel content = new JPanel(new BorderLayout(14, 0));
         content.setOpaque(false);
-        picker = new ColorPickerPanel(vm.editedColor());
-        picker.setOnColorChanged(c -> {
+        ColorPickerPanel rectPicker = new ColorPickerPanel(vm.editedColor());
+        picker = rectPicker;
+        picker.setOnColorChanged((c, pickerHsv) -> {
             if (!syncing) {
-                controller.onPickerColorChanged(c, picker.getHueDegrees(),
-                        picker.getSaturationPercent(), picker.getValuePercent());
+                controller.onPickerColorChanged(c, pickerHsv.hue(),
+                        pickerHsv.saturation() * 100f, pickerHsv.value() * 100f);
             }
         });
-        content.add(picker, BorderLayout.CENTER);
+        JPanel pickerHolder = new JPanel();
+        pickerHolder.setOpaque(false);
+        pickerHolder.setLayout(new BoxLayout(pickerHolder, BoxLayout.X_AXIS));
+        picker.component().setAlignmentY(Component.TOP_ALIGNMENT);
+        pickerHolder.add(picker.component());
+        pickerHolder.add(Box.createHorizontalGlue());
+        content.add(pickerHolder, BorderLayout.CENTER);
 
         JPanel east = new JPanel();
         east.setOpaque(false);
@@ -161,7 +169,7 @@ public final class ColorPickerCard extends CardPanel {
     public void showEditedColor(AppColor c, HsvColor hsv) {
         syncing = true;
         try {
-            picker.setHsv(hsv, c);
+            picker.showColor(hsv);
             hexField.setText(c.hex());
             rField.setText(String.valueOf(c.r));
             gField.setText(String.valueOf(c.g));

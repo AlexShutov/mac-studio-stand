@@ -34,6 +34,7 @@ import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
+import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSlot;
@@ -54,6 +55,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("palette strip width: exactly 3 swatches (206 px), swatch 54 px", this::testPaletteStripWidth);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("ColorSlot paint: clean light-blue ICE outline only selected, empty slot gray fill + outline", this::testSelectionOutlinePaint);
+        test("ColorPicker contract: compact rectangular picker sizes, showColor without event", this::testColorPickerContract);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", this::testHsvConversionAndHuePreservation);
         test("input helpers: ColorInputParser clamp/fallback and RussianPlural", this::testInputHelpers);
         test("controller: initial view-model, statuses and no auto-selection", this::testControllerInitial);
@@ -274,6 +276,36 @@ public final class PresentationSelfTest extends TestSuite {
                 check(!pink, "pink glow pixel in " + what + " at " + x + "," + y + " = " + hexColor(p));
             }
         }
+    }
+
+    private void testColorPickerContract() {
+        ColorPickerPanel panel = new ColorPickerPanel(PALETTE_SERVICE.resolve(0, 240, 255));
+        check(panel instanceof ColorPicker, "ColorPickerPanel implements ColorPicker");
+        check(panel.component() == panel, "color picker component is the panel itself");
+        eq(230, panel.getPreferredSize().width, "compact preferred width 230");
+        eq(166, panel.getPreferredSize().height, "compact preferred height 166");
+        eq(150, panel.getMinimumSize().width, "compact minimum width 150");
+        eq(110, panel.getMinimumSize().height, "compact minimum height 110");
+        eq(200, ColorPickerPanel.SV_PREF_W, "SV canvas preferred width 200");
+        eq(150, ColorPickerPanel.SV_PREF_H, "SV canvas preferred height 150");
+        eq(22, ColorPickerPanel.HUE_PREF_W, "hue bar width 22");
+        eq(230, ColorPickerPanel.PREFIX_W, "picker width = SV + gap + hue");
+        eq(166, ColorPickerPanel.PREFIX_H, "picker height matches SV canvas");
+
+        int[] events = {0};
+        panel.setOnColorChanged((c, hsv) -> events[0]++);
+        panel.showColor(new HsvColor(210f, 0.6f, 0.8f));
+        eq(0, events[0], "showColor must not emit change event");
+        check(Math.abs(panel.selectedHsv().hue() - 210f) < 1e-3f, "showColor updates hue");
+        check(Math.abs(panel.selectedHsv().saturation() - 0.6f) < 1e-3f, "showColor updates saturation");
+        check(Math.abs(panel.selectedHsv().value() - 0.8f) < 1e-3f, "showColor updates value");
+        int[] rgb = HsvColor.hsvToRgb(210f, 0.6f, 0.8f);
+        eq(AppColor.rgb(rgb[0], rgb[1], rgb[2]), panel.selectedColor(), "showColor updates selected color");
+        panel.showColor(new HsvColor(210f, 0f, 0.5f));
+        eq(0, events[0], "showColor gray also emits nothing");
+        check(Math.abs(panel.selectedHsv().hue() - 210f) < 1e-3f, "gray keeps hue from showColor");
+        eq(0f, panel.selectedHsv().saturation(), "gray saturation 0");
+        eq(0.5f, panel.selectedHsv().value(), "gray value 0.5");
     }
 
     private void testHsvConversionAndHuePreservation() {
