@@ -1,7 +1,11 @@
 package ru.macstudio.colorpicker.testing;
 
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import javax.swing.JComponent;
+import javax.swing.JTextField;
 
 import ru.macstudio.colorpicker.data.json.Json;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
@@ -21,6 +26,7 @@ import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
@@ -32,6 +38,7 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
+import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
@@ -39,6 +46,8 @@ import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSlot;
 import ru.macstudio.colorpicker.presentation.view.component.CornerLabel;
+import ru.macstudio.colorpicker.presentation.view.component.HexagonalColorPicker;
+import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
@@ -56,6 +65,9 @@ public final class PresentationSelfTest extends TestSuite {
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("ColorSlot paint: clean light-blue ICE outline only selected, empty slot gray fill + outline", this::testSelectionOutlinePaint);
         test("ColorPicker contract: compact rectangular picker sizes, showColor without event", this::testColorPickerContract);
+        test("HexagonalColorPicker: honeycomb/hue/gray cells, paint colors, markers, preview", this::testHexagonalPickerPaint);
+        test("HexagonalColorPicker: click/drag cells, hue strip, gray row keep hue, showColor sync", this::testHexagonalPickerInteraction);
+        test("ColorPickerCard: hex WEST, compact rect CENTER, fields EAST; unified controller state", this::testPickerCardUnifiedState);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", this::testHsvConversionAndHuePreservation);
         test("input helpers: ColorInputParser clamp/fallback and RussianPlural", this::testInputHelpers);
         test("controller: initial view-model, statuses and no auto-selection", this::testControllerInitial);
@@ -306,6 +318,378 @@ public final class PresentationSelfTest extends TestSuite {
         check(Math.abs(panel.selectedHsv().hue() - 210f) < 1e-3f, "gray keeps hue from showColor");
         eq(0f, panel.selectedHsv().saturation(), "gray saturation 0");
         eq(0.5f, panel.selectedHsv().value(), "gray value 0.5");
+    }
+
+    private void testHexagonalPickerPaint() {
+        HexagonalColorPicker hex = new HexagonalColorPicker();
+        check(hex instanceof ColorPicker, "HexagonalColorPicker implements ColorPicker");
+        check(hex.component() == hex, "hex picker component is itself");
+        eq(300, hex.getPreferredSize().width, "hex picker preferred width 300");
+        eq(204, hex.getPreferredSize().height, "hex picker preferred height 204");
+        eq(236, hex.getMinimumSize().width, "hex picker minimum width 236");
+        eq(152, hex.getMinimumSize().height, "hex picker minimum height 152");
+        eq(61, hex.colorCellCount(), "honeycomb has 9 rows 5..9..5 = 61 cells");
+        eq(24, hex.hueCellCount(), "hue strip has 24 hexagonal cells");
+        eq(6, hex.grayCellCount(), "gray row has 6 hexagonal cells");
+        eq(0f, hex.hueAtCell(0), "first hue cell 0");
+        eq(345f, hex.hueAtCell(23), "last hue cell 345");
+        eq(15f, hex.hueAtCell(1) - hex.hueAtCell(0), "hue step 15");
+        check(hex.grayValueAtCell(0) > 0f && hex.grayValueAtCell(5) <= 1f, "gray values within range");
+        check(hex.grayValueAtCell(5) - hex.grayValueAtCell(0) > 0.7f, "gray row spans dark to light");
+
+        int[] events = {0};
+        hex.setOnColorChanged((c, hsv) -> events[0]++);
+        hex.showColor(new HsvColor(210f, 0.6f, 0.8f));
+        eq(0, events[0], "hex showColor emits no event");
+        check(Math.abs(hex.selectedHsv().hue() - 210f) < 1e-3f, "hex showColor hue");
+        check(Math.abs(hex.selectedHsv().saturation() - 0.6f) < 1e-3f, "hex showColor saturation");
+        check(Math.abs(hex.selectedHsv().value() - 0.8f) < 1e-3f, "hex showColor value");
+        int[] rgb = HsvColor.hsvToRgb(210f, 0.6f, 0.8f);
+        check(hex.selectedColor().sameRgb(AppColor.rgb(rgb[0], rgb[1], rgb[2])), "hex showColor selected rgb");
+        hex.showColor(new HsvColor(210f, 0f, 0.42f));
+        eq(0, events[0], "hex showColor gray emits no event");
+        eq(210f, hex.selectedHsv().hue(), "hex gray keeps hue");
+        eq(0f, hex.selectedHsv().saturation(), "hex gray saturation 0");
+
+        hex.setSize(HexagonalColorPicker.PREF_W, HexagonalColorPicker.PREF_H);
+        hex.showColor(new HsvColor(210f, 0.6f, 0.8f));
+        BufferedImage img = render(hex);
+        int[] samples = {0, 10, 30, 45, 60};
+        List<Integer> seen = new ArrayList<>();
+        for (int idx : samples) {
+            Point p = hex.colorCellCenter(idx);
+            AppColor expected = hex.colorAtCell(idx, 210f);
+            int px = img.getRGB(p.x, p.y) & 0xFFFFFF;
+            eq((expected.r << 16) | (expected.g << 8) | expected.b, px,
+                    "honeycomb cell " + idx + " filled with HSL(hue,cellS,cellL)");
+            if (!seen.contains(px)) {
+                seen.add(px);
+            }
+        }
+        check(seen.size() >= 3, "honeycomb cells use different saturation/lightness, got " + seen.size());
+        int[] hueIdx = {0, 6, 12, 18};
+        for (int i : hueIdx) {
+            Point p = hex.hueCellCenter(i);
+            int[] expected = HslColor.hslToRgb(hex.hueAtCell(i), 1f, 0.5f);
+            int px = img.getRGB(p.x, p.y) & 0xFFFFFF;
+            eq(((expected[0] << 16) | (expected[1] << 8) | expected[2]), px, "hue cell " + i + " paint");
+        }
+        for (int i : new int[]{0, 3, 5}) {
+            Point p = hex.grayCellCenter(i);
+            int[] expected = HslColor.hslToRgb(210f, 0f, hex.grayValueAtCell(i));
+            int px = img.getRGB(p.x, p.y) & 0xFFFFFF;
+            eq(((expected[0] << 16) | (expected[1] << 8) | expected[2]), px, "gray cell " + i + " paint");
+        }
+        Point preview = hex.previewCenter();
+        int previewPx = img.getRGB(preview.x, preview.y) & 0xFFFFFF;
+        eq((rgb[0] << 16) | (rgb[1] << 8) | rgb[2], previewPx, "preview hex shows current color");
+        check(countIceAround(img, preview.x, preview.y, hex.previewRadius() + 3) > 3,
+                "preview hex has ICE outline");
+        Point hueMarker = hex.hueCellCenter(14);
+        check(countIceAround(img, hueMarker.x, hueMarker.y, 12) > 3,
+                "nearest hue cell (210 deg) marked with ICE outline");
+        hex.showColor(new HsvColor(210f, 0f, 0.42f));
+        BufferedImage grayImg = render(hex);
+        Point grayMarker = hex.grayCellCenter(2);
+        check(countIceAround(grayImg, grayMarker.x, grayMarker.y, 12) > 3,
+                "gray color marks nearest gray cell with ICE outline");
+        check(countIceAround(grayImg, hueMarker.x, hueMarker.y, 12) > 3, "gray color keeps hue marker");
+    }
+
+    private void testHexagonalPickerInteraction() {
+        HexagonalColorPicker hex = new HexagonalColorPicker();
+        hex.setSize(HexagonalColorPicker.PREF_W, HexagonalColorPicker.PREF_H);
+        int[] events = {0};
+        AppColor[] lastColor = {null};
+        HsvColor[] lastHsv = {null};
+        hex.setOnColorChanged((c, hsv) -> {
+            events[0]++;
+            lastColor[0] = c;
+            lastHsv[0] = hsv;
+        });
+        hex.showColor(new HsvColor(210f, 0.6f, 0.8f));
+        Point p30 = hex.colorCellCenter(30);
+        dispatchPress(hex, p30.x, p30.y);
+        eq(1, events[0], "click on honeycomb cell emits once");
+        AppColor expected30 = hex.colorAtCell(30, 210f);
+        check(lastColor[0].sameRgb(expected30), "clicked honeycomb cell emits its HSL(hue,cell) color");
+        check(Math.abs(lastHsv[0].hue() - 210f) < 0.5f, "honeycomb click keeps current hue 210");
+        int[] lastRgb = lastHsv[0].toRgb();
+        check(Math.abs(lastRgb[0] - expected30.r) <= 1 && Math.abs(lastRgb[1] - expected30.g) <= 1
+                && Math.abs(lastRgb[2] - expected30.b) <= 1, "HSV of honeycomb cell matches RGB");
+        check(hex.selectedColor().sameRgb(expected30), "selected color reflects clicked cell");
+        check(Math.abs(hex.selectedHsv().saturation() - lastHsv[0].saturation()) < 1e-3f, "selected hsv sat after click");
+
+        hex.showColor(new HsvColor(210f, 0.6f, 0.8f));
+        Point hue30 = hex.hueCellCenter(2);
+        dispatchPress(hex, hue30.x, hue30.y);
+        eq(2, events[0], "hue cell click emits");
+        check(Math.abs(lastHsv[0].hue() - 30f) < 1e-3f, "hue cell 2 sets hue 30");
+        check(Math.abs(lastHsv[0].saturation() - 0.6f) < 1e-3f, "hue click keeps saturation");
+        check(Math.abs(lastHsv[0].value() - 0.8f) < 1e-3f, "hue click keeps value");
+        int[] expectHue = HsvColor.hsvToRgb(30f, 0.6f, 0.8f);
+        check(lastColor[0].sameRgb(AppColor.rgb(expectHue[0], expectHue[1], expectHue[2])),
+                "hue cell click recolors RGB keeping S/V");
+
+        hex.showColor(new HsvColor(210f, 0f, 0.5f));
+        Point hue60 = hex.hueCellCenter(4);
+        dispatchPress(hex, hue60.x, hue60.y);
+        eq(3, events[0], "hue click on gray emits");
+        check(Math.abs(lastHsv[0].hue() - 60f) < 1e-3f, "gray hue click stores new hue 60");
+        eq(0f, lastHsv[0].saturation(), "gray hue click keeps saturation 0");
+        eq(0.5f, lastHsv[0].value(), "gray hue click keeps value 0.5");
+        check(lastColor[0].sameRgb(AppColor.rgb(128, 128, 128)), "gray hue click keeps gray RGB");
+        check(Math.abs(hex.selectedHsv().hue() - 60f) < 1e-3f, "gray hue retained in picker");
+
+        hex.showColor(new HsvColor(210f, 0.6f, 0.8f));
+        Point gray3 = hex.grayCellCenter(3);
+        dispatchPress(hex, gray3.x, gray3.y);
+        eq(4, events[0], "gray cell click emits");
+        check(Math.abs(lastHsv[0].hue() - 210f) < 1e-3f, "gray click keeps hue 210");
+        eq(0f, lastHsv[0].saturation(), "gray click sets saturation 0");
+        float gv = hex.grayValueAtCell(3);
+        check(Math.abs(lastHsv[0].value() - gv) < 1e-4f, "gray click value matches gray cell");
+        int g8 = Math.round(gv * 255f);
+        check(lastColor[0].sameRgb(AppColor.rgb(g8, g8, g8)), "gray click RGB is neutral gray");
+
+        hex.showColor(new HsvColor(210f, 0.6f, 0.8f));
+        Point a = hex.colorCellCenter(10);
+        Point b = hex.colorCellCenter(20);
+        dispatchPress(hex, a.x, a.y);
+        eq(5, events[0], "drag press emits first cell");
+        AppColor colorA = hex.colorAtCell(10, 210f);
+        check(lastColor[0].sameRgb(colorA), "press cell 10 color");
+        dispatchDrag(hex, b.x, b.y);
+        eq(6, events[0], "drag to other cell emits second color");
+        AppColor colorB = hex.colorAtCell(20, 210f);
+        check(lastColor[0].sameRgb(colorB), "drag cell 20 color");
+        check(!colorA.sameRgb(colorB), "dragged cells differ");
+        dispatchDrag(hex, b.x + 1, b.y);
+        eq(6, events[0], "drag inside same cell does not re-emit");
+    }
+
+    private void testPickerCardUnifiedState() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerCard card = new ColorPickerCard(h.controller);
+            CardView view = new CardView(card);
+            h.controller.attachView(view);
+            card.setSize(1210, 282);
+            layoutTree(card);
+
+            List<HexagonalColorPicker> hexes = new ArrayList<>();
+            collectComponents(card, HexagonalColorPicker.class, hexes);
+            List<ColorPickerPanel> rects = new ArrayList<>();
+            collectComponents(card, ColorPickerPanel.class, rects);
+            List<MainSwatch> swatches = new ArrayList<>();
+            collectComponents(card, MainSwatch.class, swatches);
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(card, JTextField.class, fields);
+            eq(1, hexes.size(), "card hosts one HexagonalColorPicker");
+            eq(1, rects.size(), "card hosts one rectangular ColorPickerPanel");
+            eq(1, swatches.size(), "preview swatch present");
+            HexagonalColorPicker hex = hexes.get(0);
+            ColorPickerPanel rect = rects.get(0);
+            MainSwatch swatch = swatches.get(0);
+            check(hex instanceof ColorPicker && rect instanceof ColorPicker, "both pickers use ColorPicker contract");
+
+            eq(300, hex.getWidth(), "hex picker keeps preferred width 300 in card");
+            eq(230, rect.getWidth(), "rect picker keeps compact width 230 (not stretched)");
+            eq(166, rect.getHeight(), "rect picker keeps compact height 166");
+            check(hex.getHeight() >= 180 && hex.getHeight() <= 210, "hex picker height fills card content: " + hex.getHeight());
+            check(absX(hex) + hex.getWidth() <= absX(rect), "hex picker is WEST of rect picker");
+            check(absX(rect) + rect.getWidth() <= absX(swatch), "rect picker is WEST of EAST fields/preview");
+            check(absX(swatch) + swatch.getWidth() <= card.getWidth(), "EAST preview fits card width");
+            check(hex.getY() == rect.getY(), "hex and rect pickers top-aligned in content row");
+            for (JTextField f : fields) {
+                check(absX(f) + f.getWidth() <= card.getWidth(), "field fits card width: " + f.getText());
+            }
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            JTextField rField = fieldByTooltip(fields, "Канал R");
+            JTextField gField = fieldByTooltip(fields, "Канал G");
+            JTextField bField = fieldByTooltip(fields, "Канал B");
+            JTextField hField = fieldByTooltip(fields, "Оттенок H");
+            JTextField sField = fieldByTooltip(fields, "Насыщенность S");
+            JTextField vField = fieldByTooltip(fields, "Яркость V");
+            check(hexField != null && rField != null && gField != null && bField != null
+                    && hField != null && sField != null && vField != null, "all HEX/RGB/HSV fields found");
+
+            ColorPickerViewModel vm0 = h.controller.viewModel();
+            check(hex.selectedColor().sameRgb(vm0.editedColor()), "initial hex picker shows edited color");
+            check(rect.selectedColor().sameRgb(vm0.editedColor()), "initial rect picker shows edited color");
+            check(Math.abs(hex.selectedHsv().hue() - vm0.hsv().hue()) < 1e-3f, "initial hex hue synced");
+            check(Math.abs(rect.selectedHsv().hue() - vm0.hsv().hue()) < 1e-3f, "initial rect hue synced");
+
+            int savesBefore = h.repo.saves;
+            hex.showColor(new HsvColor(300f, 0.5f, 0.5f));
+            eq(savesBefore, h.repo.saves, "external showColor causes no save");
+            check(hex.selectedHsv().hue() == 300f, "direct showColor applied without event");
+            card.showEditedColor(vm0.editedColor(), vm0.hsv());
+
+            Point hexPoint = hex.colorCellCenter(30);
+            dispatchPress(hex, hexPoint.x, hexPoint.y);
+            eq(savesBefore + 1, h.repo.saves, "hex picker click persists edited color");
+            ColorPickerViewModel vm1 = h.controller.viewModel();
+            check(!vm1.editedColor().sameRgb(vm0.editedColor()), "hex picker click changes edited color");
+            check(rect.selectedColor().sameRgb(vm1.editedColor()), "rect picker synced from hex picker click");
+            check(Math.abs(rect.selectedHsv().hue() - hex.selectedHsv().hue()) < 1e-3f,
+                    "rect hue matches hex picker hue after hex click");
+            check(Math.abs(rect.selectedHsv().saturation() - vm1.hsv().saturation()) < 1e-3f,
+                    "rect sat synced from vm after hex click");
+            check(Math.abs(rect.selectedHsv().value() - vm1.hsv().value()) < 1e-3f,
+                    "rect val synced from vm after hex click");
+            eq(vm1.editedColor().hex(), hexField.getText(), "HEX field synced after hex picker click");
+            eq(String.valueOf(vm1.editedColor().r), rField.getText(), "R field synced after hex picker click");
+
+            ColorPickerPanel canvasOwner = rect;
+            canvasOwner.setSize(230, 166);
+            layoutTree(canvasOwner);
+            JComponent canvas = null;
+            for (Component ch : canvasOwner.getComponents()) {
+                if (ch instanceof JComponent jc && jc.getWidth() > 100) {
+                    canvas = jc;
+                    break;
+                }
+            }
+            check(canvas != null && canvas.getWidth() == 200, "compact SV canvas width is 200");
+            dispatchPress(canvas, canvas.getWidth() * 3 / 10, canvas.getHeight() * 3 / 10);
+            eq(savesBefore + 2, h.repo.saves, "rect picker click persists edited color");
+            ColorPickerViewModel vm2 = h.controller.viewModel();
+            check(!vm2.editedColor().sameRgb(vm1.editedColor()), "rect picker click changes edited color");
+            check(hex.selectedColor().sameRgb(vm2.editedColor()), "hex picker synced from rect picker click");
+            check(Math.abs(hex.selectedHsv().hue() - rect.selectedHsv().hue()) < 1e-2f,
+                    "hex hue matches rect hue after rect click");
+            check(Math.abs(hex.selectedHsv().saturation() - vm2.hsv().saturation()) < 1e-3f,
+                    "hex sat synced after rect click");
+            check(Math.abs(hex.selectedHsv().value() - vm2.hsv().value()) < 1e-3f,
+                    "hex val synced after rect click");
+            eq(vm2.editedColor().hex(), hexField.getText(), "HEX field synced after rect click");
+
+            hexField.setText("#123456");
+            hexField.postActionEvent();
+            eq(savesBefore + 3, h.repo.saves, "HEX field submit persists");
+            ColorPickerViewModel vm3 = h.controller.viewModel();
+            eq("#123456", vm3.editedColor().hex(), "HEX field parsed to edited color");
+            check(hex.selectedColor().sameRgb(vm3.editedColor()) && rect.selectedColor().sameRgb(vm3.editedColor()),
+                    "HEX input updates both pickers");
+            check(Math.abs(hex.selectedHsv().hue() - rect.selectedHsv().hue()) < 1e-2f,
+                    "both pickers share hue after HEX input");
+            eq("18", rField.getText(), "R field updated after HEX");
+            eq("52", gField.getText(), "G field updated after HEX");
+            eq("86", bField.getText(), "B field updated after HEX");
+
+            AppColor preset = PALETTE_SERVICE.all().get(7);
+            h.controller.onPaletteSwatchClicked(preset);
+            eq(savesBefore + 4, h.repo.saves, "palette click persists");
+            ColorPickerViewModel vm4 = h.controller.viewModel();
+            eq(preset.hex(), vm4.editedColor().hex(), "palette click sets edited color");
+            check(hex.selectedColor().sameRgb(preset) && rect.selectedColor().sameRgb(preset),
+                    "palette click updates both pickers");
+            check(Math.abs(hex.selectedHsv().hue() - vm4.hsv().hue()) < 1e-3f, "hex hue synced from palette");
+            check(Math.abs(rect.selectedHsv().hue() - vm4.hsv().hue()) < 1e-3f, "rect hue synced from palette");
+            eq(preset.hex(), hexField.getText(), "HEX field updated from palette");
+
+            h.controller.onAddCurrentClicked();
+            eq(savesBefore + 5, h.repo.saves, "add current persists");
+            AppColor otherMain = PALETTE_SERVICE.all().get(0);
+            h.controller.onPaletteSwatchClicked(otherMain);
+            eq(savesBefore + 6, h.repo.saves, "second palette click persists");
+            h.controller.onSelectedSwatchClicked(0);
+            eq(savesBefore + 6, h.repo.saves, "slot selection click does not persist");
+            ColorPickerViewModel vm5 = h.controller.viewModel();
+            eq(preset.hex(), vm5.editedColor().hex(), "slot selection edits slot color");
+            check(hex.selectedColor().sameRgb(preset) && rect.selectedColor().sameRgb(preset),
+                    "slot click updates both pickers to slot color");
+            eq(preset.hex(), hexField.getText(), "HEX field shows slot color after slot click");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private static int absX(Component c) {
+        int x = 0;
+        Component cur = c;
+        while (cur != null) {
+            x += cur.getX();
+            cur = cur.getParent();
+        }
+        return x;
+    }
+
+    private static JTextField fieldByTooltip(List<JTextField> fields, String needle) {
+        for (JTextField f : fields) {
+            String tip = f.getToolTipText();
+            if (tip != null && tip.contains(needle)) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    private static void layoutTree(Container c) {
+        c.doLayout();
+        for (Component ch : c.getComponents()) {
+            if (ch instanceof Container nested) {
+                layoutTree(nested);
+            }
+        }
+    }
+
+    private static void dispatchPress(JComponent c, int x, int y) {
+        MouseEvent ev = new MouseEvent(c, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                MouseEvent.BUTTON1_DOWN_MASK, x, y, 1, false, MouseEvent.BUTTON1);
+        c.dispatchEvent(ev);
+    }
+
+    private static void dispatchDrag(JComponent c, int x, int y) {
+        MouseEvent ev = new MouseEvent(c, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(),
+                MouseEvent.BUTTON1_DOWN_MASK, x, y, 0, false, MouseEvent.NOBUTTON);
+        c.dispatchEvent(ev);
+    }
+
+    private static int countIceAround(BufferedImage img, int cx, int cy, int radius) {
+        int count = 0;
+        int x0 = Math.max(0, cx - radius);
+        int x1 = Math.min(img.getWidth() - 1, cx + radius);
+        int y0 = Math.max(0, cy - radius);
+        int y1 = Math.min(img.getHeight() - 1, cy + radius);
+        for (int x = x0; x <= x1; x++) {
+            for (int y = y0; y <= y1; y++) {
+                if (isLightBlueIce(img.getRGB(x, y))) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static final class CardView implements ColorPickerView {
+        final ColorPickerCard card;
+        ColorPickerViewModel lastVm;
+        StatusMessage lastStatus;
+        int renders;
+        int beeps;
+
+        CardView(ColorPickerCard card) {
+            this.card = card;
+        }
+
+        @Override
+        public void render(ColorPickerViewModel viewModel) {
+            lastVm = viewModel;
+            renders++;
+            card.showEditedColor(viewModel.editedColor(), viewModel.hsv());
+        }
+
+        @Override
+        public void showStatus(StatusMessage status) {
+            lastStatus = status;
+        }
+
+        @Override
+        public void beep() {
+            beeps++;
+        }
     }
 
     private void testHsvConversionAndHuePreservation() {

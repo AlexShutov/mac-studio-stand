@@ -10,6 +10,8 @@ import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.HslColor;
+import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
@@ -37,6 +39,7 @@ public final class DomainSelfTest extends TestSuite {
         test("selection: none by default; main/small mutually exclusive; palette clears; move/remove rules", this::testSelection);
         test("state selection aggregate: palette clears, add keeps, move/remove/clear rules", this::testStateSelection);
         test("independence: main edits never mutate selected swatches or palette presets", this::testMainIndependence);
+        test("HSL math: primaries, gray/black/white bounds, round-trip, HSL<->HSV hue preservation", this::testHslColor);
         test("services: palette/assignment/selection use cases, slot edit targets selected slot", this::testServices);
     }
 
@@ -432,6 +435,97 @@ public final class DomainSelfTest extends TestSuite {
         eq(edited, st.getMainColor(), "removing selected swatch does not change main");
         st.clearSelected();
         eq(edited, st.getMainColor(), "clearing list does not change main");
+    }
+
+    private void testHslColor() {
+        int[][] primaries = {
+                {0, 255, 0, 0},
+                {60, 255, 255, 0},
+                {120, 0, 255, 0},
+                {180, 0, 255, 255},
+                {240, 0, 0, 255},
+                {300, 255, 0, 255}
+        };
+        for (int[] p : primaries) {
+            int[] rgb = HslColor.hslToRgb(p[0], 1f, 0.5f);
+            eq(p[1], rgb[0], "hslToRgb R hue " + p[0]);
+            eq(p[2], rgb[1], "hslToRgb G hue " + p[0]);
+            eq(p[3], rgb[2], "hslToRgb B hue " + p[0]);
+        }
+        int[] gray = HslColor.hslToRgb(210f, 0f, 0.5f);
+        eq(128, gray[0], "gray R 128");
+        eq(128, gray[1], "gray G 128");
+        eq(128, gray[2], "gray B 128");
+        int[] black = HslColor.hslToRgb(123f, 0.8f, 0f);
+        eq(0, black[0] + black[1] + black[2], "lightness 0 -> black");
+        int[] white = HslColor.hslToRgb(123f, 0.8f, 1f);
+        eq(255, white[0], "lightness 1 -> white R");
+        eq(255, white[1], "lightness 1 -> white G");
+        eq(255, white[2], "lightness 1 -> white B");
+        int[] clamped = HslColor.hslToRgb(400f, 5f, 1.5f);
+        eq(255, clamped[0], "out-of-range saturation/lightness clamp");
+        eq(255, clamped[1], "out-of-range clamped G");
+        eq(255, clamped[2], "out-of-range clamped B");
+
+        HslColor red = HslColor.fromRgb(255, 0, 0);
+        eq(0f, red.hue(), "red hue");
+        eq(1f, red.saturation(), "red saturation");
+        eq(0.5f, red.lightness(), "red lightness");
+        HslColor green = HslColor.fromRgb(0, 255, 0);
+        eq(120f, green.hue(), "green hue");
+        HslColor blue = HslColor.fromRgb(0, 0, 255);
+        eq(240f, blue.hue(), "blue hue");
+        HslColor midGray = HslColor.fromRgb(128, 128, 128);
+        eq(0f, midGray.saturation(), "gray saturation 0");
+        check(Math.abs(midGray.lightness() - 128f / 255f) < 1e-4f, "gray lightness 128/255");
+        HslColor whiteC = HslColor.fromRgb(255, 255, 255);
+        eq(0f, whiteC.saturation(), "white saturation 0");
+        eq(1f, whiteC.lightness(), "white lightness 1");
+        HslColor blackC = HslColor.fromRgb(0, 0, 0);
+        eq(0f, blackC.saturation(), "black saturation 0");
+        eq(0f, blackC.lightness(), "black lightness 0");
+        HslColor clampedRgb = HslColor.fromRgb(-20, 400, 128);
+        eq(HslColor.fromRgb(0, 255, 128), clampedRgb, "fromRgb clamps channels to 0..255");
+        check(clampedRgb.lightness() == 0.5f && clampedRgb.saturation() == 1f, "clamped RGB 0/255/128 -> l=0.5 s=1");
+
+        float[] arr = HslColor.rgbToHsl(255, 0, 0);
+        eq(0f, arr[0], "rgbToHsl hue");
+        eq(1f, arr[1], "rgbToHsl saturation");
+        eq(0.5f, arr[2], "rgbToHsl lightness");
+        HslColor normalized = new HslColor(-30f, -0.5f, 1.5f);
+        eq(330f, normalized.hue(), "hue normalized to [0,360)");
+        eq(0f, normalized.saturation(), "saturation clamped low");
+        eq(1f, normalized.lightness(), "lightness clamped high");
+        eq(0f, new HslColor(360f, 0.5f, 0.5f).hue(), "hue 360 normalized to 0");
+
+        for (AppColor c : PALETTE_SERVICE.all()) {
+            HslColor hsl = HslColor.fromRgb(c.r, c.g, c.b);
+            int[] back = hsl.toRgb();
+            check(Math.abs(back[0] - c.r) <= 1 && Math.abs(back[1] - c.g) <= 1 && Math.abs(back[2] - c.b) <= 1,
+                    "HSL round-trip " + c.code + " -> " + back[0] + "," + back[1] + "," + back[2]);
+            HsvColor backHsv = hsl.toHsv();
+            int[] viaHsv = backHsv.toRgb();
+            check(Math.abs(viaHsv[0] - c.r) <= 2 && Math.abs(viaHsv[1] - c.g) <= 2 && Math.abs(viaHsv[2] - c.b) <= 2,
+                    "HSL->HSV->RGB round-trip " + c.code + " -> " + viaHsv[0] + "," + viaHsv[1] + "," + viaHsv[2]);
+        }
+
+        HslColor fromHsv = HslColor.fromHsv(new HsvColor(210f, 0.6f, 0.8f));
+        check(Math.abs(fromHsv.hue() - 210f) < 1e-3f, "HSV->HSL hue");
+        HsvColor back = fromHsv.toHsv();
+        check(Math.abs(back.hue() - 210f) < 1e-3f, "HSL->HSV keeps hue");
+        check(Math.abs(back.saturation() - 0.6f) < 1e-3f, "HSL->HSV round-trip saturation");
+        check(Math.abs(back.value() - 0.8f) < 1e-3f, "HSL->HSV round-trip value");
+        HslColor grayHsl = HslColor.fromHsv(new HsvColor(210f, 0f, 0.5f));
+        eq(210f, grayHsl.hue(), "gray HSL keeps hue");
+        eq(0f, grayHsl.saturation(), "gray HSL saturation 0");
+        eq(0.5f, grayHsl.lightness(), "gray HSL lightness 0.5");
+        HsvColor grayBack = grayHsl.toHsv();
+        eq(210f, grayBack.hue(), "gray HSL->HSV keeps hue");
+        eq(0f, grayBack.saturation(), "gray HSL->HSV saturation 0");
+        eq(0.5f, grayBack.value(), "gray HSL->HSV value 0.5");
+        eq(20f, HslColor.hueDistance(350f, 10f), "hue distance wraps around");
+        eq(180f, HslColor.hueDistance(0f, 180f), "hue distance opposite");
+        eq(0f, HslColor.hueDistance(45f, 45f), "hue distance same");
     }
 
     private void testServices() {

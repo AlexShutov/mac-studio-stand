@@ -8,6 +8,8 @@ import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -27,17 +29,21 @@ import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
+import ru.macstudio.colorpicker.presentation.view.component.HexagonalColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 
 /**
- * Карточка «Цвет»: пикер SV/Hue, превью редактируемого слота (основного или выбранного
- * второстепенного), поля HEX/RGB/HSV и кнопка «Добавить в список». Только отрисовывает
- * снимок и передаёт действия контроллеру.
+ * Карточка «Цвет»: слева honeycomb-пикер {@link HexagonalColorPicker}, по центру компактный
+ * прямоугольный {@link ColorPickerPanel} SV/Hue (оба через контракт {@link ColorPicker}),
+ * справа превью редактируемого слота, поля HEX/RGB/HSV и кнопка «Добавить в список».
+ * Единый HSV-снимок контроллера передаётся обоим пикерам; события обоих идут в один колбэк.
  */
 public final class ColorPickerCard extends CardPanel {
 
     private final ColorPickerController controller;
-    private final ColorPicker picker;
+    private final List<ColorPicker> pickers = new ArrayList<>();
+    private final ColorPicker hexPicker;
+    private final ColorPicker rectPicker;
     private final MainSwatch mainSwatch;
     private final JTextField hexField;
     private final JTextField rField;
@@ -105,19 +111,20 @@ public final class ColorPickerCard extends CardPanel {
 
         JPanel content = new JPanel(new BorderLayout(14, 0));
         content.setOpaque(false);
-        ColorPickerPanel rectPicker = new ColorPickerPanel(vm.editedColor());
-        picker = rectPicker;
-        picker.setOnColorChanged((c, pickerHsv) -> {
-            if (!syncing) {
-                controller.onPickerColorChanged(c, pickerHsv.hue(),
-                        pickerHsv.saturation() * 100f, pickerHsv.value() * 100f);
-            }
-        });
+        hexPicker = new HexagonalColorPicker();
+        rectPicker = new ColorPickerPanel(vm.editedColor());
+        pickers.add(hexPicker);
+        pickers.add(rectPicker);
+        hexPicker.showColor(vm.hsv());
+        hexPicker.setOnColorChanged(this::forwardPickerChange);
+        rectPicker.setOnColorChanged(this::forwardPickerChange);
+        content.add(hexPicker.component(), BorderLayout.WEST);
+
         JPanel pickerHolder = new JPanel();
         pickerHolder.setOpaque(false);
         pickerHolder.setLayout(new BoxLayout(pickerHolder, BoxLayout.X_AXIS));
-        picker.component().setAlignmentY(Component.TOP_ALIGNMENT);
-        pickerHolder.add(picker.component());
+        rectPicker.component().setAlignmentY(Component.TOP_ALIGNMENT);
+        pickerHolder.add(rectPicker.component());
         pickerHolder.add(Box.createHorizontalGlue());
         content.add(pickerHolder, BorderLayout.CENTER);
 
@@ -165,11 +172,22 @@ public final class ColorPickerCard extends CardPanel {
         add(inner, BorderLayout.CENTER);
     }
 
+    /** Единый колбэк обоих пикеров: выбор цвета пользователем уходит в контроллер. */
+    private void forwardPickerChange(AppColor color, HsvColor pickerHsv) {
+        if (syncing) {
+            return;
+        }
+        controller.onPickerColorChanged(color, pickerHsv.hue(),
+                pickerHsv.saturation() * 100f, pickerHsv.value() * 100f);
+    }
+
     /** Отрисовка редактируемого цвета и точного HSV из снимка без пересчёта оттенка. */
     public void showEditedColor(AppColor c, HsvColor hsv) {
         syncing = true;
         try {
-            picker.showColor(hsv);
+            for (ColorPicker p : pickers) {
+                p.showColor(hsv);
+            }
             hexField.setText(c.hex());
             rField.setText(String.valueOf(c.r));
             gField.setText(String.valueOf(c.g));
