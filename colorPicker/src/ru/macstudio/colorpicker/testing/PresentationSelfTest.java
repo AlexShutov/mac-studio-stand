@@ -3,6 +3,7 @@ package ru.macstudio.colorpicker.testing;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.event.ActionEvent;
@@ -13,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,6 +31,7 @@ import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
@@ -39,19 +42,27 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
+import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
+import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
 import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
+import ru.macstudio.colorpicker.presentation.view.component.CapacityOrientationStrategy;
+import ru.macstudio.colorpicker.presentation.view.component.ColorGridContainer;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSlot;
 import ru.macstudio.colorpicker.presentation.view.component.CornerLabel;
+import ru.macstudio.colorpicker.presentation.view.component.FixedColumnsStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.HexagonalColorPicker;
+import ru.macstudio.colorpicker.presentation.view.component.MainColorsContainer;
 import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
+import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
+import ru.macstudio.colorpicker.presentation.view.component.WidthColumnsStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /** Проверки слоя представления без Swing-окна: контроллер+фейковая view, парсеры, отрисовка, раскладка. */
@@ -63,7 +74,11 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     public void run() {
-        test("ColorSequence layout: 1.5x main slot, 0.5 cm gap, wrap grid, trailing empty slot, wrap height", this::testSwatchLayout);
+        test("ColorSequence layout: role slots 64x44, 0.5 cm gap, wrap grid, trailing empty slot, wrap height", this::testSwatchLayout);
+        test("ColorGridContainer shared: 64x44 slots, 8/10 gaps, WidthColumnsStrategy vs FixedColumnsStrategy, wrap height", this::testSharedGridContainer);
+        test("MainColorsContainer: wide 2 cols x 3 rows 136x152, vertical 1 col x 5 rows 64x260, role slots/glyphs/clicks", this::testMainColorsContainerOrientations);
+        test("environment: adaptive coordinator wide<->vertical threshold, no oscillation, bounds, wrap height", this::testCoordinatorAdaptiveOrientation);
+        test("SelectedColorsCard: hosts 5 role slots + sequence with 19 px gap, adaptive orientation, wrap height", this::testSelectedColorsCardIntegration);
         test("palette strip width: exactly 3 swatches (206 px), swatch 54 px", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
@@ -84,6 +99,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller: add duplicate beep, add, move/remove/clear selection rules, persist", this::testControllerListActions);
         test("controller: empty slot pending NEW (select, edit without save, right cancel, left commit, duplicates allowed, resets)", this::testControllerEmptySlot);
         test("controller: save failure -> warning status, UI state still applied", this::testControllerSaveError);
+        test("controller roles: MAIN(role) clicks/edit only that role, status carries role title, pickers synced", this::testControllerRoles);
+        test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
     }
 
     // ------------------------------------------------------------- component checks
@@ -91,10 +108,10 @@ public final class PresentationSelfTest extends TestSuite {
     private void testSwatchLayout() {
         eq(64, ColorSlot.SMALL_W, "small slot width");
         eq(44, ColorSlot.SMALL_H, "small slot height");
-        eq(96, ColorSlot.MAIN_W, "main slot width is 1.5x");
-        eq(66, ColorSlot.MAIN_H, "main slot height is 1.5x");
-        check(ColorSlot.MAIN_W * 2 == ColorSlot.SMALL_W * 3, "width ratio 1.5");
-        check(ColorSlot.MAIN_H * 2 == ColorSlot.SMALL_H * 3, "height ratio 1.5");
+        eq(64, ColorSlot.MAIN_W, "role main slot width equals small slot");
+        eq(44, ColorSlot.MAIN_H, "role main slot height equals small slot");
+        eq(ColorSlot.SMALL_W, ColorSlot.MAIN_W, "main width equals 64");
+        eq(ColorSlot.SMALL_H, ColorSlot.MAIN_H, "main height equals 44");
         eq(19, ColorSequence.MAIN_TO_LIST_GAP, "0.5 cm at 96 dpi is 19 px");
         eq(19, ColorSequence.cmToPx(0.5), "cm to px converter");
         eq(8, ColorSequence.HGAP, "sequence horizontal gap");
@@ -166,6 +183,395 @@ public final class PresentationSelfTest extends TestSuite {
         check(onlyEmpty.getEmptySlot() == emptySlot, "only slot is empty");
         onlyEmpty.setSize(800, 100);
         eq(ColorSlot.SMALL_H, onlyEmpty.getPreferredSize().height, "empty-only sequence height is one slot");
+    }
+
+    private void testSharedGridContainer() {
+        check(new ColorSequence() instanceof ColorGridContainer, "ColorSequence extends shared ColorGridContainer");
+        EnumMap<MainColorRole, AppColor> allSame = allRolesSame(PALETTE_SERVICE.all().get(0));
+        MainColorsContainer main = new MainColorsContainer(allSame, r -> { });
+        check(main instanceof ColorGridContainer, "MainColorsContainer extends shared ColorGridContainer");
+
+        eq(64, ColorSlot.SMALL_W, "shared grid slot width constant 64");
+        eq(8, ColorGridContainer.HGAP, "shared grid horizontal gap 8");
+        eq(10, ColorGridContainer.VGAP, "shared grid vertical gap 10");
+        check(new ColorSequence().columnStrategy() instanceof WidthColumnsStrategy,
+                "ColorSequence uses WidthColumnsStrategy");
+        check(main.columnStrategy() instanceof FixedColumnsStrategy,
+                "MainColorsContainer uses FixedColumnsStrategy");
+        eq(2, ((FixedColumnsStrategy) main.columnStrategy()).columns(), "fixed strategy wide 2 columns");
+
+        WidthColumnsStrategy width = new WidthColumnsStrategy();
+        eq(1, width.columnsFor(0, 64, 8), "width strategy min 1 column at 0 width");
+        eq(1, width.columnsFor(71, 64, 8), "width strategy 1 column below 72");
+        eq(1, width.columnsFor(72, 64, 8), "width strategy still 1 column at 72");
+        eq(1, width.columnsFor(135, 64, 8), "width strategy 1 column below two-slot width 136");
+        eq(2, width.columnsFor(136, 64, 8), "width strategy 2 columns at 136");
+        eq(14, width.columnsFor(1000, 64, 8), "width strategy 14 columns at 1000");
+        FixedColumnsStrategy fixed = new FixedColumnsStrategy(2);
+        eq(2, fixed.columnsFor(0, 64, 8), "fixed strategy ignores narrow width");
+        eq(2, fixed.columnsFor(5000, 64, 8), "fixed strategy ignores wide width");
+        eq(1, new FixedColumnsStrategy(1).columnsFor(500, 64, 8), "fixed strategy 1 column");
+        boolean thrown = false;
+        try {
+            new FixedColumnsStrategy(0);
+        } catch (IllegalArgumentException ex) {
+            thrown = true;
+        }
+        check(thrown, "fixed strategy rejects 0 columns");
+
+        AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
+        ColorSequence sequence = new ColorSequence();
+        List<ColorSlot> secondary = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            secondary.add(ColorSlot.secondary(i, 12, gray, () -> { }, () -> { }, () -> { }, () -> { }));
+        }
+        ColorSlot empty = ColorSlot.empty(() -> { }, () -> { }, () -> { });
+        sequence.setSlots(secondary, empty);
+        sequence.setSize(800, 100);
+        sequence.getLayout().layoutContainer(sequence);
+        eq(11, sequence.columnsForWidth(800), "sequence width strategy at 800 -> 11 columns");
+        eq(sequence.contentHeightForWidth(800), sequence.getPreferredSize().height,
+                "sequence height from shared grid template");
+        eq(2 * ColorSlot.SMALL_H + ColorGridContainer.VGAP, sequence.contentHeightForWidth(800),
+                "13 slots at 11 columns -> 2 rows wrap height 98");
+        for (ColorSlot slot : sequence.getSlots()) {
+            eq(ColorSlot.SMALL_W, slot.getPreferredSize().width, "shared grid slot width 64");
+            eq(ColorSlot.SMALL_H, slot.getPreferredSize().height, "shared grid slot height 44");
+        }
+        for (ColorSlot slot : main.getSlots()) {
+            eq(ColorSlot.SMALL_W, slot.getPreferredSize().width, "main grid slot width 64 same as secondary");
+            eq(ColorSlot.SMALL_H, slot.getPreferredSize().height, "main grid slot height 44 same as secondary");
+        }
+        check(sequence.getLayout().getClass().getEnclosingClass() == ColorGridContainer.class, "shared grid layout manager");
+        check(main.getLayout().getClass().getEnclosingClass() == ColorGridContainer.class, "same shared layout manager class");
+    }
+
+    private void testMainColorsContainerOrientations() {
+        eq(5, MainColorsContainer.ROLE_COUNT, "5 role slots");
+        eq(2, MainColorsContainer.WIDE_COLUMNS, "wide 2 columns");
+        eq(3, MainColorsContainer.WIDE_ROWS, "wide 3 rows (2+2+1)");
+        eq(136, MainColorsContainer.WIDE_WIDTH, "wide width 2*64+8=136");
+        eq(152, MainColorsContainer.WIDE_HEIGHT, "wide height 3*44+2*10=152");
+        eq(1, MainColorsContainer.VERTICAL_COLUMNS, "vertical 1 column");
+        eq(5, MainColorsContainer.VERTICAL_ROWS, "vertical 5 rows");
+        eq(64, MainColorsContainer.VERTICAL_WIDTH, "vertical width 64");
+        eq(260, MainColorsContainer.VERTICAL_HEIGHT, "vertical height 5*44+4*10=260");
+
+        EnumMap<MainColorRole, AppColor> colors = new EnumMap<>(MainColorRole.class);
+        colors.put(MainColorRole.BACKLIGHT, PALETTE_SERVICE.all().get(0));
+        colors.put(MainColorRole.INFINITY, PALETTE_SERVICE.all().get(1));
+        colors.put(MainColorRole.CLOSED_DOUBLE_INTEGRAL, PALETTE_SERVICE.all().get(2));
+        colors.put(MainColorRole.LAPLACIAN, PALETTE_SERVICE.all().get(3));
+        colors.put(MainColorRole.PARTIAL_DERIVATIVE, PALETTE_SERVICE.all().get(4));
+        List<MainColorRole> clicked = new ArrayList<>();
+        MainColorsContainer container = new MainColorsContainer(colors, clicked::add);
+        eq(MainColorsContainer.Orientation.WIDE, container.getOrientation(), "default orientation wide");
+        eq(136, container.getPreferredSize().width, "wide preferred width 136");
+        eq(152, container.getPreferredSize().height, "wide preferred height 152");
+        eq(5, container.getSlots().size(), "container hosts 5 role slots");
+        eq(2, container.columnsForWidth(136), "wide columns fixed 2");
+        eq(152, container.contentHeightForWidth(136), "wide content height 152");
+
+        int idx = 0;
+        for (MainColorRole role : MainColorRole.values()) {
+            ColorSlot slot = container.getSlots().get(idx++);
+            eq(ColorSlot.Kind.MAIN, slot.kind(), "role slot kind MAIN " + role.code());
+            eq(role, slot.mainRole(), "role slot role " + role.code());
+            eq(ColorSlot.SMALL_W, slot.getPreferredSize().width, "role slot 64 wide " + role.code());
+            eq(ColorSlot.SMALL_H, slot.getPreferredSize().height, "role slot 44 high " + role.code());
+            check(slot.getToolTipText().contains(role.title()), "role tooltip contains Russian title " + role.code());
+            check(slot.getToolTipText().contains(role.glyph()), "role tooltip contains glyph " + role.code());
+            eq(colors.get(role), slot.getColor(), "role slot initial color " + role.code());
+            check(UiTheme.glyphFont(Font.BOLD, 20).canDisplayUpTo(role.glyph()) == -1,
+                    "glyph font can display " + role.code());
+            slot.setSize(ColorSlot.MAIN_W, ColorSlot.MAIN_H);
+            BufferedImage mainImg = render(slot);
+            ColorSlot control = ColorSlot.secondary(0, 1, colors.get(role), () -> { }, () -> { }, () -> { }, () -> { });
+            control.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+            BufferedImage controlImg = render(control);
+            int glyphDiff = 0;
+            for (int yy = 8; yy < ColorSlot.MAIN_H - 8; yy++) {
+                for (int xx = 10; xx < ColorSlot.MAIN_W - 10; xx++) {
+                    if (mainImg.getRGB(xx, yy) != controlImg.getRGB(xx, yy)) {
+                        glyphDiff++;
+                    }
+                }
+            }
+            check(glyphDiff > 12, "role MAIN slot paints role glyph pixels " + role.code() + " diff=" + glyphDiff);
+        }
+
+        container.setSize(136, 152);
+        layoutTree(container);
+        ColorSlot s0 = container.slotFor(MainColorRole.BACKLIGHT);
+        ColorSlot s1 = container.slotFor(MainColorRole.INFINITY);
+        ColorSlot s2 = container.slotFor(MainColorRole.CLOSED_DOUBLE_INTEGRAL);
+        ColorSlot s3 = container.slotFor(MainColorRole.LAPLACIAN);
+        ColorSlot s4 = container.slotFor(MainColorRole.PARTIAL_DERIVATIVE);
+        eq(0, container.getSlots().indexOf(s0), "slot order 0 BACKLIGHT");
+        eq(0, s0.getX(), "wide slot 0 x");
+        eq(0, s0.getY(), "wide slot 0 y");
+        eq(64 + 8, s1.getX(), "wide slot 1 x = second column");
+        eq(0, s1.getY(), "wide slot 1 y row 0");
+        eq(0, s2.getX(), "wide slot 2 wraps to row 1 column 0");
+        eq(44 + 10, s2.getY(), "wide slot 2 y row 1");
+        eq(64 + 8, s3.getX(), "wide slot 3 row 1 column 1");
+        eq(44 + 10, s3.getY(), "wide slot 3 y row 1");
+        eq(0, s4.getX(), "wide slot 4 row 2 column 0");
+        eq(2 * (44 + 10), s4.getY(), "wide slot 4 y row 2");
+        for (ColorSlot slot : container.getSlots()) {
+            eq(64, slot.getWidth(), "wide slot width 64");
+            eq(44, slot.getHeight(), "wide slot height 44");
+        }
+
+        dispatchClick(s1, 32, 22);
+        dispatchClick(s3, 32, 22);
+        eq(List.of(MainColorRole.INFINITY, MainColorRole.LAPLACIAN), clicked, "role slot clicks dispatch role");
+
+        EnumMap<MainColorRole, AppColor> updated = new EnumMap<>(colors);
+        updated.put(MainColorRole.INFINITY, PALETTE_SERVICE.all().get(7));
+        container.show(updated, MainColorRole.INFINITY);
+        check(s1.getColor().sameRgb(PALETTE_SERVICE.all().get(7)), "show updates INFINITY color");
+        check(s0.getColor().sameRgb(PALETTE_SERVICE.all().get(0)), "show keeps BACKLIGHT color");
+        check(s1.isSelected(), "only INFINITY selected");
+        check(!s0.isSelected() && !s2.isSelected() && !s3.isSelected() && !s4.isSelected(),
+                "other role slots not selected");
+        container.show(updated, null);
+        check(!s1.isSelected(), "show null clears role outline");
+
+        container.setOrientation(MainColorsContainer.Orientation.VERTICAL);
+        eq(MainColorsContainer.Orientation.VERTICAL, container.getOrientation(), "vertical orientation set");
+        eq(64, container.getPreferredSize().width, "vertical preferred width 64");
+        eq(260, container.getPreferredSize().height, "vertical preferred height 260");
+        eq(1, container.columnsForWidth(64), "vertical columns fixed 1");
+        eq(260, container.contentHeightForWidth(64), "vertical content height 260");
+        container.setSize(64, 260);
+        layoutTree(container);
+        int i = 0;
+        for (MainColorRole role : MainColorRole.values()) {
+            ColorSlot slot = container.slotFor(role);
+            eq(0, slot.getX(), "vertical slot x column 0 " + role.code());
+            eq(i * (44 + 10), slot.getY(), "vertical slot y row " + i);
+            eq(64, slot.getWidth(), "vertical slot width 64");
+            eq(44, slot.getHeight(), "vertical slot height 44");
+            i++;
+        }
+        container.setOrientation(MainColorsContainer.Orientation.WIDE);
+        eq(136, container.getPreferredSize().width, "wide restored width 136");
+        eq(152, container.getPreferredSize().height, "wide restored height 152");
+        boolean thrown = false;
+        try {
+            container.setOrientation(null);
+        } catch (IllegalArgumentException ex) {
+            thrown = true;
+        }
+        check(thrown, "null orientation rejected");
+    }
+
+    private static EnumMap<MainColorRole, AppColor> allRolesSame(AppColor color) {
+        EnumMap<MainColorRole, AppColor> map = new EnumMap<>(MainColorRole.class);
+        for (MainColorRole role : MainColorRole.values()) {
+            map.put(role, color);
+        }
+        return map;
+    }
+
+    private static void setSecondaryCount(ColorSequence sequence, ColorSlot empty, int count) {
+        AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
+        List<ColorSlot> secondary = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            secondary.add(ColorSlot.secondary(i, count, gray, () -> { }, () -> { }, () -> { }, () -> { }));
+        }
+        sequence.setSlots(secondary, empty);
+    }
+
+    private void testCoordinatorAdaptiveOrientation() {
+        eq(136, CapacityOrientationStrategy.WIDE_MAIN_WIDTH, "policy wide main width 136");
+        eq(64, CapacityOrientationStrategy.VERTICAL_MAIN_WIDTH, "policy vertical main width 64");
+        eq(19, CapacityOrientationStrategy.MAIN_TO_LIST_GAP, "policy main-to-list gap 19");
+        CapacityOrientationStrategy policy = new CapacityOrientationStrategy();
+        // contentWidth 800 -> availableWide = 800-136-19=645 -> colsWide=(645+8)/72=9
+        eq(9, CapacityOrientationStrategy.wideColumnsForContentWidth(800), "wide line capacity at 800 is 9");
+        eq(10, CapacityOrientationStrategy.verticalColumnsForContentWidth(800),
+                "vertical line capacity at 800 is 10 (more width for secondary)");
+        eq(MainColorsContainer.Orientation.WIDE, policy.choose(800, 9), "9 slots fit wide line -> wide");
+        eq(MainColorsContainer.Orientation.VERTICAL, policy.choose(800, 10), "10 slots exceed wide line -> vertical");
+        eq(MainColorsContainer.Orientation.WIDE, policy.choose(800, 1), "empty list one slot -> wide");
+        eq(MainColorsContainer.Orientation.WIDE, policy.choose(200, 1), "empty list stays wide even narrow");
+        eq(MainColorsContainer.Orientation.VERTICAL, policy.choose(400, 5), "narrow width threshold 3+ -> vertical");
+        eq(MainColorsContainer.Orientation.WIDE, policy.choose(400, 3), "narrow width 3 slots fit wide line");
+
+        MainColorsContainer main = new MainColorsContainer(allRolesSame(PALETTE_SERVICE.all().get(0)), r -> { });
+        ColorSequence sequence = new ColorSequence();
+        ColorSlot empty = ColorSlot.empty(() -> { }, () -> { }, () -> { });
+        SelectedColorsPanel panel = new SelectedColorsPanel(main, sequence, policy);
+        setSecondaryCount(sequence, empty, 0);
+        panel.setSize(800, 152);
+        layoutTree(panel);
+        eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "empty list wide");
+        eq(0, main.getX(), "main x=0");
+        eq(0, main.getY(), "main y=0");
+        eq(136, main.getWidth(), "wide main width 136");
+        eq(152, main.getHeight(), "wide main height 152");
+        eq(136 + 19, sequence.getX(), "secondary x = mainW + 19");
+        eq(0, sequence.getY(), "secondary y=0");
+        eq(800 - 136 - 19, sequence.getWidth(), "secondary gets remaining width in wide");
+        eq(44, sequence.getHeight(), "one row secondary height 44");
+        eq(152, panel.contentHeightForWidth(800), "body height max(main 152, seq 44) = 152");
+
+        setSecondaryCount(sequence, empty, 8); // 9 slots with empty -> fits wide line
+        panel.setSize(800, 152);
+        layoutTree(panel);
+        eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "9 slots wide");
+        eq(136, main.getWidth(), "9 slots wide main width 136");
+        eq(800 - 136 - 19, sequence.getWidth(), "9 slots secondary width wide remainder");
+        eq(44, sequence.getPreferredSize().height, "9 secondary slots single row");
+
+        setSecondaryCount(sequence, empty, 9); // 10 slots -> > colsWide 9 -> vertical
+        panel.setSize(800, 260);
+        layoutTree(panel);
+        eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "10 slots switch to vertical");
+        eq(64, main.getWidth(), "vertical main width 64");
+        eq(260, main.getHeight(), "vertical main height 260 not clipped");
+        eq(64 + 19, sequence.getX(), "vertical secondary x = 64+19=83");
+        eq(800 - 64 - 19, sequence.getWidth(), "vertical secondary gets wider remaining width 717");
+        check(sequence.getWidth() > 800 - 136 - 19, "vertical secondary gets more width than wide");
+        eq(44, sequence.getHeight(), "10 slots fit one vertical row (colsVert=10)");
+        eq(260, panel.contentHeightForWidth(800), "body height max(main 260, seq 44) = 260");
+        eq(260, panel.getPreferredSize().height, "panel preferred height 260 in vertical");
+        eq(0, sequence.getSlots().get(9).getY(), "empty slot last in vertical single row");
+        eq(9 * (64 + 8), sequence.getSlots().get(9).getX(), "empty slot last at column 9 of wider secondary");
+
+        // Детерминированное правило без осцилляции: повторные раскладки не меняют ориентацию.
+        for (int repeat = 0; repeat < 6; repeat++) {
+            panel.setSize(800, 260);
+            layoutTree(panel);
+            eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "no oscillation stays vertical #" + repeat);
+            eq(64, main.getWidth(), "vertical width stable #" + repeat);
+            eq(260, main.getHeight(), "vertical height stable #" + repeat);
+        }
+        setSecondaryCount(sequence, empty, 8); // back to 9 slots -> fits wide line -> wide again
+        panel.setSize(800, 152);
+        layoutTree(panel);
+        eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "back to wide when slots <= colsWide");
+        eq(136, main.getWidth(), "wide width restored 136");
+        eq(152, main.getHeight(), "wide height restored 152");
+        for (int repeat = 0; repeat < 4; repeat++) {
+            layoutTree(panel);
+            eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "no oscillation stays wide #" + repeat);
+        }
+
+        // Изменение ширины карточки меняет порог: узко vertical, шире снова wide.
+        setSecondaryCount(sequence, empty, 3); // 4 slots
+        panel.setSize(400, 260);
+        layoutTree(panel);
+        // at 400 colsWide=(400-155+8)/72=3 -> 4 > 3 -> vertical
+        eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "width 400: 4 slots force vertical");
+        eq(64, main.getWidth(), "width 400 vertical main width 64");
+        panel.setSize(700, 152);
+        layoutTree(panel);
+        // at 700 colsWide=(700-155+8)/72=7 -> 4 <= 7 -> wide
+        eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "width 700: 4 slots fit wide -> wide");
+        eq(136, main.getWidth(), "width 700 wide main width 136");
+
+        // Много цветов: vertical остаётся vertical, даже если вертикальный режим требует несколько строк.
+        setSecondaryCount(sequence, empty, 30); // 31 slots
+        panel.setSize(400, 400);
+        layoutTree(panel);
+        eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "31 slots narrow stay vertical (multi-row)");
+        // vertical at 400 -> seqW=400-64-19=317 -> cols=4 -> rows=8 -> 8*44+7*10=422
+        eq(4, CapacityOrientationStrategy.columnsForAvailable(400 - 64 - 19), "vertical capacity at 400 is 4");
+        eq(422, panel.contentHeightForWidth(400), "31 slots at width 400 wrap to 422 high body");
+        eq(422, sequence.getHeight(), "sequence height 422 after layout");
+        eq(260, main.getHeight(), "vertical main height 260 not clipped by taller sequence");
+        eq(422, panel.getPreferredSize().height, "panel wrap height follows taller secondary grid");
+        panel.setSize(800, 280);
+        layoutTree(panel);
+        eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "31 slots wide still vertical");
+        eq(260, panel.contentHeightForWidth(800), "31 slots at 800: seq rows 4 (206) < main 260 -> body 260");
+        eq(206, sequence.getHeight(), "31 slots at 800 vertical sequence height 4 rows = 206");
+    }
+
+    private void testSelectedColorsCardIntegration() throws IOException {
+        Harness h = freshWithState(st -> {
+            for (int i = 0; i < 12; i++) {
+                st.addSelected(PALETTE_SERVICE.all().get(i));
+            }
+        });
+        try {
+            SelectedColorsCard card = new SelectedColorsCard(h.controller);
+            SelectedColorsPanel panel = findComponent(card, SelectedColorsPanel.class);
+            MainColorsContainer main = findComponent(card, MainColorsContainer.class);
+            ColorSequence sequence = findComponent(card, ColorSequence.class);
+            check(panel != null && main != null && sequence != null, "card hosts coordinator, main roles and sequence");
+            check(panel.mainColors() == main && panel.sequence() == sequence, "coordinator owns both containers");
+
+            card.setSize(1210, 600);
+            layoutTree(card);
+            eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "wide card keeps main roles wide");
+            eq(136, main.getWidth(), "card wide main width 136");
+            eq(152, main.getHeight(), "card wide main height 152");
+            eq(19, sequence.getX() - (main.getX() + main.getWidth()), "card gap main->sequence = 19 px");
+            check(sequence.getWidth() > 0, "secondary sequence gets width in card");
+            int prefHeightWide = card.getPreferredSize().height;
+
+            ColorPickerViewModel vm = h.controller.viewModel();
+            card.render(vm);
+            for (MainColorRole role : MainColorRole.values()) {
+                ColorSlot slot = main.slotFor(role);
+                check(slot.getColor().sameRgb(PALETTE_SERVICE.all().get(6)), "role slot shows state color " + role.code());
+                check(!slot.isSelected(), "no role outline initially " + role.code());
+            }
+            h.controller.onMainSwatchClicked(MainColorRole.LAPLACIAN);
+            h.controller.onPickerColorChanged(AppColor.rgb(17, 34, 51), 210f, 60f, 80f);
+            vm = h.controller.viewModel();
+            card.render(vm);
+            check(main.slotFor(MainColorRole.LAPLACIAN).isSelected(), "clicked role outlined in card");
+            check(!main.slotFor(MainColorRole.BACKLIGHT).isSelected(), "other role not outlined");
+            check(main.slotFor(MainColorRole.LAPLACIAN).getColor().sameRgb(AppColor.rgb(17, 34, 51)),
+                    "edited role slot color updated");
+            check(main.slotFor(MainColorRole.BACKLIGHT).getColor().sameRgb(PALETTE_SERVICE.all().get(6)),
+                    "BACKLIGHT slot unchanged by LAPLACIAN edit");
+
+            // Сужаем карточку: при 13 слотах и ширине 820 порог wide-строки 8 -> vertical, высота растёт.
+            card.setSize(820, 600);
+            layoutTree(card);
+            eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "narrow card switches roles to vertical");
+            eq(64, main.getWidth(), "vertical card main width 64");
+            eq(260, main.getHeight(), "vertical card main height 260");
+            eq(19, sequence.getX() - (main.getX() + main.getWidth()), "vertical gap still 19 px");
+            check(sequence.getWidth() > 0, "secondary sequence keeps width in vertical");
+            eq(260, panel.getPreferredSize().height, "panel wrap height 260 in vertical");
+            int prefHeightVertical = card.getPreferredSize().height;
+            check(prefHeightVertical > prefHeightWide, "card wrap height grows in vertical: "
+                    + prefHeightWide + " -> " + prefHeightVertical);
+            check(prefHeightVertical >= 260 + 24 + 10, "card wrap height includes vertical main height 260 + header/insets: "
+                    + prefHeightVertical);
+            eq(prefHeightVertical, card.getPreferredSize().height, "card preferred height stays wrap height in vertical");
+
+            card.setSize(1210, 600);
+            layoutTree(card);
+            eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "widened card returns roles to wide");
+            eq(136, main.getWidth(), "wide main width restored 136");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private static <T> T findComponent(Container root, Class<T> type) {
+        if (type.isInstance(root)) {
+            return type.cast(root);
+        }
+        for (Component child : root.getComponents()) {
+            if (child instanceof Container nested) {
+                T found = findComponent(nested, type);
+                if (found != null) {
+                    return found;
+                }
+            } else if (type.isInstance(child)) {
+                return type.cast(child);
+            }
+        }
+        return null;
     }
 
     private void testPaletteStripWidth() {
@@ -279,19 +685,21 @@ public final class PresentationSelfTest extends TestSuite {
         check((render(small).getRGB(small.getWidth() / 2, 1) & 0xFFFFFF) == bg,
                 "inactive secondary ColorSlot has no outline");
 
-        ColorSlot big = ColorSlot.main(gray, null);
-        big.setSize(ColorSlot.MAIN_W, ColorSlot.MAIN_H);
-        BufferedImage idleBig = render(big);
-        int bigBg = idleBig.getRGB(big.getWidth() / 2, 2) & 0xFFFFFF;
-        big.setSelected(true);
-        BufferedImage activeBig = render(big);
-        int bigEdge = activeBig.getRGB(big.getWidth() / 2, 2);
-        check((bigEdge & 0xFFFFFF) != bigBg, "selected main ColorSlot must show outline");
-        check(isLightBlueIce(bigEdge), "main outline must be clean light-blue ICE, got " + hexColor(bigEdge));
-        checkNoPink(activeBig, "main outline");
-        big.setSelected(false);
-        check((render(big).getRGB(big.getWidth() / 2, 2) & 0xFFFFFF) == bigBg,
-                "inactive main ColorSlot has no outline");
+        ColorSlot roleSlot = ColorSlot.main(MainColorRole.BACKLIGHT, gray, null);
+        roleSlot.setSize(ColorSlot.MAIN_W, ColorSlot.MAIN_H);
+        eq(64, roleSlot.getPreferredSize().width, "role main slot preferred width 64");
+        eq(44, roleSlot.getPreferredSize().height, "role main slot preferred height 44");
+        BufferedImage idleRole = render(roleSlot);
+        int roleBg = idleRole.getRGB(roleSlot.getWidth() / 2, 1) & 0xFFFFFF;
+        roleSlot.setSelected(true);
+        BufferedImage activeRole = render(roleSlot);
+        int roleEdge = activeRole.getRGB(roleSlot.getWidth() / 2, 1);
+        check((roleEdge & 0xFFFFFF) != roleBg, "selected role main ColorSlot must show outline");
+        check(isLightBlueIce(roleEdge), "role main outline must be clean light-blue ICE, got " + hexColor(roleEdge));
+        checkNoPink(activeRole, "role main outline");
+        roleSlot.setSelected(false);
+        check((render(roleSlot).getRGB(roleSlot.getWidth() / 2, 1) & 0xFFFFFF) == roleBg,
+                "inactive role main ColorSlot has no outline");
 
         ColorSlot empty = ColorSlot.empty(() -> { }, () -> { }, () -> { });
         empty.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
@@ -935,7 +1343,8 @@ public final class PresentationSelfTest extends TestSuite {
         public void render(ColorPickerViewModel viewModel) {
             lastVm = viewModel;
             renders++;
-            card.showEditedColor(viewModel.editedColor(), viewModel.hsv());
+            card.showEditedColor(viewModel.editedColor(), viewModel.hsv(),
+                    viewModel.editingMain() ? viewModel.activeMainRole() : null);
         }
 
         @Override
@@ -1155,6 +1564,17 @@ public final class PresentationSelfTest extends TestSuite {
         try {
             ColorPickerViewModel vm = h.controller.viewModel();
             eq(PALETTE_SERVICE.all().get(0), vm.mainColor(), "default main A1");
+            eq(5, vm.mainColors().size(), "vm has 5 main role views");
+            eq(List.of(MainColorRole.values()), vm.mainColors().stream().map(ColorPickerViewModel.MainColorView::role).toList(),
+                    "main role views ordered");
+            for (ColorPickerViewModel.MainColorView view : vm.mainColors()) {
+                eq(PALETTE_SERVICE.all().get(0), view.color(), "default role color A1 " + view.role().code());
+                eq(view.role().glyph(), view.glyph(), "role view glyph " + view.role().code());
+                eq(view.role().title(), view.title(), "role view title " + view.role().code());
+                check(!view.selected(), "role not selected at start " + view.role().code());
+            }
+            eq(MainColorRole.BACKLIGHT, vm.activeMainRole(), "active main role BACKLIGHT at start");
+            check(vm.editingMain(), "initial edit target is active main role");
             check(vm.selectedColors().isEmpty(), "selected empty");
             check(!vm.mainSelected(), "main not selected at start");
             eq(-1, vm.selectedSmallIndex(), "small index none at start");
@@ -1178,6 +1598,9 @@ public final class PresentationSelfTest extends TestSuite {
         try {
             ColorPickerViewModel vm = existing.controller.viewModel();
             eq(PALETTE_SERVICE.all().get(6), vm.mainColor(), "loaded main B1");
+            for (ColorPickerViewModel.MainColorView view : vm.mainColors()) {
+                eq(PALETTE_SERVICE.all().get(6), view.color(), "loaded role B1 " + view.role().code());
+            }
             eq(2, vm.selectedColors().size(), "loaded selected 2");
             check(!vm.mainSelected(), "existing file: no auto selection");
             eq(-1, vm.selectedSmallIndex(), "existing file: no auto small selection");
@@ -1285,7 +1708,8 @@ public final class PresentationSelfTest extends TestSuite {
             eq(b1, h.controller.viewModel().editedColor(), "main click makes main editable");
             eq(saves0, h.repo.saves, "big click does not write file");
             eq(StatusMessage.Level.INFO, h.view.lastStatus.level(), "big click info status");
-            check(h.view.lastStatus.text().contains("Выделен основной цвет"), "big click status text");
+            check(h.view.lastStatus.text().contains("Выделен основной слот «Нижняя подсветка»"),
+                    "big click status text: " + h.view.lastStatus.text());
 
             h.controller.onSelectedSwatchClicked(0);
             ColorPickerViewModel vm = h.controller.viewModel();
@@ -1370,7 +1794,7 @@ public final class PresentationSelfTest extends TestSuite {
             eq("#010203", vm.editedColor().hex(), "edited target is main");
             eq("B1", vm.selectedColors().get(1).code, "selected slot stays B1 while main edited");
             eq(saves0 + 4, h.repo.saves, "main edit persisted");
-            check(h.view.lastStatus.text().contains("Текущий цвет: Пользовательский #010203"), "main edit status action");
+            check(h.view.lastStatus.text().contains("Нижняя подсветка: Пользовательский #010203"), "main edit status action");
         } finally {
             deleteTree(tmpDir(h));
         }
@@ -1384,7 +1808,7 @@ public final class PresentationSelfTest extends TestSuite {
             h.controller.onHexSubmitted("112233");
             eq("#112233", h.controller.viewModel().mainColor().hex(), "HEX valid sets main");
             eq(saves + 1, h.repo.saves, "HEX valid persists");
-            check(h.view.lastStatus.text().contains("Текущий цвет: Пользовательский #112233"), "HEX valid status");
+            check(h.view.lastStatus.text().contains("Нижняя подсветка: Пользовательский #112233"), "HEX valid status");
 
             h.controller.onHexSubmitted("zzz");
             eq("#112233", h.controller.viewModel().mainColor().hex(), "bad HEX keeps previous color");
@@ -1769,5 +2193,284 @@ public final class PresentationSelfTest extends TestSuite {
         } finally {
             deleteTree(tmpDir(h));
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void testControllerRoles() throws IOException {
+        Harness h = freshWithState(st -> {
+            st.setMainColor(MainColorRole.BACKLIGHT, PALETTE_SERVICE.all().get(6));
+            st.setMainColor(MainColorRole.INFINITY, PALETTE_SERVICE.all().get(1));
+            st.setMainColor(MainColorRole.CLOSED_DOUBLE_INTEGRAL, PALETTE_SERVICE.all().get(12));
+            st.setMainColor(MainColorRole.LAPLACIAN, PALETTE_SERVICE.all().get(18));
+            st.setMainColor(MainColorRole.PARTIAL_DERIVATIVE, PALETTE_SERVICE.all().get(5));
+            st.addSelected(PALETTE_SERVICE.all().get(0));
+            st.addSelected(PALETTE_SERVICE.all().get(7));
+        });
+        try {
+            AppColor b1 = PALETTE_SERVICE.all().get(6);
+            AppColor a2 = PALETTE_SERVICE.all().get(1);
+            AppColor c1 = PALETTE_SERVICE.all().get(12);
+            AppColor d1 = PALETTE_SERVICE.all().get(18);
+            AppColor a6 = PALETTE_SERVICE.all().get(5);
+            AppColor a1 = PALETTE_SERVICE.all().get(0);
+            AppColor b2 = PALETTE_SERVICE.all().get(7);
+            int[] pickedRgb = HsvColor.hsvToRgb(210f, 0.6f, 0.8f);
+            AppColor picked = AppColor.rgb(pickedRgb[0], pickedRgb[1], pickedRgb[2]);
+
+            ColorPickerCard card = new ColorPickerCard(h.controller);
+            CardView cv = new CardView(card);
+            h.controller.attachView(cv);
+            List<HexagonalColorPicker> hexes = new ArrayList<>();
+            collectComponents(card, HexagonalColorPicker.class, hexes);
+            List<ColorPickerPanel> rects = new ArrayList<>();
+            collectComponents(card, ColorPickerPanel.class, rects);
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(card, JTextField.class, fields);
+            List<javax.swing.JLabel> labels = new ArrayList<>();
+            collectComponents(card, javax.swing.JLabel.class, labels);
+            HexagonalColorPicker hex = hexes.get(0);
+            ColorPickerPanel rect = rects.get(0);
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            JTextField rField = fieldByTooltip(fields, "Канал R");
+            JTextField gField = fieldByTooltip(fields, "Канал G");
+            JTextField bField = fieldByTooltip(fields, "Канал B");
+            JTextField hField = fieldByTooltip(fields, "Оттенок H");
+            check(hexField != null && rField != null && gField != null && bField != null && hField != null,
+                    "role test fields found");
+            int saves0 = h.repo.saves;
+
+            h.controller.onMainSwatchClicked(MainColorRole.INFINITY);
+            ColorPickerViewModel vm = h.controller.viewModel();
+            eq(MainColorRole.INFINITY, vm.activeMainRole(), "clicked role INFINITY active");
+            check(vm.mainSelected(), "MAIN selected after role click");
+            check(vm.mainRoleSelected(MainColorRole.INFINITY), "INFINITY role outline flag true");
+            check(!vm.mainRoleSelected(MainColorRole.BACKLIGHT), "BACKLIGHT role outline flag false");
+            check(!vm.mainRoleSelected(MainColorRole.LAPLACIAN), "LAPLACIAN role outline flag false");
+            eq(a2, vm.editedColor(), "edited color is INFINITY role color A2");
+            eq(a2, vm.mainColor(), "legacy mainColor accessor returns active role color");
+            check(hex.selectedColor().sameRgb(a2) && rect.selectedColor().sameRgb(a2),
+                    "both pickers show INFINITY role color");
+            eq(a2.hex(), hexField.getText(), "HEX field shows INFINITY role color");
+            check(statusContains(labels, "Бесконечность"), "card subtitle shows role title when main role targeted");
+            eq(saves0, h.repo.saves, "role click does not persist");
+            eq(StatusMessage.Level.INFO, cv.lastStatus.level(), "role click INFO status");
+            check(cv.lastStatus.text().contains("Бесконечность"), "role click status carries role title: "
+                    + cv.lastStatus.text());
+
+            h.controller.onPickerColorChanged(picked, 210f, 60f, 80f);
+            vm = h.controller.viewModel();
+            eq(picked, vm.mainView(MainColorRole.INFINITY).color(), "picker edit updates INFINITY role");
+            eq(b1, vm.mainView(MainColorRole.BACKLIGHT).color(), "BACKLIGHT unchanged by INFINITY edit");
+            eq(c1, vm.mainView(MainColorRole.CLOSED_DOUBLE_INTEGRAL).color(), "CLOSED unchanged");
+            eq(d1, vm.mainView(MainColorRole.LAPLACIAN).color(), "LAPLACIAN unchanged");
+            eq(a6, vm.mainView(MainColorRole.PARTIAL_DERIVATIVE).color(), "PARTIAL unchanged");
+            eq(List.of(a1, b2), vm.selectedColors(), "selected list unchanged by role edit");
+            eq(saves0 + 1, h.repo.saves, "role edit persists immediately");
+            check(hex.selectedColor().sameRgb(picked) && rect.selectedColor().sameRgb(picked),
+                    "both pickers synced after role edit");
+            check(cv.lastStatus.text().contains("Бесконечность: Пользовательский " + picked.hex()),
+                    "role edit status carries role title: " + cv.lastStatus.text());
+            Map<String, Object> json = readJson(h.file);
+            eq("#481173", ((Map<String, Object>) json.get("main_color")).get("hex"),
+                    "main_color mirror stays BACKLIGHT B1 after INFINITY edit");
+            eq(picked.hex(), roleNode(json, MainColorRole.INFINITY).get("hex"), "INFINITY persisted in main_colors");
+            eq("#481173", roleNode(json, MainColorRole.BACKLIGHT).get("hex"), "BACKLIGHT persisted B1");
+            eq("#007FFF", roleNode(json, MainColorRole.CLOSED_DOUBLE_INTEGRAL).get("hex"), "CLOSED persisted C1");
+
+            h.controller.onHexSubmitted("#123456");
+            vm = h.controller.viewModel();
+            eq("#123456", vm.mainView(MainColorRole.INFINITY).color().hex(), "HEX edits active INFINITY role");
+            eq(b1, vm.mainView(MainColorRole.BACKLIGHT).color(), "HEX edit keeps BACKLIGHT");
+            eq(saves0 + 2, h.repo.saves, "HEX role edit persists");
+            check(hex.selectedColor().sameRgb(AppColor.rgb(18, 52, 86))
+                    && rect.selectedColor().sameRgb(AppColor.rgb(18, 52, 86)),
+                    "HEX role edit updates both pickers");
+            eq("18", rField.getText(), "R field synced for role edit");
+            eq("52", gField.getText(), "G field synced for role edit");
+            eq("86", bField.getText(), "B field synced for role edit");
+            check(cv.lastStatus.text().contains("Бесконечность: Пользовательский #123456"),
+                    "HEX role status carries role title");
+            json = readJson(h.file);
+            eq("#123456", roleNode(json, MainColorRole.INFINITY).get("hex"), "INFINITY HEX persisted");
+            eq("#481173", ((Map<String, Object>) json.get("main_color")).get("hex"), "main_color mirror still B1");
+
+            h.controller.onMainSwatchClicked(MainColorRole.LAPLACIAN);
+            vm = h.controller.viewModel();
+            eq(MainColorRole.LAPLACIAN, vm.activeMainRole(), "LAPLACIAN active");
+            check(vm.mainRoleSelected(MainColorRole.LAPLACIAN), "LAPLACIAN outlined");
+            check(!vm.mainRoleSelected(MainColorRole.INFINITY), "INFINITY outline cleared");
+            eq(d1, vm.editedColor(), "edited color is LAPLACIAN role color D1");
+            check(hex.selectedColor().sameRgb(d1) && rect.selectedColor().sameRgb(d1),
+                    "pickers synced to LAPLACIAN role color");
+            eq(d1.hex(), hexField.getText(), "HEX field synced to LAPLACIAN role color");
+            check(Math.abs(hex.selectedHsv().hue() - rect.selectedHsv().hue()) < 1e-2f,
+                    "both pickers share hue after role switch");
+            eq(saves0 + 2, h.repo.saves, "role switch does not persist");
+            check(statusContains(labels, "Лапласиан"), "subtitle switches to LAPLACIAN role");
+            check(cv.lastStatus.text().contains("Лапласиан"), "role click status for LAPLACIAN");
+
+            h.controller.onPaletteSwatchClicked(b2);
+            vm = h.controller.viewModel();
+            eq(b2, vm.mainView(MainColorRole.LAPLACIAN).color(), "palette click edits active LAPLACIAN role");
+            eq(AppColor.rgb(18, 52, 86), vm.mainView(MainColorRole.INFINITY).color(), "INFINITY stays edited color");
+            eq(b1, vm.mainView(MainColorRole.BACKLIGHT).color(), "BACKLIGHT stays B1");
+            eq(List.of(a1, b2), vm.selectedColors(), "palette role edit keeps selected list");
+            eq(saves0 + 3, h.repo.saves, "palette role edit persists");
+            check(hex.selectedColor().sameRgb(b2) && rect.selectedColor().sameRgb(b2),
+                    "palette role edit syncs both pickers");
+            check(cv.lastStatus.text().contains("Лапласиан: B2 · Маджента WB"), "palette role status title: "
+                    + cv.lastStatus.text());
+            json = readJson(h.file);
+            eq("#CB11AB", roleNode(json, MainColorRole.LAPLACIAN).get("hex"), "LAPLACIAN palette edit persisted");
+            eq("#123456", roleNode(json, MainColorRole.INFINITY).get("hex"), "INFINITY persisted separate");
+            eq("#481173", ((Map<String, Object>) json.get("main_color")).get("hex"), "main_color mirror untouched");
+
+            h.controller.onSelectedSwatchClicked(0);
+            vm = h.controller.viewModel();
+            eq(0, vm.selectedSmallIndex(), "small slot selected");
+            check(!vm.mainSelected(), "MAIN outline cleared when SMALL selected");
+            eq(a1, vm.editedColor(), "edited color is selected small slot A1");
+            check(!vm.editingMain(), "SMALL is not main target");
+            check(hex.selectedColor().sameRgb(a1) && rect.selectedColor().sameRgb(a1),
+                    "pickers synced to selected small slot");
+            eq(MainColorRole.LAPLACIAN, vm.activeMainRole(), "last main role remembered while SMALL selected");
+            h.controller.onMainSwatchClicked(MainColorRole.LAPLACIAN);
+            vm = h.controller.viewModel();
+            eq(b2, vm.editedColor(), "returning to LAPLACIAN role shows its edited color B2");
+            check(hex.selectedColor().sameRgb(b2) && rect.selectedColor().sameRgb(b2),
+                    "pickers synced back to role after SMALL");
+            check(cv.lastStatus.text().contains("Лапласиан"), "role click after SMALL status");
+            h.controller.onMainSwatchClicked(null);
+            eq(MainColorRole.LAPLACIAN, h.controller.viewModel().activeMainRole(), "null role click ignored");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void testControllerRolePendingAndAdd() throws IOException {
+        Harness h = freshWithState(st -> {
+            st.setMainColor(MainColorRole.BACKLIGHT, PALETTE_SERVICE.all().get(6));
+            st.setMainColor(MainColorRole.INFINITY, PALETTE_SERVICE.all().get(1));
+            st.setMainColor(MainColorRole.CLOSED_DOUBLE_INTEGRAL, PALETTE_SERVICE.all().get(12));
+            st.setMainColor(MainColorRole.LAPLACIAN, PALETTE_SERVICE.all().get(18));
+            st.replaceSelected(List.of());
+        });
+        try {
+            AppColor b1 = PALETTE_SERVICE.all().get(6);
+            AppColor a2 = PALETTE_SERVICE.all().get(1);
+            AppColor c1 = PALETTE_SERVICE.all().get(12);
+            AppColor d1 = PALETTE_SERVICE.all().get(18);
+            AppColor custom = AppColor.rgb(17, 34, 51);
+            int saves = h.repo.saves;
+
+            h.controller.onMainSwatchClicked(MainColorRole.INFINITY);
+            eq(a2, h.controller.viewModel().editedColor(), "INFINITY role editable");
+            int savesBefore = h.repo.saves;
+            h.controller.onEmptySlotSelected();
+            ColorPickerViewModel vm = h.controller.viewModel();
+            check(vm.newSlotSelected(), "NEW selected");
+            eq(a2, vm.pendingColor(), "empty list pending starts from active role INFINITY color A2, not BACKLIGHT B1");
+            eq(savesBefore, h.repo.saves, "pending select does not persist");
+            eq(a2, vm.editedColor(), "pending color is edit target");
+
+            h.controller.onPickerColorChanged(custom, 210f, 60f, 80f);
+            vm = h.controller.viewModel();
+            eq(custom, vm.pendingColor(), "pending edit updates pending only");
+            eq(a2, vm.mainView(MainColorRole.INFINITY).color(), "pending edit keeps INFINITY role color");
+            eq(b1, vm.mainView(MainColorRole.BACKLIGHT).color(), "pending edit keeps BACKLIGHT color");
+            eq(savesBefore, h.repo.saves, "pending edit does not persist");
+
+            h.controller.onEmptySlotRightClicked();
+            vm = h.controller.viewModel();
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "cancel -> NONE");
+            eq(MainColorRole.INFINITY, vm.activeMainRole(), "active role remembered as INFINITY after NONE");
+            eq(a2, vm.editedColor(), "NONE edit target returns to last active role INFINITY color A2");
+            check(h.view.lastStatus.text().contains("отменено") && h.view.lastStatus.text().contains("Бесконечность"),
+                    "cancel status names active role: " + h.view.lastStatus.text());
+            eq(savesBefore, h.repo.saves, "cancel does not persist");
+
+            h.controller.onAddCurrentClicked();
+            vm = h.controller.viewModel();
+            eq(List.of(a2), vm.selectedColors(), "Add button adds active role INFINITY color A2");
+            eq(savesBefore + 1, h.repo.saves, "add active role persists");
+            check(h.view.lastStatus.text().contains("роль «Бесконечность»"), "add status names active role: "
+                    + h.view.lastStatus.text());
+            h.controller.onAddCurrentClicked();
+            eq(1, h.view.beeps, "duplicate active role color beeps");
+            eq(1, vm.selectedColors().size(), "duplicate active role color not added");
+            eq(savesBefore + 1, h.repo.saves, "duplicate add does not persist");
+
+            h.controller.onMainSwatchClicked(MainColorRole.CLOSED_DOUBLE_INTEGRAL);
+            h.controller.onEmptySlotSelected();
+            vm = h.controller.viewModel();
+            eq(a2, vm.pendingColor(), "non-empty list pending starts from last selected A2, not active role C1");
+            h.controller.onEmptySlotRightClicked();
+
+            h.controller.onAddCurrentClicked();
+            vm = h.controller.viewModel();
+            eq(List.of(a2, c1), vm.selectedColors(), "add active CLOSED role color C1 at end");
+            eq(savesBefore + 2, h.repo.saves, "second active role add persists");
+
+            h.controller.onSelectedSwatchClicked(0);
+            h.controller.onPickerColorChanged(custom, 210f, 60f, 80f);
+            vm = h.controller.viewModel();
+            eq(List.of(custom, c1), vm.selectedColors(), "small slot edited to custom");
+            eq(b1, vm.mainView(MainColorRole.BACKLIGHT).color(), "small edit keeps BACKLIGHT B1");
+            eq(a2, vm.mainView(MainColorRole.INFINITY).color(), "small edit keeps INFINITY A2");
+            eq(MainColorRole.CLOSED_DOUBLE_INTEGRAL, vm.activeMainRole(), "active role stays CLOSED in SMALL");
+            h.controller.onAddCurrentClicked();
+            eq(2, h.view.beeps, "active CLOSED color C1 duplicate rejected even while SMALL custom edited");
+            eq(savesBefore + 3, h.repo.saves, "small edit persisted; duplicate add no persist");
+
+            h.controller.onClearClicked();
+            eq(savesBefore + 4, h.repo.saves, "clear persists");
+            h.controller.onMainSwatchClicked(MainColorRole.CLOSED_DOUBLE_INTEGRAL);
+            h.controller.onEmptySlotSelected();
+            vm = h.controller.viewModel();
+            eq(c1, vm.pendingColor(), "empty list pending starts from active CLOSED role color C1");
+            h.controller.onEmptySlotRightClicked();
+
+            h.controller.onMainSwatchClicked(MainColorRole.LAPLACIAN);
+            h.controller.onBigSwatchClicked();
+            vm = h.controller.viewModel();
+            eq(MainColorRole.LAPLACIAN, vm.activeMainRole(), "legacy big click selects last active role");
+            check(vm.mainRoleSelected(MainColorRole.LAPLACIAN), "legacy big click outlines LAPLACIAN");
+            eq(d1, vm.editedColor(), "legacy big click edits active LAPLACIAN color D1");
+            eq(savesBefore + 4, h.repo.saves, "legacy big click does not persist");
+
+            Map<String, Object> json = readJson(h.file);
+            eq("#481173", ((Map<String, Object>) json.get("main_color")).get("hex"),
+                    "main_color mirror remains BACKLIGHT B1");
+            eq("#007FFF", roleNode(json, MainColorRole.CLOSED_DOUBLE_INTEGRAL).get("hex"),
+                    "CLOSED role persisted in main_colors");
+            eq("#00F0FF", roleNode(json, MainColorRole.INFINITY).get("hex"),
+                    "INFINITY role persisted in main_colors");
+            eq(0, ((List<Object>) json.get("selected_colors")).size(), "clear persisted empty selected");
+            eq(saves, savesBefore, "sanity: saves counter initial");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private static boolean statusContains(List<javax.swing.JLabel> labels, String text) {
+        for (javax.swing.JLabel label : labels) {
+            if (label.getText() != null && label.getText().contains(text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> roleNode(Map<String, Object> root, MainColorRole role) {
+        List<Object> nodes = (List<Object>) root.get("main_colors");
+        for (Object nodeObj : nodes) {
+            Map<String, Object> node = (Map<String, Object>) nodeObj;
+            if (role.code().equals(node.get("role"))) {
+                return node;
+            }
+        }
+        throw new AssertionError("role node not found: " + role.code());
     }
 }

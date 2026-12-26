@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,11 +13,14 @@ import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /**
  * Маппинг домен ↔ JSON-документ схемы {@code macstudio.colorpicker.colors}.
- * Формат и поля совместимы с прежним colors.json; палитра всегда пишется как [].
+ * Формат хранит 5 основных цветов по ролям в {@code main_colors} и по совместимости
+ * дублирует цвет роли BACKLIGHT в {@code main_color}; палитра всегда пишется как [].
+ * При чтении старого файла без {@code main_colors} legacy {@code main_color} присваивается всем 5 ролям.
  */
 public final class ColorJsonMapper {
     public static final String SCHEMA = "macstudio.colorpicker.colors";
@@ -60,7 +64,15 @@ public final class ColorJsonMapper {
         root.put("cycle", cycle);
 
         root.put("palette", new ArrayList<>());
-        root.put("main_color", colorNode(state.getMainColor(), false, 0));
+
+        List<Object> mainColors = new ArrayList<>();
+        for (MainColorRole role : MainColorRole.values()) {
+            mainColors.add(mainRoleNode(role, state.getMainColor(role)));
+        }
+        root.put("main_colors", mainColors);
+
+        // Зеркало BACKLIGHT для обратной совместимости старых читателей и резервного назначения.
+        root.put("main_color", colorNode(state.getMainColor(MainColorRole.BACKLIGHT), false, 0));
 
         List<Object> selectedNodes = new ArrayList<>();
         for (int i = 0; i < selected.size(); i++) {
@@ -88,15 +100,38 @@ public final class ColorJsonMapper {
         return Json.stringify(buildDocument(state));
     }
 
-    /** Восстанавливает агрегат состояния из разобранного JSON-документа. */
+    /** Восстанавливает агрегат состояния из разобранного JSON-документа (с миграцией legacy main_color). */
     public ColorState readState(Object rootObj) {
         if (!(rootObj instanceof Map<?, ?> root)) {
             throw new StorageException("Ожидался JSON-объект в корне файла");
         }
-        AppColor main = readColor(root.get("main_color"));
-        if (main == null) {
-            main = paletteService.defaultColor();
+        AppColor legacy = readColor(root.get("main_color"));
+        AppColor fallback = legacy != null ? legacy : paletteService.defaultColor();
+
+        EnumMap<MainColorRole, AppColor> mainColors = new EnumMap<>(MainColorRole.class);
+        Object mainColorsObj = root.get("main_colors");
+        if (mainColorsObj instanceof List<?> list) {
+            for (Object item : list) {
+                if (!(item instanceof Map<?, ?> node)) {
+                    continue;
+                }
+                Object roleObj = node.get("role");
+                MainColorRole role = roleObj instanceof String s ? MainColorRole.fromCode(s) : null;
+                if (role == null) {
+                    continue;
+                }
+                AppColor c = readColor(node);
+                if (c != null) {
+                    mainColors.put(role, c);
+                }
+            }
         }
+        for (MainColorRole role : MainColorRole.values()) {
+            if (!mainColors.containsKey(role)) {
+                mainColors.put(role, fallback);
+            }
+        }
+
         List<AppColor> selected = new ArrayList<>();
         Object selectedObj = root.get("selected_colors");
         if (selectedObj instanceof List<?> list) {
@@ -107,9 +142,21 @@ public final class ColorJsonMapper {
                 }
             }
         }
-        ColorState state = new ColorState(main);
+        ColorState state = new ColorState(mainColors);
         state.replaceSelected(selected);
         return state;
+    }
+
+    private Map<String, Object> mainRoleNode(MainColorRole role, AppColor c) {
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("role", role.code());
+        node.put("role_name", role.title());
+        node.put("glyph", role.glyph());
+        node.put("code", c.code);
+        node.put("name", c.displayName());
+        node.put("rgb", rgbList(c));
+        node.put("hex", c.hex());
+        return node;
     }
 
     private Map<String, Object> colorNode(AppColor c, boolean withPosition, int position) {

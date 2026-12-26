@@ -36,6 +36,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private boolean enforcingMinimum;
     private int minimumWindowWidth;
     private int minimumWindowHeight;
+    private int decorationWidth;
+    private int decorationHeight;
+    private int baseMinimumWindowWidth;
 
     public ColorPickerFrame(ColorPickerController controller) {
         super("Mac Studio · Color Picker — цвета 44 окон");
@@ -83,16 +86,22 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         if (decoW == 0) {
             decoW = getInsets().left + getInsets().right;
         }
+        if (decoH == 0) {
+            decoH = getInsets().top + getInsets().bottom;
+        }
+        decorationWidth = decoW;
+        decorationHeight = decoH;
         int contentMinW = Math.max(centerPanel.getPreferredSize().width, headerPanel.getPreferredSize().width);
         root.setSize(contentMinW, Math.max(root.getHeight(), root.getPreferredSize().height));
         root.validate();
         int contentMinH = root.getPreferredSize().height;
         minimumWindowWidth = contentMinW + decoW;
         minimumWindowHeight = contentMinH + decoH;
+        baseMinimumWindowWidth = minimumWindowWidth;
         setMinimumSize(new Dimension(minimumWindowWidth, minimumWindowHeight));
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
         int w = Math.max(minimumWindowWidth, Math.min(1480, screen.width - 40));
-        int h = Math.max(minimumWindowHeight, Math.min(940, screen.height - 70));
+        int h = Math.max(minimumWindowHeight, Math.min(956, screen.height - 70));
         setSize(w, h);
         setLocationRelativeTo(null);
         addComponentListener(new ComponentAdapter() {
@@ -129,12 +138,14 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             if (rootW <= 0 || rootH <= 0) {
                 return;
             }
-            int decoW = Math.max(0, getWidth() - rootW);
-            int decoH = Math.max(0, getHeight() - rootH);
+            // Размер декораций фиксируется при создании окна: вычисление (height окна − height корня)
+            // во время динамического роста окна даёт устаревшую высоту корня и раздувает минимум.
+            int decoW = decorationWidth;
+            int decoH = decorationHeight;
             int contentMinW = Math.max(centerPanel.getPreferredSize().width, headerPanel.getPreferredSize().width);
             int prefH = rootPanel.getPreferredSize().height;
-            int minW = Math.max(minimumWindowWidth, contentMinW + decoW);
-            int minH = Math.max(minimumWindowHeight, prefH + decoH);
+            int minW = Math.max(baseMinimumWindowWidth, contentMinW + decoW);
+            int minH = prefH + decoH;
             Dimension min = new Dimension(minW, minH);
             minimumWindowWidth = min.width;
             minimumWindowHeight = min.height;
@@ -193,13 +204,14 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         if (vm == null) {
             return;
         }
-        colorPickerCard.showEditedColor(vm.editedColor(), vm.hsv());
+        colorPickerCard.showEditedColor(vm.editedColor(), vm.hsv(),
+                vm.editingMain() ? vm.activeMainRole() : null);
         paletteCard.showColor(vm.hsv());
-        selectedColorsCard.render(vm.selectedColors(), vm.mainSelected(), vm.selectedSmallIndex(),
-                vm.newSlotSelected(), vm.pendingColor(), vm.mainColor(), vm.canClearSelected());
+        selectedColorsCard.render(vm);
         assignmentCard.update(vm);
         statusBar.showCycle(vm.fallbackCycle(), vm.cycleLength());
         if (isVisible()) {
+            rootPanel.revalidate();
             enforceMinimumSizeFromLayout();
         }
     }

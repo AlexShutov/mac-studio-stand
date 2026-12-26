@@ -1,14 +1,15 @@
 package ru.macstudio.colorpicker.domain.model;
 
 /**
- * Взаимоисключающее выделение свотчей: основной (большой), один из списка выбранных цветов,
- * новый цвет в последнем пустом слоте (NEW, pending) или ничего. По умолчанию выделения нет;
- * действия со списком не создают его самовольно.
+ * Взаимоисключающее выделение свотчей: основной слот одной из ролей {@link MainColorRole},
+ * один из списка выбранных цветов, новый цвет в последнем пустом слоте (NEW, pending) или
+ * ничего. По умолчанию выделения нет; действия со списком не создают его самовольно.
  */
 public final class SwatchSelection {
     public enum Kind { NONE, MAIN, SMALL, NEW }
 
     private Kind kind = Kind.NONE;
+    private MainColorRole mainRole;
     private int smallIndex = -1;
 
     public Kind kind() {
@@ -17,6 +18,15 @@ public final class SwatchSelection {
 
     public boolean isMainSelected() {
         return kind == Kind.MAIN;
+    }
+
+    /** Роль выделенного основного слота; null, если выделен не MAIN. */
+    public MainColorRole mainRole() {
+        return kind == Kind.MAIN ? mainRole : null;
+    }
+
+    public boolean isMainSelected(MainColorRole role) {
+        return kind == Kind.MAIN && role != null && mainRole == role;
     }
 
     /** Выбран последний пустой слот как «новый цвет» (pending, ещё не добавлен в список). */
@@ -34,12 +44,20 @@ public final class SwatchSelection {
 
     public void clear() {
         kind = Kind.NONE;
+        mainRole = null;
         smallIndex = -1;
     }
 
-    public void selectMain() {
+    /** Выбирает основной слот конкретной роли. */
+    public void selectMain(MainColorRole role) {
         kind = Kind.MAIN;
+        mainRole = role == null ? MainColorRole.DEFAULT : role;
         smallIndex = -1;
+    }
+
+    /** Совместимый вход без роли: выбирает роль по умолчанию (нижняя подсветка). */
+    public void selectMain() {
+        selectMain(MainColorRole.DEFAULT);
     }
 
     public void selectSmall(int index) {
@@ -48,12 +66,14 @@ public final class SwatchSelection {
             return;
         }
         kind = Kind.SMALL;
+        mainRole = null;
         smallIndex = index;
     }
 
     /** Выбирает последний пустой слот как pending-новый цвет. */
     public void selectNew() {
         kind = Kind.NEW;
+        mainRole = null;
         smallIndex = -1;
     }
 

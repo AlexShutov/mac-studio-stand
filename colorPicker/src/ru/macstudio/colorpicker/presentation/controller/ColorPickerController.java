@@ -2,6 +2,7 @@ package ru.macstudio.colorpicker.presentation.controller;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 import ru.macstudio.colorpicker.domain.exception.StorageException;
@@ -9,6 +10,7 @@ import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
@@ -47,7 +49,8 @@ public final class ColorPickerController {
         this.assignmentService = assignmentService;
         this.loadResult = loadResult;
         ColorState st = selection.state();
-        this.hsv = HsvColor.fromRgb(st.getMainColor().r, st.getMainColor().g, st.getMainColor().b);
+        AppColor active = st.getMainColor(st.activeMainRole());
+        this.hsv = HsvColor.fromRgb(active.r, active.g, active.b);
         this.viewModel = buildViewModel();
         this.status = initialStatus();
     }
@@ -86,7 +89,7 @@ public final class ColorPickerController {
     /**
      * Событие палитры проекта как вью-пикера {@link ru.macstudio.colorpicker.presentation.view.component.ColorPicker}:
      * меняет тот же текущий слот, что и прямоугольный/hex-пикеры, не сбрасывая выделение
-     * (MAIN/SMALL/NEW); пресеты палитры неизменяемы.
+     * (MAIN(role)/SMALL/NEW); пресеты палитры неизменяемы.
      */
     public void onPaletteColorPicked(AppColor preset, HsvColor pickerHsv) {
         if (preset == null || pickerHsv == null) {
@@ -107,12 +110,21 @@ public final class ColorPickerController {
         }
     }
 
-    /** Клик по большому свотчу: выделение MAIN; цвет не меняется. */
-    public void onBigSwatchClicked() {
-        selection.selectMain();
-        syncHsvFromColor(selection.editTargetColor());
+    /** Клик по основному слоту роли: выделение MAIN(role); роль становится активной целью правки. */
+    public void onMainSwatchClicked(MainColorRole role) {
+        if (role == null) {
+            return;
+        }
+        AppColor chosen = selection.selectMain(role);
+        syncHsvFromColor(chosen);
         render();
-        setStatus(StatusMessage.info("Выделен основной цвет — правки пикера меняют его"));
+        setStatus(StatusMessage.info("Выделен основной слот «" + role.title()
+                + "» — правки пикера меняют цвет этой роли"));
+    }
+
+    /** Совместимый вход без роли: выделяет активную (последнюю выбранную) основную роль. */
+    public void onBigSwatchClicked() {
+        onMainSwatchClicked(selection.state().activeMainRole());
     }
 
     /** Клик по маленькому свотчу: делает его редактируемым; цвета и файл не меняются. */
@@ -130,8 +142,8 @@ public final class ColorPickerController {
 
     /**
      * Клик по пустому последнему слоту в покое: выбирает его как «новый цвет» (pending, NEW),
-     * начальный цвет — последний элемент списка или основной, если список пуст. В список пока
-     * ничего не добавляется и файл не пишется.
+     * начальный цвет — последний элемент списка, а если список пуст — цвет активной основной
+     * роли (по умолчанию BACKLIGHT). В список пока ничего не добавляется и файл не пишется.
      */
     public void onEmptySlotSelected() {
         if (selection.state().isNewSelected()) {
@@ -152,7 +164,8 @@ public final class ColorPickerController {
         selection.clearPendingSlot();
         syncHsvToTargetIfDiffers();
         render();
-        setStatus(StatusMessage.info("Выделение нового цвета отменено — редактируется основной цвет"));
+        setStatus(StatusMessage.info("Выделение нового цвета отменено — редактируется основной слот «"
+                + selection.state().activeMainRole().title() + "»"));
     }
 
     /**
@@ -238,9 +251,14 @@ public final class ColorPickerController {
         }
     }
 
-    /** Кнопка «Добавить в список»: добавляет текущий основной цвет в конец; дубль → beep + предупреждение; pending сбрасывается. */
+    /**
+     * Кнопка «Добавить в список»: добавляет цвет активной основной роли в конец; дубль → beep +
+     * предупреждение; pending сбрасывается.
+     */
     public void onAddCurrentClicked() {
-        AppColor c = selection.state().getMainColor();
+        ColorState st = selection.state();
+        MainColorRole role = st.activeMainRole();
+        AppColor c = st.getMainColor(role);
         ColorSelectionService.AddResult result = selection.addCurrentToSelected();
         syncHsvToTargetIfDiffers();
         if (!result.added()) {
@@ -253,8 +271,9 @@ public final class ColorPickerController {
             return;
         }
         render();
-        persistNow("Цвет " + c.fullLabel() + " " + c.hex() + " добавлен в список (позиция "
-                + result.position() + " из " + selection.state().cycleLength() + ")");
+        persistNow("Цвет " + c.fullLabel() + " " + c.hex() + " (роль «" + role.title()
+                + "») добавлен в список (позиция " + result.position() + " из "
+                + selection.state().cycleLength() + ")");
     }
 
     /** Перемещение свотча (direction −1 вверх, +1 вниз); выделение следует за элементом, pending сбрасывается. */
@@ -270,7 +289,7 @@ public final class ColorPickerController {
                 + (result.targetIndex() + 1) + " в цикле");
     }
 
-    /** Удаление свотча; выделение удалённого сбрасывается, основной цвет не меняется. */
+    /** Удаление свотча; выделение удалённого сбрасывается, основные цвета не меняются. */
     public void onRemoveSwatch(int index) {
         AppColor removed = selection.removeSelected(index);
         if (removed == null) {
@@ -283,7 +302,7 @@ public final class ColorPickerController {
                 + remaining + " " + RussianPlural.colorsWord(remaining));
     }
 
-    /** Кнопка «Очистить список»: очищает список выбранных цветов, основной цвет сохраняется, pending сбрасывается. */
+    /** Кнопка «Очистить список»: очищает список выбранных цветов, роли сохраняются, pending сбрасывается. */
     public void onClearClicked() {
         boolean hadPending = selection.state().isNewSelected();
         boolean cleared = selection.clearSelected();
@@ -291,13 +310,15 @@ public final class ColorPickerController {
             if (hadPending) {
                 syncHsvToTargetIfDiffers();
                 render();
-                setStatus(StatusMessage.info("Выделение нового цвета снято — редактируется основной цвет"));
+                setStatus(StatusMessage.info("Выделение нового цвета снято — редактируется основной слот «"
+                        + selection.state().activeMainRole().title() + "»"));
             }
             return;
         }
         syncHsvToTargetIfDiffers();
         render();
-        persistNow("Список выбранных цветов очищен — используется текущий цвет как один цвет цикла");
+        persistNow("Список выбранных цветов очищен — резервный цвет роли «"
+                + MainColorRole.BACKLIGHT.title() + "» как один цвет цикла");
     }
 
     // ------------------------------------------------------------- внутреннее
@@ -317,13 +338,15 @@ public final class ColorPickerController {
         }
     }
 
-    /** Текст действия для статуса: основной слот, позиция списка или pending-новый цвет. */
+    /** Текст действия для статуса: роль основного слота, позиция списка или pending-новый цвет. */
     private static String actionMessage(ColorSelectionService.SlotEdit edit) {
         String prefix;
         if (edit.target() == ColorSelectionService.EditTarget.PENDING) {
             prefix = "Новый цвет: ";
         } else if (edit.target() == ColorSelectionService.EditTarget.SELECTED && edit.slotIndex() >= 0) {
             prefix = "Цвет позиции " + (edit.slotIndex() + 1) + ": ";
+        } else if (edit.target() == ColorSelectionService.EditTarget.MAIN && edit.mainRole() != null) {
+            prefix = edit.mainRole().title() + ": ";
         } else {
             prefix = "Текущий цвет: ";
         }
@@ -355,7 +378,7 @@ public final class ColorPickerController {
             int m = st.cycleLength();
             String base = "Сохранено: " + location + " · " + time + " · " + m + " "
                     + RussianPlural.colorsWord(m) + " цикла · 44 окна"
-                    + (st.isFallback() ? " (резервный текущий цвет)" : "");
+                    + (st.isFallback() ? " (резерв: роль «" + MainColorRole.BACKLIGHT.title() + "»)" : "");
             setStatus(StatusMessage.ok(actionMessage == null || actionMessage.isEmpty()
                     ? base : base + " · " + actionMessage));
         } catch (StorageException ex) {
@@ -372,11 +395,12 @@ public final class ColorPickerController {
         ColorState st = selection.state();
         String location = selection.locationDescription();
         if (loadResult != null && loadResult.loadedExisting()) {
-            AppColor main = st.getMainColor();
+            AppColor backlight = st.getMainColor(MainColorRole.BACKLIGHT);
             int m = st.cycleLength();
-            return StatusMessage.info("Загружено при старте: " + location + " · текущий " + main.fullLabel()
-                    + " " + main.hex() + " · цикл: " + m + " " + RussianPlural.colorsWord(m)
-                    + (st.isFallback() ? " (резервный текущий цвет)" : ""));
+            return StatusMessage.info("Загружено при старте: " + location + " · "
+                    + MainColorRole.BACKLIGHT.title() + ": " + backlight.fullLabel()
+                    + " " + backlight.hex() + " · цикл: " + m + " " + RussianPlural.colorsWord(m)
+                    + (st.isFallback() ? " (резерв: роль «" + MainColorRole.BACKLIGHT.title() + "»)" : ""));
         }
         return StatusMessage.info("Файл будет создан при первом изменении: " + location);
     }
@@ -385,8 +409,14 @@ public final class ColorPickerController {
         ColorState st = selection.state();
         List<AppColor> selected = st.getSelectedColors();
         List<Assignment.Entry> entries = assignmentService.assignment(st);
+        List<ColorPickerViewModel.MainColorView> ordered = new ArrayList<>(MainColorRole.COUNT);
+        for (MainColorRole role : MainColorRole.values()) {
+            ordered.add(new ColorPickerViewModel.MainColorView(
+                    role, st.getMainColor(role), st.isMainSelected(role)));
+        }
         return new ColorPickerViewModel(
-                st.getMainColor(),
+                ordered,
+                st.activeMainRole(),
                 selection.editTargetColor(),
                 selected,
                 st.isMainSelected(),

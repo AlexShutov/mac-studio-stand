@@ -4,6 +4,8 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Shape;
@@ -19,29 +21,29 @@ import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /**
- * Один слот цвета в карточке выбранных цветов: основной (большой), второстепенный (маленький)
- * или пустой (новый цвет). В одном классе сосредоточены отрисовка состояния (цвет, выделение
- * светло-синей ICE-обводкой, hover, split pending-состояние пустого слота) и механизмы выбора:
+ * Один слот цвета в карточке выбранных цветов: основной слот роли {@link MainColorRole}
+ * (64×44 с глифом роли), второстепенный (64×44) или пустой (новый цвет, 64×44).
+ * В одном классе сосредоточены отрисовка состояния (цвет, глиф роли, выделение светло-синей
+ * ICE-обводкой, hover, split pending-состояние пустого слота) и механизмы выбора:
  * ЛКМ, Enter/Space, Esc, ПКМ-меню перемещения/удаления для второстепенных слотов.
- * Пустой слот в покое — серый с обводкой; в pending-состоянии делится вертикально: левая
- * половина окрашена pending-цветом (клик/Enter/Space — добавить в список), правая серая
- * (клик/Esc — отменить выбор).
  */
 public final class ColorSlot extends JComponent {
 
     public enum Kind { MAIN, SECONDARY, EMPTY }
 
-    /** Размеры маленького слота списка выбранных цветов. */
+    /** Размеры слота (основные роли и второстепенные слоты одинакового размера). */
     public static final int SMALL_W = 64;
     public static final int SMALL_H = 44;
-    /** Основной слот слева ровно в 1.5 раза больше каждого второстепенного (64×44 -> 96×66). */
-    public static final int MAIN_W = SMALL_W * 3 / 2;
-    public static final int MAIN_H = SMALL_H * 3 / 2;
+    /** Ролевой основной слот теперь 64×44 (прежняя одиночная big-семантика 96×66 заменена). */
+    public static final int MAIN_W = SMALL_W;
+    public static final int MAIN_H = SMALL_H;
 
     private final Kind kind;
+    private final MainColorRole mainRole;
     private final int index;
     private final int total;
     private AppColor color;
@@ -55,10 +57,11 @@ public final class ColorSlot extends JComponent {
     private boolean pending;
     private boolean hover;
 
-    private ColorSlot(Kind kind, int index, int total, AppColor color, Runnable onClick,
+    private ColorSlot(Kind kind, MainColorRole mainRole, int index, int total, AppColor color, Runnable onClick,
                       Runnable onCommit, Runnable onCancel,
                       Runnable onMoveUp, Runnable onMoveDown, Runnable onRemove) {
         this.kind = kind;
+        this.mainRole = mainRole;
         this.index = index;
         this.total = total;
         this.color = color;
@@ -69,11 +72,9 @@ public final class ColorSlot extends JComponent {
         this.onMoveDown = onMoveDown;
         this.onRemove = onRemove;
 
-        int w = kind == Kind.MAIN ? MAIN_W : SMALL_W;
-        int h = kind == Kind.MAIN ? MAIN_H : SMALL_H;
-        setPreferredSize(new Dimension(w, h));
-        setMinimumSize(new Dimension(w, h));
-        setMaximumSize(new Dimension(w, h));
+        setPreferredSize(new Dimension(SMALL_W, SMALL_H));
+        setMinimumSize(new Dimension(SMALL_W, SMALL_H));
+        setMaximumSize(new Dimension(SMALL_W, SMALL_H));
         setFocusable(true);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
@@ -133,23 +134,32 @@ public final class ColorSlot extends JComponent {
         updateTooltip();
     }
 
-    public static ColorSlot main(AppColor color, Runnable onClick) {
-        return new ColorSlot(Kind.MAIN, -1, 0, color, onClick, null, null, null, null, null);
+    /** Основной слот роли: цвет роли, глиф роли и выбор MAIN(role). */
+    public static ColorSlot main(MainColorRole role, AppColor color, Runnable onClick) {
+        if (role == null) {
+            throw new IllegalArgumentException("Роль основного слота не задана");
+        }
+        return new ColorSlot(Kind.MAIN, role, -1, 0, color, onClick, null, null, null, null, null);
     }
 
     public static ColorSlot secondary(int index, int total, AppColor color, Runnable onSelect,
                                       Runnable onMoveUp, Runnable onMoveDown, Runnable onRemove) {
-        return new ColorSlot(Kind.SECONDARY, index, total, color, onSelect,
+        return new ColorSlot(Kind.SECONDARY, null, index, total, color, onSelect,
                 null, null, onMoveUp, onMoveDown, onRemove);
     }
 
     /** Пустой слот: клик в покое — выбрать новый цвет; pending — левая половина коммит, правая отмена. */
     public static ColorSlot empty(Runnable onSelect, Runnable onCommit, Runnable onCancel) {
-        return new ColorSlot(Kind.EMPTY, -1, 0, null, onSelect, onCommit, onCancel, null, null, null);
+        return new ColorSlot(Kind.EMPTY, null, -1, 0, null, onSelect, onCommit, onCancel, null, null, null);
     }
 
     public Kind kind() {
         return kind;
+    }
+
+    /** Роль основного слота; null для SECONDARY/EMPTY. */
+    public MainColorRole mainRole() {
+        return kind == Kind.MAIN ? mainRole : null;
     }
 
     public boolean isEmpty() {
@@ -284,12 +294,15 @@ public final class ColorSlot extends JComponent {
                         + "ЛКМ по правой половине или Esc — отменить выбор</span></html>";
             } else {
                 html = "<html><b>Новый цвет</b><br><span style='color:#8E7AA6'>"
-                        + "ЛКМ — выбрать новый цвет (пикер покажет цвет предыдущего элемента; в список пока не добавляется)</span></html>";
+                        + "ЛКМ — выбрать новый цвет (пикер покажет цвет предыдущего элемента или активной роли; в список пока не добавляется)</span></html>";
             }
         } else if (kind == Kind.MAIN) {
-            html = "<html><b>Основной цвет</b><br>" + color.fullLabel() + " · " + color.hex()
-                    + "<br>RGB " + color.rgbText()
-                    + "<br><span style='color:#8E7AA6'>ЛКМ — выделить для правки в пикере</span></html>";
+            String glyph = mainRole == null ? "" : mainRole.glyph();
+            String roleTitle = mainRole == null ? "Основной цвет" : mainRole.title();
+            String colorInfo = color == null ? ""
+                    : color.fullLabel() + " · " + color.hex() + "<br>RGB " + color.rgbText() + "<br>";
+            html = "<html><b>" + glyph + " · " + roleTitle + "</b><br>" + colorInfo
+                    + "<span style='color:#8E7AA6'>Основная роль · ЛКМ — выделить для правки в пикере</span></html>";
         } else {
             html = "<html><b>Позиция " + (index + 1) + " из " + total + "</b><br>"
                     + color.fullLabel() + " · " + color.hex() + "<br>RGB " + color.rgbText()
@@ -314,19 +327,45 @@ public final class ColorSlot extends JComponent {
     }
 
     private void paintColor(Graphics2D g2, int w, int h) {
-        boolean big = kind == Kind.MAIN;
-        int inset = big ? 6 : 4;
-        double radius = big ? 14 : 9;
+        int inset = 4;
+        double radius = 9;
         PaintUtils.paintSwatch(g2, inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset),
                 radius, UiTheme.awt(color), false);
+        if (kind == Kind.MAIN) {
+            paintRoleGlyph(g2, w, h);
+        }
         if (selected) {
-            double outlineInset = big ? 2.6 : 1.5;
-            PaintUtils.paintSelectionOutline(g2, outlineInset, outlineInset,
-                    Math.max(1, w - 2 * outlineInset), Math.max(1, h - 2 * outlineInset), radius + 2);
+            PaintUtils.paintSelectionOutline(g2, 1.5, 1.5, Math.max(1, w - 3), Math.max(1, h - 3), radius + 2);
         } else if (hover) {
             g2.setColor(UiTheme.alpha(Color.WHITE, 18));
             g2.fill(PaintUtils.rr(inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset), radius));
         }
+    }
+
+    /** Глиф роли по центру слота основного цвета с контрастной тенью для читаемости. */
+    private void paintRoleGlyph(Graphics2D g2, int w, int h) {
+        if (mainRole == null || color == null) {
+            return;
+        }
+        String glyph = mainRole.glyph();
+        int codePoints = glyph.codePointCount(0, glyph.length());
+        int size = codePoints > 1 ? 15 : 21;
+        Font font = UiTheme.glyphFont(Font.BOLD, size);
+        int maxW = Math.max(8, w - 12);
+        while (size > 9 && g2.getFontMetrics(font).stringWidth(glyph) > maxW) {
+            size--;
+            font = UiTheme.glyphFont(Font.BOLD, size);
+        }
+        FontMetrics fm = g2.getFontMetrics(font);
+        int tw = fm.stringWidth(glyph);
+        int x = Math.max(2, (w - tw) / 2);
+        int baseline = (h - fm.getHeight()) / 2 + fm.getAscent();
+        boolean darkText = color.prefersDarkText();
+        g2.setFont(font);
+        g2.setColor(darkText ? UiTheme.alpha(Color.WHITE, 140) : UiTheme.alpha(Color.BLACK, 150));
+        g2.drawString(glyph, x + 1, baseline + 1);
+        g2.setColor(darkText ? new Color(0x0B0614) : Color.WHITE);
+        g2.drawString(glyph, x, baseline);
     }
 
     /**

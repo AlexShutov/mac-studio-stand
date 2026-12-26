@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 
 import javax.swing.BorderFactory;
@@ -11,27 +12,34 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.component.CapacityOrientationStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSlot;
+import ru.macstudio.colorpicker.presentation.view.component.MainColorsContainer;
 import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
+import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
 
 /**
- * Карточка «Список выбранных цветов»: большой основной {@link ColorSlot} слева (1.5× маленьких)
- * и контейнер второстепенных слотов {@link ColorSequence} справа с отступом 0.5 см.
- * Последний элемент последовательности — пустой ColorSlot для нового цвета: в покое серый,
- * в pending-состоянии (NEW) разделён на левую цветную (коммит) и правую серую (отмена) половины.
- * Карточка растягивается по ширине правой колонки и имеет высоту по содержимому.
+ * Карточка «Список выбранных цветов»: слева контейнер 5 основных цветов-ролей
+ * {@link MainColorsContainer} (общий грид-контейнер), справа через 19 px — контейнер
+ * второстепенных слотов {@link ColorSequence}; оба в координаторе {@link SelectedColorsPanel}
+ * с адаптивной ориентацией wide↔vertical. Последний элемент последовательности — пустой
+ * ColorSlot для нового цвета: в покое серый, в pending-состоянии (NEW) разделён на левую
+ * цветную (коммит) и правую серую (отмена) половины. Карточка растягивается по ширине
+ * правой колонки и имеет высоту по содержимому (wrap_content).
  */
 public final class SelectedColorsCard extends CardPanel {
 
     private final ColorPickerController controller;
-    private final ColorSlot mainSlot;
+    private final MainColorsContainer mainColors;
     private final ColorSequence sequence;
     private final ColorSlot emptySlot;
+    private final SelectedColorsPanel body;
     private final List<ColorSlot> secondarySlots = new ArrayList<>();
     private final RoundButton clearButton;
     private List<AppColor> renderedSelected = List.of();
@@ -53,12 +61,17 @@ public final class SelectedColorsCard extends CardPanel {
         header.add(title, BorderLayout.WEST);
         clearButton = new RoundButton("Очистить список", UiTheme.CORAL, true);
         clearButton.setPreferredSize(new Dimension(140, 28));
-        clearButton.setToolTipText("Удалить все цвета из списка (предпросмотр вернётся к основному цвету)");
+        clearButton.setToolTipText("Удалить все цвета из списка (резервный цвет вернётся к роли «"
+                + MainColorRole.BACKLIGHT.title() + "»)");
         clearButton.addActionListener(e -> controller.onClearClicked());
         header.add(clearButton, BorderLayout.EAST);
         inner.add(header, BorderLayout.NORTH);
 
-        mainSlot = ColorSlot.main(vm.mainColor(), () -> controller.onBigSwatchClicked());
+        EnumMap<MainColorRole, AppColor> initialRoles = new EnumMap<>(MainColorRole.class);
+        for (MainColorRole role : MainColorRole.values()) {
+            initialRoles.put(role, vm.mainView(role).color());
+        }
+        mainColors = new MainColorsContainer(initialRoles, controller::onMainSwatchClicked);
         emptySlot = ColorSlot.empty(
                 () -> controller.onEmptySlotSelected(),
                 () -> controller.onEmptySlotCommitted(),
@@ -66,17 +79,18 @@ public final class SelectedColorsCard extends CardPanel {
         sequence = new ColorSequence();
         sequence.setSlots(List.of(), emptySlot);
 
-        JPanel body = new JPanel(new BorderLayout(ColorSequence.MAIN_TO_LIST_GAP, 0));
-        body.setOpaque(false);
-        body.add(mainSlot, BorderLayout.WEST);
-        body.add(sequence, BorderLayout.CENTER);
+        body = new SelectedColorsPanel(mainColors, sequence, new CapacityOrientationStrategy());
         inner.add(body, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
+        render(vm);
     }
 
-    /** Отрисовка списка, выделения, pending-нового слота и основного слота по снимку контроллера. */
-    public void render(List<AppColor> selected, boolean mainSelected, int smallSelectedIndex,
-                       boolean newSlotSelected, AppColor pendingColor, AppColor mainColor, boolean canClear) {
+    /** Отрисовка ролей, списка, выделения и pending-нового слота по снимку контроллера. */
+    public void render(ColorPickerViewModel vm) {
+        if (vm == null) {
+            return;
+        }
+        List<AppColor> selected = vm.selectedColors();
         boolean same = selected.size() == renderedSelected.size();
         if (same) {
             for (int i = 0; i < selected.size(); i++) {
@@ -100,14 +114,19 @@ public final class SelectedColorsCard extends CardPanel {
             sequence.setSlots(new ArrayList<>(secondarySlots), emptySlot);
         }
         for (int i = 0; i < secondarySlots.size(); i++) {
-            secondarySlots.get(i).setSelected(i == smallSelectedIndex);
+            secondarySlots.get(i).setSelected(i == vm.selectedSmallIndex());
         }
-        mainSlot.setColor(mainColor);
-        mainSlot.setSelected(mainSelected);
-        emptySlot.setPending(newSlotSelected, pendingColor);
-        clearButton.setEnabled(canClear);
+        EnumMap<MainColorRole, AppColor> colors = new EnumMap<>(MainColorRole.class);
+        for (ColorPickerViewModel.MainColorView view : vm.mainColors()) {
+            colors.put(view.role(), view.color());
+        }
+        mainColors.show(colors, vm.mainSelected() ? vm.activeMainRole() : null);
+        emptySlot.setPending(vm.newSlotSelected(), vm.pendingColor());
+        clearButton.setEnabled(vm.canClearSelected());
+        body.refreshLayout();
         sequence.revalidate();
         sequence.repaint();
-        mainSlot.repaint();
+        mainColors.repaint();
+        revalidate();
     }
 }

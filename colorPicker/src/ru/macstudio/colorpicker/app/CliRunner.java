@@ -2,11 +2,14 @@ package ru.macstudio.colorpicker.app;
 
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.util.EnumMap;
 
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
+import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.testing.SelfTest;
@@ -51,14 +54,21 @@ public final class CliRunner {
 
     private int writeExample(String outArg, PrintStream out, PrintStream err) {
         Path examplePath = OutputPathResolver.resolveExample(outArg);
-        ColorState st = new ColorState(paletteService.resolve(72, 17, 115));   // B1 Фиолетовый WB — основной
+        EnumMap<MainColorRole, AppColor> main = new EnumMap<>(MainColorRole.class);
+        main.put(MainColorRole.BACKLIGHT, paletteService.resolve(203, 17, 171));          // B2 Маджента WB
+        main.put(MainColorRole.INFINITY, paletteService.resolve(0, 240, 255));            // A2 Кибер-циан
+        main.put(MainColorRole.CLOSED_DOUBLE_INTEGRAL, paletteService.resolve(0, 127, 255)); // C1 Лазурный
+        main.put(MainColorRole.LAPLACIAN, paletteService.resolve(126, 217, 87));          // D1 Весенняя зелень
+        main.put(MainColorRole.PARTIAL_DERIVATIVE, paletteService.resolve(255, 107, 0));  // A6 Неон оранжевый
+        ColorState st = new ColorState(main);
         st.addSelected(paletteService.resolve(252, 238, 10));                 // A1 Неон жёлтый
         st.addSelected(paletteService.resolve(0, 240, 255));                  // A2 Кибер-циан
         st.addSelected(paletteService.resolve(203, 17, 171));                 // B2 Маджента WB
         ColorStateRepository repository = new JsonColorStateRepository(examplePath, paletteService);
         try {
             repository.save(st);
-            out.println("Example written: " + repository.locationDescription() + " (cycle: 3 colors, 44 windows)");
+            out.println("Example written: " + repository.locationDescription()
+                    + " (main roles: 5, cycle: 3 colors, 44 windows)");
             return 0;
         } catch (StorageException ex) {
             err.println("Не удалось записать пример: " + ex.getMessage());
@@ -71,7 +81,7 @@ public final class CliRunner {
         out.println("Использование:");
         out.println("  java -jar color-picker.jar                 запустить GUI");
         out.println("  java -jar color-picker.jar --test          автономные проверки логики (без GUI)");
-        out.println("  java -jar color-picker.jar --example       записать пример colors.example.json (3 цвета)");
+        out.println("  java -jar color-picker.jar --example       записать пример colors.example.json (5 ролей и 3 цвета цикла)");
         out.println("  java -jar color-picker.jar --out <путь>    сохранять в указанный .json или папку");
         out.println("Переменная окружения COLOR_PICKER_OUT задаёт путь сохранения вместо --out.");
         out.println("По умолчанию: <рабочая папка запуска>/colors.json");

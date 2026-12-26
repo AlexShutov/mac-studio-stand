@@ -50,7 +50,7 @@ public final class StatusBarPanel extends JPanel {
 
     public void showCycle(boolean fallback, int cycleLength) {
         if (fallback) {
-            statusCycleLabel.setText("Цикл: резервный — текущий цвет для всех 44 окон");
+            statusCycleLabel.setText("Цикл: резервный — цвет роли «Нижняя подсветка» для всех 44 окон");
             statusCycleLabel.setForeground(UiTheme.mix(UiTheme.CORAL, Color.WHITE, 0.25));
         } else {
             statusCycleLabel.setText("Цикл: " + cycleLength + " " + RussianPlural.colorsWord(cycleLength)

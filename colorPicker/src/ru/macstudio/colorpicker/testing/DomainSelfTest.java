@@ -1,7 +1,9 @@
 package ru.macstudio.colorpicker.testing;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -12,6 +14,7 @@ import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
@@ -43,6 +46,11 @@ public final class DomainSelfTest extends TestSuite {
         test("pending NEW slot model: kind NEW, initial from last selected/main, duplicate commit allowed, reset rules", this::testPendingNewSlot);
         test("pending service: begin/edit/clear/commit, SlotEdit targets PENDING/MAIN/SELECTED, duplicates, resets", this::testPendingService);
         test("services: palette/assignment/selection use cases, slot edit targets selected slot", this::testServices);
+        test("main color roles: 5 fixed roles in order, codes, Russian titles, glyphs, fromCode", this::testMainColorRoles);
+        test("state: 5 independent role colors, map constructor, active/last role, BACKLIGHT fallback assignment", this::testMainRoleColorsIndependent);
+        test("selection: MAIN(role) role-aware, active role remembered through SMALL/NEW/NONE", this::testRoleAwareSelection);
+        test("pending initial: last selected, else active main role color (BACKLIGHT by default)", this::testPendingInitialActiveRole);
+        test("service roles: selectMain(role), SlotEdit MAIN(role), per-role setMainColor, add active role", this::testServiceRoles);
     }
 
     private void testPalette() {
@@ -693,6 +701,7 @@ public final class DomainSelfTest extends TestSuite {
         ColorSelectionService.SlotEdit edit = service.editSelectedSlot(custom);
         check(edit.changed(), "pending edit changed");
         eq(ColorSelectionService.EditTarget.PENDING, edit.target(), "SlotEdit target PENDING");
+        eq(null, edit.mainRole(), "pending SlotEdit has no main role");
         eq(ColorSelectionService.PENDING_SLOT_INDEX, edit.slotIndex(), "pending SlotEdit index -2");
         check(edit.color().sameRgb(custom), "pending SlotEdit resolved color");
         check(service.state().pendingColor().sameRgb(custom), "pending color updated in state");
@@ -851,6 +860,7 @@ public final class DomainSelfTest extends TestSuite {
         ColorSelectionService.SlotEdit mainEdit = service.editSelectedSlot(customColor);
         check(mainEdit.changed(), "selected main edit changed");
         eq(ColorSelectionService.EditTarget.MAIN, mainEdit.target(), "main slot target MAIN");
+        eq(MainColorRole.BACKLIGHT, mainEdit.mainRole(), "main target role BACKLIGHT by default");
         eq(-1, mainEdit.slotIndex(), "edited main slot index");
         eq(customColor, service.state().getMainColor(), "main slot updated");
         eq(List.of(a1, customColor), service.state().getSelectedColors(), "main edit keeps selected list");
@@ -911,6 +921,295 @@ public final class DomainSelfTest extends TestSuite {
         check(!service.clearSelected(), "second clear is no-op");
         eq(custom.color(), service.state().getMainColor(), "clear keeps main");
         eq("memory://colors.json", service.locationDescription(), "repository location description");
+    }
+
+    private void testMainColorRoles() {
+        MainColorRole[] roles = MainColorRole.values();
+        eq(5, roles.length, "role count");
+        eq(5, MainColorRole.COUNT, "role count constant");
+        eq(MainColorRole.BACKLIGHT, MainColorRole.DEFAULT, "default role BACKLIGHT");
+        eq(List.of(MainColorRole.BACKLIGHT, MainColorRole.INFINITY,
+                MainColorRole.CLOSED_DOUBLE_INTEGRAL, MainColorRole.LAPLACIAN,
+                MainColorRole.PARTIAL_DERIVATIVE), List.of(roles), "fixed display order");
+        String[] codes = {"BACKLIGHT", "INFINITY", "CLOSED_DOUBLE_INTEGRAL", "LAPLACIAN", "PARTIAL_DERIVATIVE"};
+        String[] titles = {"Нижняя подсветка", "Бесконечность", "Замкнутый двойной интеграл",
+                "Лапласиан", "Частная производная"};
+        String[] glyphs = {"↓", "∞", "∯", "∇²", "∂"};
+        java.util.Set<String> seenTitles = new java.util.HashSet<>();
+        java.util.Set<String> seenGlyphs = new java.util.HashSet<>();
+        for (int i = 0; i < roles.length; i++) {
+            MainColorRole role = roles[i];
+            eq(codes[i], role.code(), "stable code " + i);
+            eq(titles[i], role.title(), "Russian title " + i);
+            eq(glyphs[i], role.glyph(), "short glyph " + i);
+            check(!role.code().isBlank() && !role.title().isBlank() && !role.glyph().isBlank(), "non-blank role fields " + i);
+            check(seenTitles.add(role.title()), "unique title " + role.title());
+            check(seenGlyphs.add(role.glyph()), "unique glyph " + role.glyph());
+            eq(role, MainColorRole.fromCode(role.code()), "fromCode exact " + role.code());
+            eq(role, MainColorRole.fromCode(role.code().toLowerCase(java.util.Locale.ROOT)), "fromCode case-insensitive");
+        }
+        eq(null, MainColorRole.fromCode(null), "fromCode null");
+        eq(null, MainColorRole.fromCode("UNKNOWN"), "fromCode unknown");
+        eq(null, MainColorRole.fromCode("  "), "fromCode blank");
+    }
+
+    private void testMainRoleColorsIndependent() {
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        AppColor a2 = PALETTE_SERVICE.all().get(1);
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        AppColor c1 = PALETTE_SERVICE.all().get(12);
+        ColorState st = new ColorState(a1);
+        eq(5, st.getMainColors().size(), "5 main colors");
+        eq(List.of(MainColorRole.values()), new ArrayList<>(st.getMainColors().keySet()),
+                "main colors ordered by role");
+        for (MainColorRole role : MainColorRole.values()) {
+            eq(a1, st.getMainColor(role), "constructor fills role " + role.code());
+        }
+        eq(MainColorRole.BACKLIGHT, st.activeMainRole(), "default active role BACKLIGHT");
+        eq(a1, st.getMainColor(), "legacy mainColor is active BACKLIGHT");
+
+        st.setMainColor(MainColorRole.INFINITY, a2);
+        eq(a2, st.getMainColor(MainColorRole.INFINITY), "INFINITY changed");
+        eq(a1, st.getMainColor(MainColorRole.BACKLIGHT), "BACKLIGHT unchanged");
+        eq(a1, st.getMainColor(MainColorRole.CLOSED_DOUBLE_INTEGRAL), "CLOSED_DOUBLE_INTEGRAL unchanged");
+        eq(a1, st.getMainColor(MainColorRole.LAPLACIAN), "LAPLACIAN unchanged");
+        eq(a1, st.getMainColor(MainColorRole.PARTIAL_DERIVATIVE), "PARTIAL_DERIVATIVE unchanged");
+        eq(MainColorRole.BACKLIGHT, st.activeMainRole(), "role edit does not switch active role");
+
+        st.setMainColor(MainColorRole.LAPLACIAN, b2);
+        st.setMainColor(AppColor.rgb(10, 20, 30));
+        eq(AppColor.rgb(10, 20, 30), st.getMainColor(MainColorRole.BACKLIGHT), "legacy setMainColor edits active BACKLIGHT only");
+        eq(a2, st.getMainColor(MainColorRole.INFINITY), "legacy edit keeps INFINITY");
+        eq(b2, st.getMainColor(MainColorRole.LAPLACIAN), "legacy edit keeps LAPLACIAN");
+        eq(a1, st.getMainColor(MainColorRole.PARTIAL_DERIVATIVE), "legacy edit keeps PARTIAL_DERIVATIVE");
+
+        boolean unmodifiable = false;
+        try {
+            st.getMainColors().put(MainColorRole.BACKLIGHT, a1);
+        } catch (UnsupportedOperationException ex) {
+            unmodifiable = true;
+        }
+        check(unmodifiable, "getMainColors is unmodifiable");
+
+        EnumMap<MainColorRole, AppColor> partial = new EnumMap<>(MainColorRole.class);
+        partial.put(MainColorRole.BACKLIGHT, b2);
+        partial.put(MainColorRole.INFINITY, a2);
+        ColorState fromMap = new ColorState(partial);
+        eq(b2, fromMap.getMainColor(MainColorRole.BACKLIGHT), "map BACKLIGHT kept");
+        eq(a2, fromMap.getMainColor(MainColorRole.INFINITY), "map INFINITY kept");
+        eq(b2, fromMap.getMainColor(MainColorRole.LAPLACIAN), "missing role filled from BACKLIGHT");
+        eq(b2, fromMap.getMainColor(MainColorRole.PARTIAL_DERIVATIVE), "missing role filled from BACKLIGHT");
+        eq(MainColorRole.BACKLIGHT, fromMap.activeMainRole(), "map constructor active BACKLIGHT");
+
+        EnumMap<MainColorRole, AppColor> onlyOne = new EnumMap<>(MainColorRole.class);
+        onlyOne.put(MainColorRole.CLOSED_DOUBLE_INTEGRAL, c1);
+        ColorState onlyOneState = new ColorState(onlyOne);
+        eq(c1, onlyOneState.getMainColor(MainColorRole.CLOSED_DOUBLE_INTEGRAL), "single role kept");
+        eq(c1, onlyOneState.getMainColor(MainColorRole.BACKLIGHT), "missing BACKLIGHT filled from first present role");
+
+        boolean thrown = false;
+        try {
+            new ColorState((Map<MainColorRole, AppColor>) null);
+        } catch (IllegalArgumentException ex) {
+            thrown = true;
+        }
+        check(thrown, "null map rejected");
+        thrown = false;
+        try {
+            new ColorState(new EnumMap<MainColorRole, AppColor>(MainColorRole.class));
+        } catch (IllegalArgumentException ex) {
+            thrown = true;
+        }
+        check(thrown, "empty map rejected");
+
+        ColorState fallback = new ColorState(b2);
+        fallback.setMainColor(MainColorRole.INFINITY, a1);
+        fallback.selectMain(MainColorRole.INFINITY);
+        eq(MainColorRole.INFINITY, fallback.activeMainRole(), "active role INFINITY after click");
+        check(fallback.isMainSelected(MainColorRole.INFINITY), "MAIN INFINITY selected");
+        check(fallback.isFallback(), "empty list is fallback");
+        for (Assignment.Entry e : fallback.assignment()) {
+            eq(b2, e.color(), "fallback window " + e.window() + " uses BACKLIGHT role color");
+        }
+        AssignmentService assignmentService = new AssignmentService();
+        eq(b2, assignmentService.assignment(fallback).get(0).color(), "assignment service fallback uses BACKLIGHT");
+        eq(b2, assignmentService.assignment(fallback).get(43).color(), "assignment service window 44 BACKLIGHT");
+    }
+
+    private void testRoleAwareSelection() {
+        SwatchSelection s = new SwatchSelection();
+        eq(SwatchSelection.Kind.NONE, s.kind(), "start none");
+        eq(null, s.mainRole(), "no main role in NONE");
+        s.selectMain(MainColorRole.INFINITY);
+        eq(SwatchSelection.Kind.MAIN, s.kind(), "MAIN kind");
+        eq(MainColorRole.INFINITY, s.mainRole(), "MAIN role INFINITY");
+        check(s.isMainSelected(MainColorRole.INFINITY), "role INFINITY selected");
+        check(!s.isMainSelected(MainColorRole.BACKLIGHT), "BACKLIGHT not selected");
+        check(!s.isMainSelected(null), "null role never selected");
+        s.selectMain(MainColorRole.LAPLACIAN);
+        eq(MainColorRole.LAPLACIAN, s.mainRole(), "MAIN role switches to LAPLACIAN");
+        s.selectSmall(2);
+        eq(SwatchSelection.Kind.SMALL, s.kind(), "SMALL kind");
+        eq(null, s.mainRole(), "no main role when SMALL");
+        s.selectNew();
+        eq(null, s.mainRole(), "no main role when NEW");
+        s.selectMain();
+        eq(MainColorRole.BACKLIGHT, s.mainRole(), "legacy selectMain defaults BACKLIGHT");
+
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        AppColor a2 = PALETTE_SERVICE.all().get(1);
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        ColorState st = new ColorState(a1);
+        st.addSelected(a1);
+        st.addSelected(b2);
+        eq(MainColorRole.BACKLIGHT, st.activeMainRole(), "aggregate active BACKLIGHT initially");
+        st.selectMain(MainColorRole.CLOSED_DOUBLE_INTEGRAL);
+        eq(SwatchSelection.Kind.MAIN, st.selectionKind(), "aggregate MAIN");
+        eq(MainColorRole.CLOSED_DOUBLE_INTEGRAL, st.selectedMainRole(), "selected main role stored");
+        eq(MainColorRole.CLOSED_DOUBLE_INTEGRAL, st.activeMainRole(), "active role becomes clicked role");
+        check(st.isMainSelected(MainColorRole.CLOSED_DOUBLE_INTEGRAL), "aggregate role-aware MAIN");
+        check(!st.isMainSelected(MainColorRole.BACKLIGHT), "other role not selected");
+
+        st.selectSmall(0);
+        eq(SwatchSelection.Kind.SMALL, st.selectionKind(), "aggregate SMALL");
+        eq(null, st.selectedMainRole(), "no selected main role in SMALL");
+        eq(MainColorRole.CLOSED_DOUBLE_INTEGRAL, st.activeMainRole(), "last main role remembered in SMALL");
+        st.beginNewSlot();
+        eq(SwatchSelection.Kind.NEW, st.selectionKind(), "aggregate NEW");
+        eq(MainColorRole.CLOSED_DOUBLE_INTEGRAL, st.activeMainRole(), "last main role remembered in NEW");
+        st.clearPending();
+        eq(SwatchSelection.Kind.NONE, st.selectionKind(), "cancel -> NONE");
+        eq(MainColorRole.CLOSED_DOUBLE_INTEGRAL, st.activeMainRole(), "last main role remembered in NONE");
+        st.selectMain();
+        eq(SwatchSelection.Kind.MAIN, st.selectionKind(), "selectMain() returns to remembered role");
+        eq(MainColorRole.CLOSED_DOUBLE_INTEGRAL, st.selectedMainRole(), "remembered role selected");
+        st.clearSelection();
+        eq(SwatchSelection.Kind.NONE, st.selectionKind(), "clearSelection -> NONE");
+        eq(MainColorRole.CLOSED_DOUBLE_INTEGRAL, st.activeMainRole(), "clearSelection keeps active role");
+
+        st.selectMain(MainColorRole.PARTIAL_DERIVATIVE);
+        st.setMainColor(MainColorRole.PARTIAL_DERIVATIVE, a2);
+        st.selectSmall(1);
+        st.selectMain();
+        eq(MainColorRole.PARTIAL_DERIVATIVE, st.selectedMainRole(), "return to last clicked role PARTIAL_DERIVATIVE");
+    }
+
+    private void testPendingInitialActiveRole() {
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        AppColor a2 = PALETTE_SERVICE.all().get(1);
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        AppColor c1 = PALETTE_SERVICE.all().get(12);
+        EnumMap<MainColorRole, AppColor> colors = new EnumMap<>(MainColorRole.class);
+        colors.put(MainColorRole.BACKLIGHT, a1);
+        colors.put(MainColorRole.INFINITY, a2);
+        colors.put(MainColorRole.CLOSED_DOUBLE_INTEGRAL, b2);
+        colors.put(MainColorRole.LAPLACIAN, c1);
+        colors.put(MainColorRole.PARTIAL_DERIVATIVE, a1);
+        ColorState empty = new ColorState(colors);
+        eq(a1, empty.beginNewSlot(), "empty list pending starts from active BACKLIGHT color");
+        empty.clearPending();
+        empty.selectMain(MainColorRole.INFINITY);
+        eq(a2, empty.beginNewSlot(), "empty list pending starts from active role INFINITY color");
+        empty.clearPending();
+        empty.selectMain(MainColorRole.CLOSED_DOUBLE_INTEGRAL);
+        empty.beginNewSlot();
+        empty.setPendingColor(c1);
+        empty.commitPending();
+        eq(List.of(c1), empty.getSelectedColors(), "committed pending color is list item");
+
+        empty.beginNewSlot();
+        eq(c1, empty.pendingColor(), "non-empty list pending starts from last selected, not active role");
+        empty.clearPending();
+        empty.selectMain(MainColorRole.PARTIAL_DERIVATIVE);
+        empty.beginNewSlot();
+        eq(c1, empty.pendingColor(), "last selected still wins over active role color");
+    }
+
+    private void testServiceRoles() {
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        AppColor a2 = PALETTE_SERVICE.all().get(1);
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        AppColor c1 = PALETTE_SERVICE.all().get(12);
+        AppColor custom = AppColor.rgb(17, 34, 51);
+        AppColor custom2 = AppColor.rgb(1, 2, 3);
+
+        FakeRepository repo = new FakeRepository();
+        ColorSelectionService service = new ColorSelectionService(repo, PALETTE_SERVICE);
+        service.loadOrDefault();
+        eq(MainColorRole.BACKLIGHT, service.activeMainRole(), "service default active BACKLIGHT");
+        for (MainColorRole role : MainColorRole.values()) {
+            eq(a1, service.state().getMainColor(role), "default role color A1 " + role.code());
+        }
+        AppColor selected = service.selectMain(MainColorRole.INFINITY);
+        eq(a1, selected, "selectMain(role) returns its color");
+        eq(MainColorRole.INFINITY, service.activeMainRole(), "service active role INFINITY");
+        eq(SwatchSelection.Kind.MAIN, service.state().selectionKind(), "service MAIN kind");
+        check(service.state().isMainSelected(MainColorRole.INFINITY), "service MAIN role flag");
+        eq(-1, service.editTargetIndex(), "main role edit index -1");
+
+        ColorSelectionService.SlotEdit edit = service.editSelectedSlot(custom);
+        check(edit.changed(), "role edit changed");
+        eq(ColorSelectionService.EditTarget.MAIN, edit.target(), "role edit target MAIN");
+        eq(MainColorRole.INFINITY, edit.mainRole(), "SlotEdit carries role INFINITY");
+        eq(-1, edit.slotIndex(), "role edit slotIndex -1");
+        eq(custom, service.state().getMainColor(MainColorRole.INFINITY), "INFINITY edited");
+        eq(a1, service.state().getMainColor(MainColorRole.BACKLIGHT), "BACKLIGHT untouched by INFINITY edit");
+        eq(a1, service.state().getMainColor(MainColorRole.LAPLACIAN), "LAPLACIAN untouched");
+        check(service.state().getSelectedColors().isEmpty(), "role edit keeps list empty");
+        ColorSelectionService.SlotEdit same = service.editSelectedSlot(custom);
+        check(!same.changed(), "same role color not changed");
+        eq(MainColorRole.INFINITY, same.mainRole(), "same edit still MAIN INFINITY");
+
+        ColorSelectionService.ColorChange lap = service.setMainColor(MainColorRole.LAPLACIAN, b2);
+        check(lap.changed(), "per-role setMainColor changed");
+        eq(b2, lap.color(), "per-role setMainColor resolves palette");
+        eq(b2, service.state().getMainColor(MainColorRole.LAPLACIAN), "LAPLACIAN set");
+        eq(custom, service.state().getMainColor(MainColorRole.INFINITY), "INFINITY kept by per-role edit");
+        ColorSelectionService.ColorChange sameLap = service.setMainColor(MainColorRole.LAPLACIAN, b2);
+        check(!sameLap.changed(), "same per-role color not changed");
+        ColorSelectionService.ColorChange legacy = service.setMainColor(custom2);
+        check(legacy.changed(), "legacy setMainColor changed");
+        eq(custom2, service.state().getMainColor(MainColorRole.INFINITY), "legacy setMainColor edits active INFINITY");
+        eq(b2, service.state().getMainColor(MainColorRole.LAPLACIAN), "legacy edit keeps LAPLACIAN");
+        eq(a1, service.state().getMainColor(MainColorRole.BACKLIGHT), "legacy edit keeps BACKLIGHT");
+
+        service.selectMain(MainColorRole.BACKLIGHT);
+        ColorSelectionService.SlotEdit back = service.editSelectedSlot(c1);
+        eq(MainColorRole.BACKLIGHT, back.mainRole(), "SlotEdit role BACKLIGHT");
+        eq(c1, service.state().getMainColor(MainColorRole.BACKLIGHT), "BACKLIGHT edited");
+        eq(custom2, service.state().getMainColor(MainColorRole.INFINITY), "INFINITY kept by BACKLIGHT edit");
+
+        service.setMainColor(MainColorRole.INFINITY, a2);
+        service.selectMain(MainColorRole.INFINITY);
+        ColorSelectionService.AddResult add = service.addCurrentToSelected();
+        check(add.added(), "add adds active role color");
+        eq(List.of(a2), service.state().getSelectedColors(), "added active INFINITY color A2");
+        eq(c1, service.state().getMainColor(MainColorRole.BACKLIGHT), "add does not touch BACKLIGHT");
+
+        AppColor chosen = service.selectSmall(0);
+        eq(a2, chosen, "select small");
+        ColorSelectionService.SlotEdit smallEdit = service.editSelectedSlot(custom);
+        eq(ColorSelectionService.EditTarget.SELECTED, smallEdit.target(), "small edit target SELECTED");
+        eq(null, smallEdit.mainRole(), "small edit has no main role");
+        eq(List.of(custom), service.state().getSelectedColors(), "small slot edited");
+        eq(MainColorRole.INFINITY, service.activeMainRole(), "small edit keeps active role INFINITY");
+        eq(a2, service.state().getMainColor(MainColorRole.INFINITY), "small edit keeps INFINITY color");
+        ColorSelectionService.AddResult addActive = service.addCurrentToSelected();
+        check(addActive.added(), "add button uses active role color, not edited secondary slot");
+        eq(List.of(custom, a2), service.state().getSelectedColors(), "active role color added at end");
+        ColorSelectionService.AddResult dupActive = service.addCurrentToSelected();
+        check(!dupActive.added(), "duplicate active role color rejected");
+        eq(1, dupActive.duplicateIndex(), "duplicate index points to active role color in list");
+
+        service.setMainColor(MainColorRole.CLOSED_DOUBLE_INTEGRAL, c1);
+        eq(c1, service.state().getMainColor(MainColorRole.CLOSED_DOUBLE_INTEGRAL), "CLOSED role set");
+        service.selectMain(MainColorRole.CLOSED_DOUBLE_INTEGRAL);
+        service.clearSelected();
+        AppColor pending = service.beginNewSlot();
+        eq(c1, pending, "empty list beginNewSlot starts from active role color");
+        check(service.editTargetColor().sameRgb(c1), "pending edit target uses active role color");
+        check(service.state().getMainColor(MainColorRole.BACKLIGHT).sameRgb(c1),
+                "pending initial does not depend on BACKLIGHT when active role differs");
     }
 
     private static final class FakeRepository implements ColorStateRepository {

@@ -34,7 +34,7 @@ public final class WindowTile extends JComponent {
 
     private static String tooltip(Assignment.Entry e, boolean fallback) {
         String cycle = fallback
-                ? "Резервный цикл: текущий цвет (1 цвет)"
+                ? "Резервный цикл: цвет роли «Нижняя подсветка» (1 цвет)"
                 : "Цвет цикла №" + (e.colorIndexInCycle() + 1);
         return "<html><b>Окно " + e.window() + "</b> · угол " + e.corner() + ", окно в углу "
                 + String.format("%02d", e.windowInCorner()) + "<br>" + e.model() + ".m3d<br>"

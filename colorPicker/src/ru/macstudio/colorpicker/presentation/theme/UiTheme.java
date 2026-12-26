@@ -42,6 +42,7 @@ public final class UiTheme {
 
     private static final String UI_FAMILY = pickFamily("Segoe UI", "Tahoma", "Dialog");
     private static final String MONO_FAMILY = pickFamily("Consolas", "JetBrains Mono", "Courier New", "Monospaced");
+    private static final String GLYPH_FAMILY = pickFamily("Segoe UI Symbol", "Cambria Math", "Segoe UI", "Dialog");
 
     private UiTheme() {
     }
@@ -97,6 +98,11 @@ public final class UiTheme {
 
     public static Font mono(int style, int size) {
         return new Font(MONO_FAMILY, style, size);
+    }
+
+    /** Шрифт математических глифов ролей (∞, ∯, ∇², ∂, ↓) с доступным запасным семейством. */
+    public static Font glyphFont(int style, int size) {
+        return new Font(GLYPH_FAMILY, style, size);
     }
 
     private static String pickFamily(String... candidates) {

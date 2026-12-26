@@ -4,6 +4,7 @@ import java.util.List;
 
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 
 /** Расчёт назначения цветов окнам 1–44 по состоянию выбора (делегат чистой логики Assignment). */
 public final class AssignmentService {
@@ -12,7 +13,7 @@ public final class AssignmentService {
         if (state == null) {
             throw new IllegalArgumentException("Состояние не задано");
         }
-        return Assignment.assign(state.getSelectedColors(), state.getMainColor());
+        return Assignment.assign(state.getSelectedColors(), state.getMainColor(MainColorRole.BACKLIGHT));
     }
 
     public int cycleLength(ColorState state) {

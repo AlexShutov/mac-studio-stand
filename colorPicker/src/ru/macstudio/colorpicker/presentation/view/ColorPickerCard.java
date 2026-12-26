@@ -22,6 +22,7 @@ import javax.swing.SwingConstants;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
@@ -72,7 +73,7 @@ public final class ColorPickerCard extends CardPanel {
         JLabel title = new JLabel("Цвет");
         title.setFont(UiTheme.font(Font.BOLD, 15));
         title.setForeground(UiTheme.TEXT);
-        mainNameLabel = new JLabel(vm.editedColor().fullLabel());
+        mainNameLabel = new JLabel(subtitleFor(vm.editedColor(), vm.editingMain() ? vm.activeMainRole() : null));
         mainNameLabel.setFont(UiTheme.font(Font.PLAIN, 12));
         mainNameLabel.setForeground(UiTheme.ICE);
         titles.add(title);
@@ -106,7 +107,7 @@ public final class ColorPickerCard extends CardPanel {
         addButton.setPreferredSize(new Dimension(196, 40));
         addButton.setMaximumSize(new Dimension(196, 40));
         addButton.setMinimumSize(new Dimension(196, 40));
-        addButton.setToolTipText("Добавить основной цвет в конец списка выбранных цветов");
+        addButton.setToolTipText("Добавить цвет активной основной роли в конец списка выбранных цветов");
         addButton.addActionListener(e -> controller.onAddCurrentClicked());
         controls.add(addButton);
         header.add(controls, BorderLayout.EAST);
@@ -198,6 +199,14 @@ public final class ColorPickerCard extends CardPanel {
 
     /** Отрисовка редактируемого цвета и точного HSV из снимка без пересчёта оттенка. */
     public void showEditedColor(AppColor c, HsvColor hsv) {
+        showEditedColor(c, hsv, null);
+    }
+
+    /**
+     * Отрисовка редактируемого цвета; roleOrNull — роль активного основного слота,
+     * когда правка меняет основной цвет (MAIN/NONE), иначе null (SMALL/NEW).
+     */
+    public void showEditedColor(AppColor c, HsvColor hsv, MainColorRole roleOrNull) {
         syncing = true;
         try {
             for (ColorPicker p : pickers) {
@@ -210,11 +219,18 @@ public final class ColorPickerCard extends CardPanel {
             hueField.setText(String.valueOf(Math.round(hsv.hue())));
             satField.setText(String.valueOf(Math.round(hsv.saturation() * 100f)));
             valField.setText(String.valueOf(Math.round(hsv.value() * 100f)));
-            mainNameLabel.setText(c.fullLabel());
+            String subtitle = subtitleFor(c, roleOrNull);
+            mainNameLabel.setText(subtitle);
+            mainNameLabel.setToolTipText(subtitle);
+            mainSwatch.setToolTipText(subtitle);
             mainSwatch.setColor(c);
         } finally {
             syncing = false;
         }
+    }
+
+    private static String subtitleFor(AppColor c, MainColorRole roleOrNull) {
+        return roleOrNull == null ? c.fullLabel() : roleOrNull.glyph() + " " + roleOrNull.title() + " · " + c.fullLabel();
     }
 
     private JTextField makeNumberField(String tooltip) {

@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,7 @@ import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Проверки слоя данных: JSON-маппер, репозиторий, пути, ошибки, немедленная запись. */
@@ -39,6 +41,8 @@ public final class DataSelfTest extends TestSuite {
         test("output path normalization and colorPicker directory target", this::testOutputPath);
         test("repository: missing file empty, malformed JSON and save errors -> StorageException", this::testRepositoryErrors);
         test("immediate persistence: each state change is written to JSON at once", this::testImmediatePersist);
+        test("JSON main_colors round-trip: 5 roles in order with codes/titles/glyphs, main_color mirrors BACKLIGHT", this::testMainColorsRoundTrip);
+        test("JSON migration: legacy main_color fills all 5 roles; partial main_colors fills missing from legacy", this::testMainColorsMigration);
     }
 
     private JsonColorStateRepository repository(Path path) {
@@ -93,6 +97,17 @@ public final class DataSelfTest extends TestSuite {
             eq("#481173", main.get("hex"), "main hex");
             eq("B1", main.get("code"), "main code");
             eq("Фиолетовый WB", main.get("name"), "main name");
+            List<Object> mainRoles = (List<Object>) root.get("main_colors");
+            eq(5, mainRoles.size(), "main_colors has 5 role nodes");
+            MainColorRole[] roles = MainColorRole.values();
+            for (int i = 0; i < 5; i++) {
+                Map<String, Object> roleNode = (Map<String, Object>) mainRoles.get(i);
+                eq(roles[i].code(), roleNode.get("role"), "main_colors role order " + i);
+                eq(roles[i].title(), roleNode.get("role_name"), "main_colors role_name " + i);
+                eq(roles[i].glyph(), roleNode.get("glyph"), "main_colors glyph " + i);
+                eq("#481173", roleNode.get("hex"), "main_colors color hex " + i);
+                eq("B1", roleNode.get("code"), "main_colors color code " + i);
+            }
 
             List<Object> selected = (List<Object>) root.get("selected_colors");
             eq(3, selected.size(), "selected nodes");
@@ -131,6 +146,9 @@ public final class DataSelfTest extends TestSuite {
             ColorState loaded = load(saved);
             check(loaded != null, "loaded state");
             eq(st.getMainColor(), loaded.getMainColor(), "loaded main color");
+            for (MainColorRole role : MainColorRole.values()) {
+                eq(st.getMainColor(role), loaded.getMainColor(role), "loaded role color " + role.code());
+            }
             eq(st.getSelectedColors(), loaded.getSelectedColors(), "loaded selected colors");
             List<Assignment.Entry> expectedEntries = st.assignment();
             List<Assignment.Entry> loadedEntries = loaded.assignment();
@@ -158,6 +176,12 @@ public final class DataSelfTest extends TestSuite {
             check(root.get("palette") instanceof List<?>, "palette is array in fallback JSON");
             List<Object> paletteNodes = (List<Object>) root.get("palette");
             eq(0, paletteNodes.size(), "palette empty in fallback JSON");
+            List<Object> mainRoles = (List<Object>) root.get("main_colors");
+            eq(5, mainRoles.size(), "fallback main_colors 5 roles");
+            for (Object nodeObj : mainRoles) {
+                Map<String, Object> node = (Map<String, Object>) nodeObj;
+                eq("#CB11AB", node.get("hex"), "fallback role hex " + node.get("role"));
+            }
             List<Object> selected = (List<Object>) root.get("selected_colors");
             eq(0, selected.size(), "selected empty");
             List<Object> assignment = (List<Object>) root.get("assignment");
@@ -170,6 +194,9 @@ public final class DataSelfTest extends TestSuite {
             }
             ColorState loaded = load(saved);
             eq(PALETTE_SERVICE.all().get(7), loaded.getMainColor(), "fallback loaded main");
+            for (MainColorRole role : MainColorRole.values()) {
+                eq(PALETTE_SERVICE.all().get(7), loaded.getMainColor(role), "fallback loaded role " + role.code());
+            }
             eq(0, loaded.getSelectedColors().size(), "fallback loaded selected");
             eq(1, loaded.cycleLength(), "fallback loaded cycle length");
         } finally {
@@ -260,6 +287,10 @@ public final class DataSelfTest extends TestSuite {
             ColorState loaded = load(file);
             check(loaded != null, "legacy file loaded");
             eq(PALETTE_SERVICE.all().get(6), loaded.getMainColor(), "legacy main loaded");
+            for (MainColorRole role : MainColorRole.values()) {
+                eq(PALETTE_SERVICE.all().get(6), loaded.getMainColor(role),
+                        "legacy main_color assigned to role " + role.code());
+            }
             eq(3, loaded.getSelectedColors().size(), "legacy selected loaded");
             eq(PALETTE_SERVICE.all().get(0), loaded.getSelectedColors().get(0), "legacy first selected");
             eq(PALETTE_SERVICE.all().get(6), loaded.getSelectedColors().get(1), "legacy palette selected");
@@ -270,6 +301,13 @@ public final class DataSelfTest extends TestSuite {
             Map<String, Object> resavedRoot = (Map<String, Object>) Json.parse(
                     Files.readString(resaved, StandardCharsets.UTF_8));
             check(((List<Object>) resavedRoot.get("palette")).isEmpty(), "resaved palette is empty");
+            List<Object> resavedRoles = (List<Object>) resavedRoot.get("main_colors");
+            eq(5, resavedRoles.size(), "resaved legacy file writes 5 main roles");
+            for (Object nodeObj : resavedRoles) {
+                eq("#481173", ((Map<String, Object>) nodeObj).get("hex"), "migrated role hex");
+            }
+            eq("#481173", ((Map<String, Object>) resavedRoot.get("main_color")).get("hex"),
+                    "resaved main_color mirrors BACKLIGHT");
         } finally {
             deleteTree(dir);
         }
@@ -422,6 +460,157 @@ public final class DataSelfTest extends TestSuite {
             eq(0, ((List<Object>) root.get("selected_colors")).size(), "clear persisted immediately");
             eq(Boolean.TRUE, ((Map<String, Object>) root.get("cycle")).get("fallback_to_main_color"), "fallback flag");
             eq(0, ((List<Object>) root.get("palette")).size(), "palette still empty after edits");
+
+            // Правка конкретной роли пишется в main_colors и не меняет зеркало main_color (BACKLIGHT).
+            st.setMainColor(MainColorRole.LAPLACIAN, PALETTE_SERVICE.all().get(1));
+            save(st, file);
+            root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            eq("#010203", ((Map<String, Object>) root.get("main_color")).get("hex"),
+                    "non-BACKLIGHT role edit keeps main_color mirror");
+            Map<String, Object> lapNode = roleNode(root, MainColorRole.LAPLACIAN);
+            eq("#00F0FF", lapNode.get("hex"), "LAPLACIAN role persisted to main_colors");
+            Map<String, Object> backNode = roleNode(root, MainColorRole.BACKLIGHT);
+            eq("#010203", backNode.get("hex"), "BACKLIGHT role kept after LAPLACIAN edit");
+            st.setMainColor(MainColorRole.BACKLIGHT, PALETTE_SERVICE.all().get(2));
+            save(st, file);
+            root = (Map<String, Object>) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
+            eq("#FF2A6D", ((Map<String, Object>) root.get("main_color")).get("hex"),
+                    "BACKLIGHT edit updates main_color mirror");
+            eq("#00F0FF", roleNode(root, MainColorRole.LAPLACIAN).get("hex"),
+                    "LAPLACIAN kept after BACKLIGHT edit");
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> roleNode(Map<String, Object> root, MainColorRole role) {
+        List<Object> nodes = (List<Object>) root.get("main_colors");
+        for (Object nodeObj : nodes) {
+            Map<String, Object> node = (Map<String, Object>) nodeObj;
+            if (role.code().equals(node.get("role"))) {
+                return node;
+            }
+        }
+        throw new AssertionError("role node not found: " + role.code());
+    }
+
+    @SuppressWarnings("unchecked")
+    private void testMainColorsRoundTrip() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-roles-");
+        try {
+            Path file = dir.resolve("colors.json");
+            EnumMap<MainColorRole, AppColor> colors = new EnumMap<>(MainColorRole.class);
+            colors.put(MainColorRole.BACKLIGHT, PALETTE_SERVICE.all().get(7));              // B2
+            colors.put(MainColorRole.INFINITY, PALETTE_SERVICE.all().get(1));               // A2
+            colors.put(MainColorRole.CLOSED_DOUBLE_INTEGRAL, PALETTE_SERVICE.all().get(12)); // C1
+            colors.put(MainColorRole.LAPLACIAN, PALETTE_SERVICE.all().get(18));             // D1
+            colors.put(MainColorRole.PARTIAL_DERIVATIVE, PALETTE_SERVICE.all().get(5));     // A6
+            ColorState st = new ColorState(colors);
+            st.addSelected(PALETTE_SERVICE.all().get(0));
+            Path saved = save(st, file);
+            Map<String, Object> root = (Map<String, Object>) Json.parse(Files.readString(saved, StandardCharsets.UTF_8));
+            List<Object> nodes = (List<Object>) root.get("main_colors");
+            eq(5, nodes.size(), "five role nodes");
+            int idx = 0;
+            for (MainColorRole role : MainColorRole.values()) {
+                Map<String, Object> node = (Map<String, Object>) nodes.get(idx++);
+                AppColor expected = colors.get(role);
+                eq(role.code(), node.get("role"), "role code field " + role.code());
+                eq(role.title(), node.get("role_name"), "role name field " + role.code());
+                eq(role.glyph(), node.get("glyph"), "role glyph field " + role.code());
+                eq(List.of(expected.r, expected.g, expected.b), node.get("rgb"), "role rgb " + role.code());
+                eq(expected.hex(), node.get("hex"), "role hex " + role.code());
+                eq(expected.code, node.get("code"), "role palette code " + role.code());
+                eq(expected.displayName(), node.get("name"), "role color name " + role.code());
+            }
+            Map<String, Object> mirror = (Map<String, Object>) root.get("main_color");
+            eq(colors.get(MainColorRole.BACKLIGHT).hex(), mirror.get("hex"), "main_color mirrors BACKLIGHT hex");
+            eq(colors.get(MainColorRole.BACKLIGHT).code, mirror.get("code"), "main_color mirrors BACKLIGHT code");
+
+            ColorState loaded = load(saved);
+            check(loaded != null, "state loaded from main_colors");
+            for (MainColorRole role : MainColorRole.values()) {
+                eq(colors.get(role), loaded.getMainColor(role), "loaded role color equals saved " + role.code());
+            }
+            eq(MainColorRole.BACKLIGHT, loaded.activeMainRole(), "loaded active role defaults BACKLIGHT");
+            eq(List.of(PALETTE_SERVICE.all().get(0)), loaded.getSelectedColors(), "loaded selected preserved");
+            loaded.clearSelected();
+            eq(colors.get(MainColorRole.BACKLIGHT), loaded.assignment().get(0).color(),
+                    "fallback assignment uses loaded BACKLIGHT role color");
+            eq(colors.get(MainColorRole.BACKLIGHT), loaded.assignment().get(43).color(),
+                    "fallback window 44 uses loaded BACKLIGHT role color");
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void testMainColorsMigration() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-roles-mig-");
+        try {
+            // Старый файл: только main_color -> цвет присваивается всем 5 ролям.
+            Map<String, Object> legacyRoot = new LinkedHashMap<>();
+            legacyRoot.put("schema", ColorJsonMapper.SCHEMA);
+            legacyRoot.put("schema_version", ColorJsonMapper.SCHEMA_VERSION);
+            Map<String, Object> legacyMain = new LinkedHashMap<>();
+            legacyMain.put("rgb", List.of(72, 17, 115));
+            legacyMain.put("hex", "#481173");
+            legacyRoot.put("main_color", legacyMain);
+            Path legacyFile = dir.resolve("legacy_only_main.json");
+            Files.writeString(legacyFile, Json.stringify(legacyRoot), StandardCharsets.UTF_8);
+            ColorState legacyLoaded = load(legacyFile);
+            check(legacyLoaded != null, "legacy only-main loaded");
+            for (MainColorRole role : MainColorRole.values()) {
+                eq("B1", legacyLoaded.getMainColor(role).code, "legacy main migrated to role " + role.code());
+            }
+
+            // Частичный main_colors: заданные роли читаются, отсутствующие добираются из legacy main_color.
+            Map<String, Object> partialRoot = new LinkedHashMap<>();
+            partialRoot.put("schema", ColorJsonMapper.SCHEMA);
+            Map<String, Object> legacyFallback = new LinkedHashMap<>();
+            legacyFallback.put("rgb", List.of(203, 17, 171));
+            legacyFallback.put("hex", "#CB11AB");
+            partialRoot.put("main_color", legacyFallback);
+            List<Object> roleNodes = new ArrayList<>();
+            Map<String, Object> backNode = new LinkedHashMap<>();
+            backNode.put("role", "BACKLIGHT");
+            backNode.put("rgb", List.of(252, 238, 10));
+            backNode.put("hex", "#FCEE0A");
+            roleNodes.add(backNode);
+            Map<String, Object> infNode = new LinkedHashMap<>();
+            infNode.put("role", "INFINITY");
+            infNode.put("rgb", List.of(0, 240, 255));
+            infNode.put("hex", "#00F0FF");
+            roleNodes.add(infNode);
+            Map<String, Object> unknownNode = new LinkedHashMap<>();
+            unknownNode.put("role", "UNKNOWN_ROLE");
+            unknownNode.put("rgb", List.of(1, 2, 3));
+            unknownNode.put("hex", "#010203");
+            roleNodes.add(unknownNode);
+            partialRoot.put("main_colors", roleNodes);
+            Path partialFile = dir.resolve("partial_main_colors.json");
+            Files.writeString(partialFile, Json.stringify(partialRoot), StandardCharsets.UTF_8);
+            ColorState partialLoaded = load(partialFile);
+            check(partialLoaded != null, "partial main_colors loaded");
+            eq("A1", partialLoaded.getMainColor(MainColorRole.BACKLIGHT).code, "explicit BACKLIGHT loaded");
+            eq("A2", partialLoaded.getMainColor(MainColorRole.INFINITY).code, "explicit INFINITY loaded");
+            eq("B2", partialLoaded.getMainColor(MainColorRole.CLOSED_DOUBLE_INTEGRAL).code,
+                    "missing CLOSED_DOUBLE_INTEGRAL filled from legacy main_color");
+            eq("B2", partialLoaded.getMainColor(MainColorRole.LAPLACIAN).code,
+                    "missing LAPLACIAN filled from legacy main_color");
+            eq("B2", partialLoaded.getMainColor(MainColorRole.PARTIAL_DERIVATIVE).code,
+                    "missing PARTIAL_DERIVATIVE filled from legacy main_color");
+
+            // Пустой/отсутствующий main_color без main_colors -> цвет по умолчанию всем ролям.
+            Path emptyFile = dir.resolve("empty.json");
+            Files.writeString(emptyFile, "{\"schema\":\"macstudio.colorpicker.colors\"}", StandardCharsets.UTF_8);
+            ColorState emptyLoaded = load(emptyFile);
+            check(emptyLoaded != null, "file without colors loaded with defaults");
+            for (MainColorRole role : MainColorRole.values()) {
+                eq(PALETTE_SERVICE.defaultColor(), emptyLoaded.getMainColor(role),
+                        "default color applied to role " + role.code());
+            }
         } finally {
             deleteTree(dir);
         }

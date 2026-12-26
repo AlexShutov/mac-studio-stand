@@ -108,8 +108,8 @@ public final class AssignmentCard extends CardPanel {
         }
         int m = vm.cycleLength();
         if (fallback) {
-            cyclePill.set("Резерв: текущий цвет как 1 цвет", UiTheme.CORAL, Color.WHITE);
-            assignmentSubtitle.setText("Список выбранных цветов пуст → все 44 окна получают текущий цвет как один цвет цикла");
+            cyclePill.set("Резерв: роль «Нижняя подсветка»", UiTheme.CORAL, Color.WHITE);
+            assignmentSubtitle.setText("Список пуст → цвет роли «Нижняя подсветка» для всех 44 окон");
         } else {
             cyclePill.set("Цикл: " + m + " " + RussianPlural.colorsWord(m) + " · 44 окна", UiTheme.CYAN, UiTheme.ICE);
             assignmentSubtitle.setText("Цвета назначаются по кругу: окно N получает цвет с индексом (N − 1) mod " + m
