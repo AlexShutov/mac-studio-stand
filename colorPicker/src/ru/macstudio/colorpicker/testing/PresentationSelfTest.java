@@ -41,6 +41,8 @@ import ru.macstudio.colorpicker.presentation.controller.ColorInputParser;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
+import ru.macstudio.colorpicker.presentation.controller.StandCamera;
+import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
@@ -101,6 +103,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller: save failure -> warning status, UI state still applied", this::testControllerSaveError);
         test("controller roles: MAIN(role) clicks/edit only that role, status carries role title, pickers synced", this::testControllerRoles);
         test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
+        test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
+        test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
     }
 
     // ------------------------------------------------------------- component checks
@@ -2472,5 +2476,37 @@ public final class PresentationSelfTest extends TestSuite {
             }
         }
         throw new AssertionError("role node not found: " + role.code());
+    }
+
+    private void testStandTonemap() {
+        eq(0.0, StandTonemap.inverse(0.0), "inverse(0)");
+        double white = StandTonemap.inverse(1.0);
+        check(white > 7.0 && white < 7.5, "inverse(1) is about 7.24: " + white);
+        for (double x = 0.05; x <= 7.0; x += 0.05) {
+            double back = StandTonemap.inverse(StandTonemap.forward(x));
+            check(Math.abs(StandTonemap.forward(back) - StandTonemap.forward(x)) < 1e-9, "round-trip at " + x);
+        }
+        eq(0.0f, StandTonemap.emissive(0), "black has zero emissive");
+        check(StandTonemap.emissive(255) > 7.0f, "white has large emissive");
+        double previous = -1.0;
+        for (int channel = 0; channel <= 255; channel++) {
+            double value = StandTonemap.emissive(channel);
+            check(value >= previous, "emissive is monotonic at " + channel);
+            previous = value;
+        }
+    }
+
+    private void testStandCameraFit() {
+        float[] min = {-145f, 0f, -145f};
+        float[] max = {145f, 154f, 145f};
+        float wide = StandCamera.fitDistance(min, max, 15f, 30f, 5f);
+        float narrow = StandCamera.fitDistance(min, max, 15f, 30f, 1.5f);
+        check(wide > 250f, "distance is beyond the model: " + wide);
+        check(narrow > wide, "narrow aspect needs a larger distance");
+        float[] center = StandCamera.center(min, max);
+        float[] eye = StandCamera.eye(center, wide, 0f, 15f);
+        float[] clip = StandCamera.transformPoint(StandCamera.viewProj(eye, center, 30f, 5f), center);
+        check(Math.abs(clip[0] / clip[3]) < 0.01f && Math.abs(clip[1] / clip[3]) < 0.01f,
+                "model center maps to screen center");
     }
 }

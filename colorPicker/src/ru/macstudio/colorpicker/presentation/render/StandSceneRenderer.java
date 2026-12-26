@@ -5,113 +5,179 @@ import java.nio.IntBuffer;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
+import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 
-/**
- * Версия 0 рендера: одна сцена в RGBA8-текстуру (верх кадра — строка 0, порядок байт B,G,R,A → ARGB).
- * В T2 заменается конвейером «тень → HDR-сцена → bloom → композит».
- */
+/** Один кадр: тень → HDR-сцена → bloom → композит; ID-проход для кликов. Все методы — только в потоке GL. */
 public final class StandSceneRenderer {
     public static final float FOV_DEG = 30f;
+    private static final float GLOW = 1.5f;
 
     private final StandProgram sceneProgram = new StandProgram(StandShaders.SCENE_VS, StandShaders.SCENE_FS);
+    private final StandProgram shadowProgram = new StandProgram(StandShaders.SHADOW_VS, StandShaders.SHADOW_FS);
     private final StandProgram idProgram = new StandProgram(StandShaders.ID_VS, StandShaders.ID_FS);
+    private final StandProgram prefilterProgram =
+            new StandProgram(StandShaders.FULLSCREEN_VS, StandShaders.PREFILTER_FS);
+    private final StandProgram copyProgram = new StandProgram(StandShaders.FULLSCREEN_VS, StandShaders.COPY_FS);
+    private final StandProgram blurProgram = new StandProgram(StandShaders.FULLSCREEN_VS, StandShaders.BLUR_FS);
+    private final StandProgram compositeProgram =
+            new StandProgram(StandShaders.FULLSCREEN_VS, StandShaders.COMPOSITE_FS);
+    private final StandTargets targets = new StandTargets();
     private final StandGpuMesh mesh;
+    private final int emptyVao = GL30.glGenVertexArrays();
     private final float[] boundsMin;
     private final float[] boundsMax;
     private final float[] center;
-    private int fbo;
-    private int colorTex;
-    private int depthBuffer;
-    private int idFbo;
-    private int idTex;
-    private int idDepth;
-    private int width;
-    private int height;
-    private float[] idViewProj;
+    private final float lightRadius;
+    private final float[] emissive = new float[3 * StandGeometry.ID_COUNT];
     private IntBuffer pixels = BufferUtils.createIntBuffer(1);
+    private float[] idViewProj;
 
     public StandSceneRenderer(StandGeometry geometry) {
         boundsMin = geometry.boundsMin;
         boundsMax = geometry.boundsMax;
         center = StandCamera.center(boundsMin, boundsMax);
+        lightRadius = StandCamera.radius(boundsMin, boundsMax) * 1.05f;
         mesh = new StandGpuMesh(geometry);
     }
 
-    /** samples в версии 0 не используется (оставлен для совместимости с T2). */
-    public void resize(int newWidth, int newHeight, int samples) {
-        deleteTargets();
-        width = Math.max(16, newWidth);
-        height = Math.max(16, newHeight);
-        colorTex = makeTexture();
-        depthBuffer = makeDepth();
-        fbo = makeFbo(colorTex, depthBuffer);
-        idTex = makeTexture();
-        idDepth = makeDepth();
-        idFbo = makeFbo(idTex, idDepth);
-        pixels = BufferUtils.createIntBuffer(width * height);
+    /** samples: 4 — с MSAA, 0 — без. */
+    public void resize(int width, int height, int samples) {
+        targets.resize(width, height, samples);
+        int count = targets.width * targets.height;
+        if (pixels.capacity() < count) {
+            pixels = BufferUtils.createIntBuffer(count);
+        }
     }
 
     public void render(StandRotationState state, int[] paletteArgb) {
-        float aspect = (float) width / (float) height;
+        int w = targets.width;
+        int h = targets.height;
+        updateEmissive(paletteArgb);
+        float aspect = (float) w / (float) h;
         float distance = StandCamera.fitDistance(boundsMin, boundsMax, state.pitchDeg(), FOV_DEG, aspect);
         float[] eye = StandCamera.eye(center, distance, state.yawDeg(), state.pitchDeg());
         float[] viewProj = StandCamera.viewProj(eye, center, FOV_DEG, aspect);
-        flipY(viewProj);
-        idViewProj = viewProj;
+        idViewProj = viewProj.clone();
+        flipY(idViewProj);
         float[] forward = StandCamera.normalize(StandCamera.subtract(center, eye));
         float[] right = StandCamera.normalize(StandCamera.cross(forward, StandCamera.UP));
         float[] up = StandCamera.cross(right, forward);
         float[] lightDir = StandCamera.normalize(StandCamera.add(StandCamera.add(
                 StandCamera.scale(forward, -0.80f), StandCamera.scale(right, 0.40f)), StandCamera.scale(up, 0.45f)));
+        float[] lightUp = Math.abs(lightDir[1]) > 0.9f ? new float[] {1f, 0f, 0f} : StandCamera.UP;
+        float[] lightMat = StandCamera.multiply(
+                StandCamera.ortho(-lightRadius, lightRadius, -lightRadius, lightRadius, 1f, 2000f),
+                StandCamera.lookAt(StandCamera.add(center, StandCamera.scale(lightDir, 600f)), center, lightUp));
 
         GL11.glDisable(GL11.GL_CULL_FACE);
         GL11.glEnable(GL11.GL_DEPTH_TEST);
         GL11.glDepthFunc(GL11.GL_LEQUAL);
         GL11.glDepthMask(true);
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
-        GL11.glViewport(0, 0, width, height);
-        GL11.glClearColor(0.10f, 0.05f, 0.07f, 1f);
+        GL11.glDisable(GL11.GL_BLEND);
+
+        // 1. Карта тени от ключевого света
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, targets.shadowFbo);
+        GL11.glViewport(0, 0, StandTargets.SHADOW_SIZE, StandTargets.SHADOW_SIZE);
+        GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+        shadowProgram.use();
+        shadowProgram.setMat4("uLightMat", lightMat);
+        mesh.draw();
+
+        // 2. Сцена в HDR (альфа: 1 — вырез, 0.5 — металл, 0 — фон)
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, targets.sceneMsFbo);
+        GL11.glViewport(0, 0, w, h);
+        GL11.glClearColor(0f, 0f, 0f, 0f);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         sceneProgram.use();
         sceneProgram.setMat4("uViewProj", viewProj);
+        sceneProgram.setMat4("uLightMat", lightMat);
         sceneProgram.set("uEye", eye[0], eye[1], eye[2]);
         sceneProgram.set("uLightDir", lightDir[0], lightDir[1], lightDir[2]);
+        sceneProgram.setVec3Array("uEmissive", emissive);
+        bindTexture(0, targets.shadowTex);
+        sceneProgram.set("uShadow", 0);
         mesh.draw();
+
+        // 3. Resolve MSAA в обычную текстуру
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, targets.sceneMsFbo);
+        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, targets.sceneFbo);
+        GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+
+        // 4. Bloom в двух масштабах
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        int halfWidth = Math.max(1, w / 2);
+        int halfHeight = Math.max(1, h / 2);
+        int quarterWidth = Math.max(1, w / 4);
+        int quarterHeight = Math.max(1, h / 4);
+        prefilterProgram.use();
+        bindTexture(0, targets.sceneTex);
+        prefilterProgram.set("uScene", 0);
+        prefilterProgram.set("uGlow", GLOW);
+        renderTo(targets.bloomFboA, halfWidth, halfHeight);
+        blur(targets.bloomTexA, targets.bloomFboB, halfWidth, halfHeight, 1f / halfWidth, 0f);
+        blur(targets.bloomTexB, targets.bloomFboA, halfWidth, halfHeight, 0f, 1f / halfHeight);
+        copyProgram.use();
+        bindTexture(0, targets.bloomTexA);
+        copyProgram.set("uTex", 0);
+        renderTo(targets.bloomFboC, quarterWidth, quarterHeight);
+        blur(targets.bloomTexC, targets.bloomFboD, quarterWidth, quarterHeight, 1f / quarterWidth, 0f);
+        blur(targets.bloomTexD, targets.bloomFboC, quarterWidth, quarterHeight, 0f, 1f / quarterHeight);
+
+        // 5. Композит (фон, тонмаппинг, порядок B,G,R,A, переворот по вертикали)
+        compositeProgram.use();
+        bindTexture(0, targets.sceneTex);
+        bindTexture(1, targets.bloomTexA);
+        bindTexture(2, targets.bloomTexC);
+        compositeProgram.set("uScene", 0);
+        compositeProgram.set("uBloomA", 1);
+        compositeProgram.set("uBloomB", 2);
+        compositeProgram.set("uResolution", (float) w, (float) h);
+        renderTo(targets.finalFbo, w, h);
+
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
     }
 
+    /** Готовый кадр: ARGB, верх — строка 0. */
     public void readFrame(int[] outArgb) {
-        readFrom(fbo, outArgb);
+        readFrom(targets.finalFbo, outArgb);
     }
 
     /** Буфер id для последнего кадра (верх — строка 0). */
     public void readIdBuffer(int[] outIds) {
         drawIdPass();
-        readFrom(idFbo, outIds);
+        readFrom(targets.idFbo, outIds);
     }
 
     /** Какая часть видна в пикселе (x вправо, y вниз от верха кадра); 0 = фон. */
     public int pick(int x, int y) {
         drawIdPass();
-        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, idFbo);
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, targets.idFbo);
         ByteBuffer one = BufferUtils.createByteBuffer(4);
-        int px = Math.max(0, Math.min(width - 1, x));
-        int py = Math.max(0, Math.min(height - 1, y));
+        int px = Math.max(0, Math.min(targets.width - 1, x));
+        int py = Math.max(0, Math.min(targets.height - 1, y));
         GL11.glReadPixels(px, py, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, one);
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
         return one.get(0) & 0xFF;
     }
 
     public void dispose() {
-        deleteTargets();
+        targets.dispose();
         sceneProgram.dispose();
+        shadowProgram.dispose();
         idProgram.dispose();
+        prefilterProgram.dispose();
+        copyProgram.dispose();
+        blurProgram.dispose();
+        compositeProgram.dispose();
         mesh.dispose();
+        GL30.glDeleteVertexArrays(emptyVao);
     }
 
     private void drawIdPass() {
@@ -121,8 +187,8 @@ public final class StandSceneRenderer {
         GL11.glEnable(GL11.GL_DEPTH_TEST);
         GL11.glDepthFunc(GL11.GL_LEQUAL);
         GL11.glDepthMask(true);
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, idFbo);
-        GL11.glViewport(0, 0, width, height);
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, targets.idFbo);
+        GL11.glViewport(0, 0, targets.width, targets.height);
         GL11.glClearColor(0f, 0f, 0f, 0f);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
         idProgram.use();
@@ -131,61 +197,48 @@ public final class StandSceneRenderer {
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
     }
 
-    private void readFrom(int source, int[] out) {
-        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, source);
+    private void readFrom(int fbo, int[] out) {
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, fbo);
         pixels.clear();
-        GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+        GL11.glReadPixels(0, 0, targets.width, targets.height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
         pixels.rewind();
-        pixels.get(out, 0, Math.min(out.length, width * height));
+        pixels.get(out, 0, Math.min(out.length, targets.width * targets.height));
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
     }
 
-    private int makeTexture() {
-        int tex = GL11.glGenTextures();
+    private void blur(int sourceTex, int targetFbo, int w, int h, float dx, float dy) {
+        blurProgram.use();
+        bindTexture(0, sourceTex);
+        blurProgram.set("uTex", 0);
+        blurProgram.set("uDir", dx, dy);
+        renderTo(targetFbo, w, h);
+    }
+
+    private void renderTo(int fbo, int w, int h) {
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
+        GL11.glViewport(0, 0, w, h);
+        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        GL30.glBindVertexArray(emptyVao);
+        GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+        GL30.glBindVertexArray(0);
+    }
+
+    private static void bindTexture(int unit, int tex) {
+        GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, width, height, 0, GL11.GL_RGBA,
-                GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-        return tex;
     }
 
-    private int makeDepth() {
-        int depth = GL30.glGenRenderbuffers();
-        GL30.glBindRenderbuffer(GL30.GL_RENDERBUFFER, depth);
-        GL30.glRenderbufferStorage(GL30.GL_RENDERBUFFER, GL30.GL_DEPTH_COMPONENT24, width, height);
-        return depth;
-    }
-
-    private int makeFbo(int tex, int depth) {
-        int frame = GL30.glGenFramebuffers();
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, frame);
-        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, tex, 0);
-        GL30.glFramebufferRenderbuffer(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL30.GL_RENDERBUFFER, depth);
-        GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0);
-        GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
-        int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
-        if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
-            throw new IllegalStateException("FBO not complete: 0x" + Integer.toHexString(status));
+    private void updateEmissive(int[] paletteArgb) {
+        for (int id = 0; id < StandGeometry.ID_COUNT; id++) {
+            int argb = id < paletteArgb.length ? paletteArgb[id] : 0;
+            for (int channel = 0; channel < 3; channel++) {
+                int value = argb == 0 ? 0 : (argb >> (16 - 8 * channel)) & 0xFF;
+                emissive[id * 3 + channel] = StandTonemap.emissive(value);
+            }
         }
-        return frame;
     }
 
-    private void deleteTargets() {
-        if (fbo == 0) {
-            return;
-        }
-        GL30.glDeleteFramebuffers(fbo);
-        GL30.glDeleteFramebuffers(idFbo);
-        GL11.glDeleteTextures(colorTex);
-        GL11.glDeleteTextures(idTex);
-        GL30.glDeleteRenderbuffers(depthBuffer);
-        GL30.glDeleteRenderbuffers(idDepth);
-        fbo = 0;
-    }
-
-    /** Переворот по вертикали: строка 0 буфера = верх кадра, поэтому чтение идёт сверху вниз. */
+    /** Переворот по вертикали: строка 0 буфера = верх кадра. */
     private static void flipY(float[] m) {
         m[1] = -m[1];
         m[5] = -m[5];

@@ -106,14 +106,14 @@ public final class StandShaders {
                     float bias = 0.0012 + 0.0035 * (1.0 - max(dot(n, l), 0.0));
                     shadow = texture(uShadow, vec3(sc.xy, sc.z - bias));
                 }
-                float rough = clamp(0.36 + 0.10 * (hash3(floor(vWorld)) - 0.5), 0.25, 0.6);
+                float rough = clamp(0.36 + 0.02 * (hash3(floor(vWorld)) - 0.5), 0.25, 0.6);
                 vec3 color = shade(n, v, l, vec3(3.0, 2.9, 2.8), shadow, rough);
                 color += shade(n, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)), vec3(0.35, 0.45, 0.70), 1.0, rough);
-                color += shade(n, v, normalize(-v + vec3(0.0, 0.25, 0.0)), vec3(0.9, 0.35, 1.1), 1.0, rough);
+                color += shade(n, v, normalize(-v + vec3(0.0, 0.25, 0.0)), vec3(0.0108, 0.0042, 0.0132), 1.0, rough);
                 vec3 r = reflect(-v, n);
                 vec3 env = envColor(r, rough) * fschlick(max(dot(n, v), 0.0), BASE);
                 env += envColor(n, 1.0) * BASE * 0.6;
-                fragColor = vec4(color + env, 0.5);
+                fragColor = vec4(color + env * 0.16, 0.5);
             }
             """;
 
