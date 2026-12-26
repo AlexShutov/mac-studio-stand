@@ -57,15 +57,17 @@ src/ru/macstudio/colorpicker/
       PaletteColor.java                  # запись палитры: группа, код, название, RGB
       PaletteGroup.java                  # группа палитры: код и цвета
       Palette.java                       # неизменяемый каталог палитры (группы, all, findByRgb)
-      ColorState.java                    # агрегат: main + selected + выделение (NONE/MAIN/SMALL/NEW) + pending-цвет нового слота
-      SwatchSelection.java               # правила взаимоисключающего выделения свотчей (включая NEW/pending)
+      MainColorRole.java                 # 5 основных ролей-цветов: BACKLIGHT/INFINITY/CLOSED_DOUBLE_INTEGRAL/LAPLACIAN/PARTIAL_DERIVATIVE (код/название/глиф)
+      ColorState.java                    # агрегат: EnumMap 5 основных цветов по ролям + активная роль + selected + выделение (NONE/MAIN(role)/SMALL/NEW) + pending
+      SwatchSelection.java               # role-aware взаимоисключающее выделение свотчей (MAIN(role)/SMALL/NEW/NONE)
       Assignment.java                    # нумерация 44 окон и циклическое назначение
       HsvColor.java                      # HSV-значение и чистая конвертация HSV <-> RGB
       HslColor.java                      # чистая HSL↔RGB и HSL↔HSV-математика hex-сетки (без Swing/IO)
     service/
       PaletteService.java                # распознавание RGB/HEX с учётом палитры (через порт)
       AssignmentService.java             # расчёт назначения по состоянию (делегат Assignment)
-      ColorSelectionService.java         # use-case'ы состояния: загрузка/выбор/копирование/добавление/перемещение/удаление/очистка/сохранение + begin/clear/commit pending
+      ColorSelectionService.java         # use-case'ы состояния: загрузка, selectMain(role), setMainColor(role,...), правка MAIN(role)/SELECTED/PENDING,
+                                         # добавление цвета активной роли, перемещение/удаление/очистка/сохранение + begin/clear/commit pending
     port/
       ColorStateRepository.java          # загрузка/сохранение состояния
       PaletteSource.java                 # источник данных палитры
@@ -75,7 +77,7 @@ src/ru/macstudio/colorpicker/
     package-info.java
     json/
       Json.java                          # миниатюрный JSON-сериализатор/парсер
-      ColorJsonMapper.java               # домен -> документ JSON и обратно (схема формата)
+      ColorJsonMapper.java               # домен -> JSON и обратно: main_colors[5 ролей] + зеркало main_color=BACKLIGHT, миграция legacy main_color
       JsonColorStateRepository.java      # реализация ColorStateRepository (файл, UTF-8)
     palette/
       BuiltInPaletteSource.java         # реализация PaletteSource: встроенные 24 цвета 4 тем
@@ -96,7 +98,7 @@ src/ru/macstudio/colorpicker/
       HeaderPanel.java                   # шапка с градиентом и логотипом
       BrandMark.java                     # логотип-знак
       ColorPickerCard.java               # карточка «Цвет»: WEST HexagonalColorPicker, CENTER компактный ColorPickerPanel, EAST поля HEX/RGB/HSV/превью; оба пикера через контракт ColorPicker
-      SelectedColorsCard.java            # карточка «Список выбранных цветов»: основной ColorSlot + ColorSequence + pending-split пустой слот
+      SelectedColorsCard.java            # карточка «Список выбранных цветов»: композит SelectedColorsPanel (5 ролей + 19 px + ColorSequence) + pending-split пустой слот
       PaletteCard.java                   # узкая полоса палитры проекта (3 колонки, скролл), реализует ColorPicker
       PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
       AssignmentCard.java                # карточка назначения окон 1–44 (4×11 плиток)
@@ -104,8 +106,17 @@ src/ru/macstudio/colorpicker/
     view/component/
       PaintUtils.java                    # rr(), paintSwatch(), truncateDraw(), paintSelectionOutline()
       CardPanel.java, AccentButton.java, RoundButton.java, MainSwatch.java, PaletteSwatch.java
-      ColorSlot.java                     # единый слот MAIN/SECONDARY/EMPTY: отрисовка + выбор (ЛКМ/клавиши/ПКМ); EMPTY idle/pending-split, hit-test половин
-      ColorSequence.java                 # контейнер второстепенных ColorSlot, пустой слот всегда последний; wrap-grid по строкам
+      ColorSlot.java                     # единый слот MAIN(role) 64×44 с глифом роли / SECONDARY 64×44 / EMPTY 64×44: отрисовка + выбор; EMPTY idle/pending-split
+      ColorGridContainer.java            # общий абстрактный wrap-grid контейнер ColorSlot (Composite + Template Method): слоты 64×44, шаги 8/10, wrap height, resize
+      ColumnStrategy.java                # Strategy числа колонок (интерфейс)
+      WidthColumnsStrategy.java          # колонки по доступной ширине (для ColorSequence)
+      FixedColumnsStrategy.java          # фиксированные колонки (для MainColorsContainer: 2 wide / 1 vertical)
+      ColorSequence.java                 # контейнер второстепенных ColorSlot на общем гриде, пустой слот всегда последний
+      MainColorsContainer.java           # контейнер 5 основных ролей: wide 2 кол. × 3 ряда 136×152, vertical 1 кол. × 5 рядов 64×260, клик MAIN(role)
+      ColorsOrientationStrategy.java     # Strategy выбора ориентации ролей (интерфейс)
+      CapacityOrientationStrategy.java   # порог wide↔vertical по ёмкости wide-строки (без осцилляции)
+      AdaptiveColorsLayout.java          # LayoutManager координатора: основные x=0, вторичные x=mainW+19, высота тела max(mainH, seqH)
+      SelectedColorsPanel.java           # композит верхнего уровня: MainColorsContainer + зазор 19 px + ColorSequence, wrap height
       PillLabel.java, CornerLabel.java, WindowTile.java
       ColorPicker.java                   # публичный интерфейс вью-пикера: component/showColor/Listener/selectedColor/selectedHsv
       HexagonalColorPicker.java          # honeycomb-пикер 300×204: 61 цветная ячейка (HSL), hue 24, серый ряд 6, превью/ICE-маркеры
@@ -169,26 +180,40 @@ B — Wildberries, C — Лазурные оттенки, D — Весенние
 
 ## 4. Use-case'ы и агрегат состояния
 
-- **Агрегат** `domain.model.ColorState` хранит текущий цвет (`mainColor`), упорядоченный список
-  цветов цикла, выделение (`SwatchSelection`: `NONE`/`MAIN`/`SMALL`/`NEW`) и временный
-  pending-цвет нового пустого слота (не сериализуется). Инварианты:
+- **Агрегат** `domain.model.ColorState` хранит **пять основных цветов по ролям** `MainColorRole`
+  (`EnumMap<MainColorRole, AppColor>`; `getMainColors()` — неизменяемая копия в порядке ролей,
+  `getMainColor(role)`, `setMainColor(role, color)`), активную основную роль `activeMainRole`
+  (по умолчанию `BACKLIGHT`), упорядоченный список цветов цикла, выделение (`SwatchSelection`:
+  `NONE`/`MAIN(role)`/`SMALL`/`NEW`) и временный pending-цвет нового пустого слота (не сериализуется).
+  Роли в фиксированном порядке: `BACKLIGHT` («Нижняя подсветка», `↓`), `INFINITY` («Бесконечность»,
+  `∞`), `CLOSED_DOUBLE_INTEGRAL` («Замкнутый двойной интеграл», `∯`), `LAPLACIAN` («Лапласиан», `∇²`),
+  `PARTIAL_DERIVATIVE` («Частная производная», `∂`). Совместимые `ColorState(AppColor)` (все роли
+  одним цветом) и `getMainColor()`/`setMainColor(AppColor)` работают с активной ролью; конструктор
+  карты добирает отсутствующие роли из `BACKLIGHT`/первого заданного цвета. Выбор `MAIN(role)`
+  запоминает роль как активную; переход в `SMALL`/`NEW` и отмена в `NONE` возвращают правку к
+  последней выбранной роли. Инварианты:
   дубли при обычном добавлении отклоняются, `setSelected(index, color)` — низкоуровневая замена с
   разрешёнными дублями, перемещение меняет порядок и ведёт выделение за элементом, удаление
   выделенного сбрасывает выделение (без авто-выделения соседа), очистка сбрасывает маленькое
-  выделение и сохраняет основное, правка `mainColor` не меняет ни список, ни выделение.
-  По умолчанию и при загрузке выделение — `NONE`. `beginNewSlot()` выбирает `NEW` и берёт начальный
-  pending-цвет от предыдущего элемента последовательности (последний выбранный цвет, иначе основной);
-  правка pending меняет только его; `commitPending()` добавляет pending-цвет в конец списка с
-  разрешёнными дубликатами и выделяет последний слот (`SMALL`); `clearPending()` сбрасывает `NEW`
-  в `NONE`. Выделение `MAIN`/`SMALL`/`NEW` взаимоисключающее; `selectMain`, `selectSmall`,
-  добавление/перемещение/удаление/очистка и замена списка сбрасывают pending; клик по палитре —
-обычный ColorPicker: меняет выбранный слот (включая pending-цвет), не сбрасывая выделение.
+  выделение и сохраняет выделение основной роли, правка роли не меняет ни список, ни остальные роли,
+  ни выделение. По умолчанию и при загрузке выделение — `NONE`, активная роль — `BACKLIGHT`.
+  `beginNewSlot()` выбирает `NEW` и берёт начальный pending-цвет от предыдущего элемента
+  последовательности: последний выбранный цвет, а если список пуст — цвет активной основной роли
+  (по умолчанию `BACKLIGHT`); правка pending меняет только его; `commitPending()` добавляет
+  pending-цвет в конец списка с разрешёнными дубликатами и выделяет последний слот (`SMALL`);
+  `clearPending()` сбрасывает `NEW` в `NONE`. Выделение `MAIN(role)`/`SMALL`/`NEW` взаимоисключающее;
+  `selectMain(role)`, `selectSmall`, добавление/перемещение/удаление/очистка и замена списка сбрасывают
+  pending; клик по палитре — обычный ColorPicker: меняет выбранный слот (включая pending-цвет), не
+  сбрасывая выделение. Резервное назначение 44 окон при пустом списке использует цвет роли
+  `BACKLIGHT` (`AssignmentService`), совместимо с прежним `main_color`.
 - **Сервисы домена** (`domain.service.*`) содержат сценарии, которые раньше жили в окне:
-  `PaletteService` (распознавание цветов палитры), `AssignmentService` (назначение по окнам),
-  `ColorSelectionService` (`loadOrDefault`, `copyPalettePreset`, `selectMain`, `selectSmall`,
-  `editSelectedSlot`, `beginNewSlot`, `clearPendingSlot`, `commitPendingSlot`, `addCurrentToSelected`,
-  `moveSelected`, `removeSelected`, `clearSelected`, `save`). `SlotEdit` различает цель правки
-  `MAIN`/`SELECTED`/`PENDING` (`slotIndex` −1/≥0/−2); правка pending идёт через тот же
+  `PaletteService` (распознавание цветов палитры), `AssignmentService` (назначение по окнам; резерв —
+  цвет роли `BACKLIGHT`), `ColorSelectionService` (`loadOrDefault`, `selectMain(role)`, `selectSmall`,
+  `setMainColor(role, rawColor)`, `setMainColor(rawColor)` для активной роли, `editSelectedSlot`,
+  `beginNewSlot`, `clearPendingSlot`, `commitPendingSlot`, `addCurrentToSelected` — цвет активной
+  основной роли, `moveSelected`, `removeSelected`, `clearSelected`, `save`). `SlotEdit` различает цель
+  правки `EditTarget.MAIN` с ролью `mainRole()`, `EditTarget.SELECTED` с индексом `slotIndex() >= 0`
+  и `EditTarget.PENDING` (`slotIndex() = -2`, `mainRole = null`); правка pending идёт через тот же
   `editSelectedSlot` и не сохраняется до коммита. Возвращают данные/результаты (`AddResult`,
   `SlotEdit`, `LoadResult`), а не строки интерфейса.
 - **Цвет и математика** — чистые value objects `AppColor` (HEX/яркость/контраст текста),
@@ -211,20 +236,25 @@ ColorPickerFrame ◀────────────── render(viewModel)
 
 - **`ColorPickerController`** не импортирует Swing/AWT (чистая презентационная логика,
   тестируется headless через фейковую `ColorPickerView`): принимает действия пользователя
-  (`onPaletteSwatchClicked`, `onBigSwatchClicked`, `onSelectedSwatchClicked`,
+  (`onPaletteSwatchClicked`/`onPaletteColorPicked`, `onMainSwatchClicked(role)`,
+  совместимый `onBigSwatchClicked`, `onSelectedSwatchClicked`,
   `onEmptySlotSelected`, `onEmptySlotRightClicked`, `onEmptySlotCommitted`,
   `onPickerColorChanged`, `onHexSubmitted`, `onRgbSubmitted`, `onHsvSubmitted`,
   `onAddCurrentClicked`, `onMoveSwatch`, `onRemoveSwatch`, `onClearClicked`), вызывает доменные
   сервисы, формирует неизменяемый `ColorPickerViewModel` и `StatusMessage`. Немедленное
   сохранение выполняется синхронно в контроллере после каждого изменяющего действия
   (`persistNow`); правка pending-нового цвета файл не пишет, коммит pending сохраняет сразу;
-  таймеров и отложенного автосохранения нет. Тексты статусов — здесь же.
-- **`ColorPickerViewModel`** — неизменяемый снимок: основной цвет (`mainColor`), редактируемый
-  цвет выбранного слота (`editedColor`), список цветов, вид и индекс выделения (`NONE`/`MAIN`/
-  `SMALL`/`NEW`), признак `newSlotSelected` и `pendingColor` (только для `NEW`), признак резервного
+  таймеров и отложенного автосохранения нет. Тексты статусов — здесь же; правка основного слота
+  роли содержит её русское название (например `Бесконечность: Пользовательский #112233`).
+- **`ColorPickerViewModel`** — неизменяемый снимок: упорядоченный список 5 основных цветов-ролей
+  `mainColors` (`MainColorView(role, color, selected)` с `title()`/`glyph()`), `activeMainRole`,
+  совместимый производный `mainColor()` (цвет активной роли), редактируемый цвет выбранного слота
+  (`editedColor`), список цветов, признак `mainSelected`, индекс выделения `SMALL`
+  (`selectedSmallIndex`), `newSlotSelected` и `pendingColor` (только для `NEW`), признак резервного
   режима, длина цикла, назначение по 44 окнам, пресеты палитры, описание пути сохранения,
-  доступность кнопки очистки. Оба пикера и поля показывают `editedColor` и один и тот же `hsv`,
-  а правка меняет только выбранный слот через `ColorSelectionService.editSelectedSlot`.
+  доступность кнопки очистки, `editingMain()` (правка меняет основной слот роли). Оба пикера и поля
+  показывают `editedColor` и один и тот же `hsv`, а правка меняет только выбранный слот через
+  `ColorSelectionService.editSelectedSlot`.
 - **Контракт пикера `ColorPicker`** (`presentation.view.component.ColorPicker`): `component()`,
   `showColor(HsvColor)` (внешняя синхронизация без события), `setOnColorChanged(Listener)`
   (`Listener.colorChanged(AppColor, HsvColor)`), `selectedColor()`, `selectedHsv()`. Пикер не хранит
@@ -238,15 +268,18 @@ ColorPickerFrame ◀────────────── render(viewModel)
   мутируя пресеты.
   Адаптивность окна: горизонтально растягивается только `ColorPickerPanel` в CENTER (BoxLayout.X,
   max width не ограничен); hex 300×204 (min=pref=max), EAST-превью/поля 232, HEX-поле 116×40 и
-  кнопка 196×40 постоянны. Минимум окна: после `pack()` берутся реальные декорации
-  (`getWidth()-root.getWidth()`, `getHeight()-root.getHeight()` → 14×38); минимальная ширина
-  контента = максимум preferred-ширины `center`/`header` (1076); корень раскладывается на этой
-  ширине (`root.validate()`) и берётся его preferred-высота (832); итог **1090×870**
-  (`setMinimumSize` ставится ДО показа окна). Высота не берётся из `pack()` (до раскладки
-  перенос строк завышает её), ширина не зависит от длины текста статуса. После показа и при
-  изменениях минимум поддерживают `ComponentListener`/`render` (высота растёт при переносе
-  списка цветов на большее число строк); меньше окно не сжимается (карточка «Цвет» минимум
-  820×282). По вертикали карточки не растягиваются
+  кнопка 196×40 постоянны. Минимум окна: после `pack()` берутся реальные декорации и фиксируются
+  в полях (`decorationWidth/Height` → 14×38); минимальная ширина контента = максимум
+  preferred-ширины `center`/`header` (в wide 1076; `baseMinimumWindowWidth` фиксируется при создании);
+  корень раскладывается на этой ширине (`root.validate()`) и берётся его preferred-высота — для
+  5 ролей в wide это **918**, итог **1090×956** (`setMinimumSize` ставится ДО показа окна; стартовое
+  окно 1480×956). Высота не берётся из `pack()` (до раскладки перенос строк завышает её), ширина не
+  зависит от длины текста статуса. После показа и при изменениях минимум пересчитывают
+  `ComponentListener`/`render` из текущего preferred-размера корня: при переходе ролей в vertical
+  (высота ролей 260, карточка списка 322) и переносах списка минимальная высота растёт (до 1064 для
+  260), при очистке возвращается к 956; меньше минимума окно не сжимается. Размер декораций больше
+  не вычисляется как `height окна − height корня` на каждом шаге: во время динамического роста окна
+  высота корня ещё старая и формула раздувала минимум. По вертикали карточки не растягиваются
   (`weighty=0`, растёт glue), высоты контролов постоянны: hex в BoxLayout.Y-обёртке 300×204,
   прямоугольный пикер 230×166 (SV 200×150 растёт только по ширине), EAST-превью 84, поля 110.
   При программном сжатии ниже минимума `ComponentListener` возвращает размер к минимуму.
@@ -257,17 +290,42 @@ ColorPickerFrame ◀────────────── render(viewModel)
   отрисовывает снимок. Никаких JSON/путей/правил состояния в окне и компонентах.
 - **Компоненты** — один public-класс на файл в `presentation.view.component`; доменные типы
   только как входные данные для отрисовки. `ColorSlot` объединяет отрисовку и механизмы выбора
-  одного слота (`MAIN` 96×66, `SECONDARY` 64×44, `EMPTY` 64×44): пустой слот в покое — только
-  обводка и полупрозрачный серый фон, в pending-состоянии (`NEW`) делится вертикально (левая
-  половина `x < width/2` окрашена pending-цветом, правая `x >= width/2` серая, ICE-обводка
-  2.4 px), ЛКМ/Enter/Space выбирают/коммитят, правая половина/Esc отменяют. `ColorSequence` —
-  контейнер второстепенных вьюшек `ColorSlot` с wrap-grid по строкам и пустым слотом строго
-  последним в последней ячейке; pending-split раскладку не меняет. `HexagonalColorPicker` —
-  honeycomb-пикер (61 цветная ячейка HSL текущего оттенка, hue-полоса 24 гексагональных ячеек,
-  серый ряд 6, превью, ICE-маркеры, клик/драг). `ColorPickerPanel` — компактный прямоугольный
-  пикер (SV 200×150 + Hue 22×150). `SelectedColorsCard` только передаёт контроллеру действия и
-  показывает снимок. `PaintUtils` — общие примитивы рисования (скруглённый прямоугольник, свотч,
-  обводка выделения ICE, обрезка текста).
+  одного слота (`MAIN(role)` 64×44 с глифом роли, `SECONDARY` 64×44, `EMPTY` 64×44; прежний
+  большой слот 96×66 удалён): глифы ролей рисуются `UiTheme.glyphFont` (Segoe UI Symbol); пустой
+  слот в покое — только обводка и полупрозрачный серый фон, в pending-состоянии (`NEW`) делится
+  вертикально (левая половина `x < width/2` окрашена pending-цветом, правая `x >= width/2` серая,
+  ICE-обводка 2.4 px), ЛКМ/Enter/Space выбирают/коммитят, правая половина/Esc отменяют.
+  Общий грид-контейнер **`ColorGridContainer`** (Composite хранит вьюшки-слоты; Template Method —
+  каркас wrap-grid 64×44 с шагами 8/10, высота по строкам, пересчёт при resize; Strategy колонок
+  `ColumnStrategy`: `WidthColumnsStrategy` — колонки по доступной ширине,
+  `FixedColumnsStrategy` — фиксированные колонки). На нём построены:
+  `ColorSequence` — второстепенные слоты + пустой строго последним в последней ячейке
+  (`MAIN_TO_LIST_GAP = 19 px`, pending-split раскладку не меняет) и `MainColorsContainer` —
+  5 ролевых слотов: wide 2 колонки × 3 ряда (2+2+1, 136×152), vertical 1 колонка × 5 рядов (64×260),
+  клик по слоту выбирает `MAIN(role)`, ICE-обводка только на выбранной роли. Координатор
+  `SelectedColorsPanel` (композит верхнего уровня внутри `SelectedColorsCard`) с
+  `AdaptiveColorsLayout implements LayoutManager` и стратегией ориентации `ColorsOrientationStrategy`
+  (`CapacityOrientationStrategy`): слева основные роли `x=0,y=0`, справа через 19 px —
+  последовательность; `availableWide = contentWidth − 136 − 19`, `colsWide = max(1,(availableWide+8)/72)`;
+  при числе вторичных слотов `selected+1 > colsWide` роли переходят в vertical (отдают ширину списку),
+  при `≤ colsWide` возвращаются в wide; если и vertical требует ≥2 строк — остаются vertical.
+  Порог зависит только от ширины и числа слотов, поэтому осцилляции нет; высота тела —
+  `max(mainH, seqH)`, карточка wrap_content (214 в wide → 322 в vertical), при vertical высота ролей
+  260 не обрезается. `HexagonalColorPicker` — honeycomb-пикер (61 цветная ячейка HSL текущего
+  оттенка, hue-полоса 24 гексагональных ячеек, серый ряд 6, превью, ICE-маркеры, клик/драг).
+  `ColorPickerPanel` — компактный прямоугольный пикер (SV 200×150 + Hue 22×150).
+  `SelectedColorsCard` только передаёт контроллеру действия и показывает снимок. `PaintUtils` —
+  общие примитивы рисования (скруглённый прямоугольник, свотч, обводка выделения ICE, обрезка текста).
+- **Паттерны GoF и SOLID**: Composite (`ColorSlot` — листья;
+  `ColorGridContainer`/`ColorSequence`/`MainColorsContainer` — композиты; `SelectedColorsPanel` —
+  композит верхнего уровня), Strategy (`ColumnStrategy`, `ColorsOrientationStrategy`, цель правки
+  по состоянию выделения), Template Method (`ColorGridContainer`: каркас сетки и хуки наследников),
+  State (`SwatchSelection`: `NONE`/`MAIN(role)`/`SMALL`/`NEW` определяет цель правки), Adapter
+  (`ColorPicker` для `HexagonalColorPicker`/`ColorPickerPanel`/`PaletteCard`), Observer
+  (`ColorPicker.Listener` → контроллер, `ColorPickerView.render/showStatus`). SRP: роли/состояние,
+  сервис выбора, JSON-маппер, грид, стратегии, координатор и вьюхи разделены; OCP: новая стратегия
+  колонок/ориентации без правки каркаса грида, новая роль добавляется в enum и попадает в слоты/JSON;
+  LSP/ISP/DIP: маленькие порты и интерфейсы, presentation не импортирует `data.*`.
 - **Тема** `UiTheme` — только presentation: FlatLaf Dark, цвета/шрифты, `awt(AppColor)`.
 
 ## 6. Composition root и ручная сборка зависимостей
@@ -282,7 +340,9 @@ PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
 ColorStateRepository repository = new JsonColorStateRepository(target, paletteService);
 ColorSelectionService selection = new ColorSelectionService(repository, paletteService);
 ColorSelectionService.LoadResult load = selection.loadOrDefault();
-ColorPickerController controller = new ColorPickerController(selection, paletteService, load);
+AssignmentService assignmentService = new AssignmentService();
+ColorPickerController controller = new ColorPickerController(
+        selection, paletteService, assignmentService, load);
 SwingUtilities.invokeLater(() -> {
     ColorPickerFrame frame = new ColorPickerFrame(controller);
     controller.attachView(frame);
@@ -296,14 +356,15 @@ SwingUtilities.invokeLater(() -> {
   Swing-окна; `--example` использует те же доменные сервисы/репозиторий, а не отдельную логику.
 - Назначение окон 1–44 видимо: карточка `AssignmentCard` строится и обновляется из view-model
   в компоновке окна (`SHOW_ASSIGNMENT=true` в `ColorPickerFrame`).
-- Выбранный слот — это цель правки пикеров/полей: `NONE`/`MAIN` → основной цвет (`mainColor`);
-  `SMALL` → только элемент `selectedColors[index]`; `NEW` → временный pending-цвет (не пишется в
-  файл до коммита). Пустой последний `ColorSlot` в покое вызывает `onEmptySlotSelected` →
-  `ColorSelectionService.beginNewSlot` (выбрать `NEW`, pending от предыдущего элемента или
-  основного, без сохранения); левая половина/Enter/Space → `onEmptySlotCommitted` →
-  `commitPendingSlot` (добавить в конец списка с разрешёнными дубликатами, выделить новый слот
+- Выбранный слот — это цель правки пикеров/полей: `NONE`/`MAIN(role)` → цвет активной основной
+  роли (по умолчанию `BACKLIGHT`; правка меняет только эту роль); `SMALL` → только элемент
+  `selectedColors[index]`; `NEW` → временный pending-цвет (не пишется в файл до коммита; при пустом
+  списке начальный pending — цвет активной роли). Пустой последний `ColorSlot` в покое вызывает
+  `onEmptySlotSelected` → `ColorSelectionService.beginNewSlot` (выбрать `NEW`, pending от последнего
+  элемента или активной роли, без сохранения); левая половина/Enter/Space → `onEmptySlotCommitted`
+  → `commitPendingSlot` (добавить в конец списка с разрешёнными дубликатами, выделить новый слот
   `SMALL`, сохранить немедленно); правая половина/Esc → `onEmptySlotRightClicked` →
-  `clearPendingSlot` (`NONE`, основной цвет, без сохранения).
+  `clearPendingSlot` (`NONE`, цвет активной роли, без сохранения).
 
 ## 7. Сборка и тесты без Maven/Gradle
 
