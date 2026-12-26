@@ -54,15 +54,15 @@ public final class StandSpikeRunner {
                 JPanel view = new JPanel();
                 view.setLayout(new OverlayLayout(view));
                 panel.setAlignmentX(0.5f);
-                panel.setAlignmentY(0.5f);
+                panel.setAlignmentY(1.0f);
                 panel.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
                 StandControlsBar bar = new StandControlsBar(panel, () -> {
                 });
                 bar.setAlignmentX(0.5f);
                 bar.setAlignmentY(1.0f);
                 bar.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 32));
-                view.add(panel);
                 view.add(bar);
+                view.add(panel);
                 frame.add(view, BorderLayout.CENTER);
                 frame.setSize(1250, 330);
                 frame.setLocationRelativeTo(null);
