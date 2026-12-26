@@ -5,9 +5,13 @@ import java.nio.file.Path;
 
 import ru.macstudio.colorpicker.app.CliOptions;
 import ru.macstudio.colorpicker.app.CliRunner;
+import ru.macstudio.colorpicker.data.asset.StandGeometryBinarySource;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
+import ru.macstudio.colorpicker.data.storage.PreferencesDockStateRepository;
+import ru.macstudio.colorpicker.domain.exception.StandGeometryException;
+import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
@@ -48,9 +52,20 @@ public final class ColorPickerApp {
         }
 
         SwingUtilities.invokeLater(() -> {
-            ColorPickerFrame frame = new ColorPickerFrame(controller);
+            ColorPickerFrame frame = new ColorPickerFrame(controller, loadStandGeometry(),
+                    new PreferencesDockStateRepository(), () -> System.exit(0));
             controller.attachView(frame);
             frame.setVisible(true);
         });
+    }
+
+    /** Геометрия подставки; null, если ассет недоступен — тогда панель покажет заглушку. */
+    private static StandGeometry loadStandGeometry() {
+        try {
+            return new StandGeometryBinarySource().load();
+        } catch (StandGeometryException ex) {
+            System.err.println("Ассет визуализации недоступен: " + ex.getMessage());
+            return null;
+        }
     }
 }

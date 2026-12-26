@@ -8,11 +8,15 @@ import java.awt.Insets;
 import java.awt.Toolkit;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 
 import javax.swing.BorderFactory;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 
+import ru.macstudio.colorpicker.domain.model.StandGeometry;
+import ru.macstudio.colorpicker.domain.port.DockStateRepository;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
@@ -29,6 +33,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private PaletteCard paletteCard;
     private SelectedColorsCard selectedColorsCard;
     private AssignmentCard assignmentCard;
+    private StandTabsCard standTabsCard;
+    private StandDockHost standDockHost;
     private final StatusBarPanel statusBar;
     private JPanel rootPanel;
     private JPanel headerPanel;
@@ -40,7 +46,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private int decorationHeight;
     private int baseMinimumWindowWidth;
 
-    public ColorPickerFrame(ColorPickerController controller) {
+    public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository, Runnable onClosed) {
         super("Mac Studio · Color Picker — цвета 44 окон");
         if (controller == null) {
             throw new IllegalArgumentException("Контроллер не задан");
@@ -48,6 +54,29 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         ColorPickerViewModel vm = controller.viewModel();
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                if (standDockHost != null) {
+                    standDockHost.dispose();
+                }
+                onClosed.run();
+            }
+
+            @Override
+            public void windowIconified(WindowEvent e) {
+                if (standDockHost != null) {
+                    standDockHost.setActive(false);
+                }
+            }
+
+            @Override
+            public void windowDeiconified(WindowEvent e) {
+                if (standDockHost != null) {
+                    standDockHost.setActive(true);
+                }
+            }
+        });
         setIconImage(AppIconFactory.createAppIcon());
 
         JPanel root = new JPanel(new BorderLayout());
@@ -64,7 +93,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         paletteCard = new PaletteCard(vm.paletteColors());
         paletteCard.setOnColorChanged(controller::onPaletteColorPicked);
         centerPanel.add(paletteCard, BorderLayout.WEST);
-        centerPanel.add(buildRightColumn(controller, vm), BorderLayout.CENTER);
+        centerPanel.add(buildRightColumn(controller, vm, geometry, dockRepository), BorderLayout.CENTER);
         root.add(centerPanel, BorderLayout.CENTER);
 
         statusBar = new StatusBarPanel();
@@ -160,7 +189,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         }
     }
 
-    private JPanel buildRightColumn(ColorPickerController controller, ColorPickerViewModel vm) {
+    private JPanel buildRightColumn(ColorPickerController controller, ColorPickerViewModel vm, StandGeometry geometry,
+                                    DockStateRepository dockRepository) {
         JPanel col = new JPanel(new GridBagLayout());
         col.setOpaque(false);
         GridBagConstraints gc = new GridBagConstraints();
@@ -179,13 +209,19 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         selectedColorsCard = new SelectedColorsCard(controller);
         col.add(selectedColorsCard, gc);
 
-        assignmentCard = new AssignmentCard(vm);
         if (SHOW_ASSIGNMENT) {
+            standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this);
+            standTabsCard = new StandTabsCard(vm, standDockHost);
+            standTabsCard.tabs().addChangeListener(e ->
+                    standDockHost.setActive(standTabsCard.tabs().getSelectedIndex() == 0));
+            assignmentCard = standTabsCard.assignmentCard();
             gc.gridy = 2;
             gc.weighty = 0.0;
             gc.fill = GridBagConstraints.HORIZONTAL;
-            gc.insets = new Insets(12, 0, 0, 0);
-            col.add(assignmentCard, gc);
+            gc.insets = new Insets(4, 0, 0, 0);
+            col.add(standTabsCard, gc);
+        } else {
+            assignmentCard = new AssignmentCard(vm);
         }
 
         gc.gridy = SHOW_ASSIGNMENT ? 3 : 2;
@@ -208,6 +244,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 vm.editingMain() ? vm.activeMainRole() : null);
         paletteCard.showColor(vm.hsv());
         selectedColorsCard.render(vm);
+        if (standTabsCard != null) {
+            standDockHost.update(vm);
+        }
         assignmentCard.update(vm);
         statusBar.showCycle(vm.fallbackCycle(), vm.cycleLength());
         if (isVisible()) {

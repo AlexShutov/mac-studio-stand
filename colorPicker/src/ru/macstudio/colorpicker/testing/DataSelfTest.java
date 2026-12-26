@@ -18,11 +18,13 @@ import ru.macstudio.colorpicker.data.json.Json;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
+import ru.macstudio.colorpicker.data.storage.PreferencesDockStateRepository;
 import ru.macstudio.colorpicker.domain.exception.StandGeometryException;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
@@ -48,6 +50,7 @@ public final class DataSelfTest extends TestSuite {
         test("JSON migration: legacy main_color fills all 5 roles; partial main_colors fills missing from legacy", this::testMainColorsMigration);
         test("stand.bin parser: fixture round-trip, bad magic, bad version, truncated, CRC mismatch", this::testStandBinParser);
         test("stand.bin asset: body, 44 window inserts, 4 sign panels, sane bounds", this::testStandAsset);
+        test("dock state repository: empty, save, round-trip", this::testDockStateRepository);
     }
 
     private JsonColorStateRepository repository(Path path) {
@@ -719,6 +722,21 @@ public final class DataSelfTest extends TestSuite {
         } catch (StandGeometryException expected) {
             check(expected.getMessage() != null && expected.getMessage().contains(text),
                     "текст ошибки содержит «" + text + "»: " + expected.getMessage());
+        }
+    }
+
+    private void testDockStateRepository() throws Exception {
+        java.util.prefs.Preferences node = java.util.prefs.Preferences.userRoot()
+                .node("macstudio/colorpicker/selftest-" + System.nanoTime());
+        try {
+            PreferencesDockStateRepository repository = new PreferencesDockStateRepository(node);
+            check(repository.load().isEmpty(), "no saved state");
+            repository.save(new DockState(false, 10, 20, 800, 500));
+            java.util.Optional<DockState> loaded = repository.load();
+            check(loaded.isPresent(), "state saved");
+            eq(new DockState(false, 10, 20, 800, 500), loaded.get(), "state round-trip");
+        } finally {
+            node.removeNode();
         }
     }
 }
