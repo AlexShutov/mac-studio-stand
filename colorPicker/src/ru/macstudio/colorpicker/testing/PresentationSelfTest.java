@@ -42,6 +42,12 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
+import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
+import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
+import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
+import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
+import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
@@ -105,6 +111,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
+        test("stand view state: palette, click targets incl. fallback, describe", this::testStandViewState);
+        test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
     }
 
     // ------------------------------------------------------------- component checks
@@ -2508,5 +2516,80 @@ public final class PresentationSelfTest extends TestSuite {
         float[] clip = StandCamera.transformPoint(StandCamera.viewProj(eye, center, 30f, 5f), center);
         check(Math.abs(clip[0] / clip[3]) < 0.01f && Math.abs(clip[1] / clip[3]) < 0.01f,
                 "model center maps to screen center");
+    }
+
+    private void testStandViewState() {
+        AppColor cyan = AppColor.rgb(0, 240, 255);
+        AppColor magenta = AppColor.rgb(203, 17, 171);
+        AppColor backlight = AppColor.rgb(17, 203, 171);
+        ColorPickerViewModel two = standVm(List.of(cyan, magenta), MainColorRole.BACKLIGHT, 0, false);
+        int[] palette = StandRenderViewState.palette(two);
+        eq(0xFF00F0FF, palette[2], "window 1 takes first color");
+        eq(0xFFCB11AB, palette[3], "window 2 takes second color");
+        eq(0xFF00F0FF, palette[4], "window 3 wraps to first color");
+        eq(0xFFCB11AB, palette[45], "window 44 takes second color");
+        eq(0xFF00F0FF, palette[46], "infinity sign color");
+        eq(0xFF007FFF, palette[47], "oiint sign color");
+        eq(0xFF7ED957, palette[48], "laplacian sign color");
+        eq(0xFFFF6B00, palette[49], "partial derivative sign color");
+        eq(0, palette[0], "background has no color");
+        eq(0, palette[1], "body has no color");
+        ColorPickerViewModel empty = standVm(List.of(), MainColorRole.INFINITY, -1, false);
+        eq(0xFF11CBAB, StandRenderViewState.palette(empty)[2], "empty list falls back to BACKLIGHT role color");
+        eq(Kind.MAIN, StandRenderViewState.clickTarget(2, empty).kind(), "fallback click targets MAIN");
+        eq(MainColorRole.BACKLIGHT, StandRenderViewState.clickTarget(2, empty).role(), "fallback role is BACKLIGHT");
+        ClickTarget second = StandRenderViewState.clickTarget(3, two);
+        eq(Kind.SMALL, second.kind(), "window 2 click targets SMALL");
+        eq(1, second.colorIndex(), "window 2 color index");
+        eq(1, StandRenderViewState.clickTarget(45, two).colorIndex(), "window 44 color index");
+        eq(Kind.MAIN, StandRenderViewState.clickTarget(46, two).kind(), "sign click targets MAIN");
+        eq(MainColorRole.INFINITY, StandRenderViewState.clickTarget(46, two).role(), "sign role");
+        eq(MainColorRole.PARTIAL_DERIVATIVE, StandRenderViewState.clickTarget(49, two).role(), "last sign role");
+        for (int id : new int[] {0, 1, 50, -1}) {
+            eq(Kind.NONE, StandRenderViewState.clickTarget(id, two).kind(), "non-cutout click is NONE: " + id);
+        }
+        eq(Kind.NONE, StandRenderViewState.clickTarget(2, null).kind(), "no view-model");
+        eq("Угол 1 · окно 11", StandRenderViewState.describe(12), "describe window 11 (id 12 = 1 + 11)");
+        eq("Знак ∞", StandRenderViewState.describe(46), "describe sign");
+    }
+
+    private void testStandControlMapping() {
+        StandRotationState rotating = new StandRotationState(true, true, 10f, 15f);
+        StandRotationState stopped = new StandRotationState(false, true, 10f, 15f);
+        eq(new StandCommand.Stop(),
+                StandRenderViewState.commandFor(StandControlButton.TOGGLE_ROTATION, rotating), "toggle stops");
+        eq(new StandCommand.Resume(),
+                StandRenderViewState.commandFor(StandControlButton.TOGGLE_ROTATION, stopped), "toggle resumes");
+        eq(new StandCommand.SetDirection(false),
+                StandRenderViewState.commandFor(StandControlButton.LEFT, rotating), "left sets direction");
+        eq(new StandCommand.SetDirection(true),
+                StandRenderViewState.commandFor(StandControlButton.RIGHT, rotating), "right sets direction");
+        eq(new StandCommand.Step(false),
+                StandRenderViewState.commandFor(StandControlButton.LEFT, stopped), "left steps");
+        eq(new StandCommand.Step(true),
+                StandRenderViewState.commandFor(StandControlButton.RIGHT, stopped), "right steps");
+        eq(null, StandRenderViewState.commandFor(StandControlButton.DOCK, stopped), "dock is not an engine command");
+        check(StandRenderViewState.isClick(4, -4, 400), "click within thresholds");
+        check(!StandRenderViewState.isClick(5, 0, 100), "too far horizontally");
+        check(!StandRenderViewState.isClick(0, 5, 100), "too far vertically");
+        check(!StandRenderViewState.isClick(0, 0, 401), "too long");
+    }
+
+    private static ColorPickerViewModel standVm(List<AppColor> selected, MainColorRole active, int smallIndex,
+                                                boolean editingMain) {
+        AppColor backlight = AppColor.rgb(17, 203, 171);
+        java.util.Map<MainColorRole, AppColor> colors = new java.util.EnumMap<>(MainColorRole.class);
+        colors.put(MainColorRole.BACKLIGHT, backlight);
+        colors.put(MainColorRole.INFINITY, AppColor.rgb(0, 240, 255));
+        colors.put(MainColorRole.CLOSED_DOUBLE_INTEGRAL, AppColor.rgb(0, 127, 255));
+        colors.put(MainColorRole.LAPLACIAN, AppColor.rgb(126, 217, 87));
+        colors.put(MainColorRole.PARTIAL_DERIVATIVE, AppColor.rgb(255, 107, 0));
+        List<ColorPickerViewModel.MainColorView> views = new ArrayList<>();
+        for (MainColorRole role : MainColorRole.values()) {
+            views.add(new ColorPickerViewModel.MainColorView(role, colors.get(role), editingMain && role == active));
+        }
+        return new ColorPickerViewModel(views, active, backlight, selected, editingMain, smallIndex,
+                HsvColor.fromRgb(0, 0, 0), selected.isEmpty(), Math.max(1, selected.size()),
+                Assignment.assign(selected, backlight), List.of(), "test", false, false, null);
     }
 }
