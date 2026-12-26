@@ -27,10 +27,11 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * Пикер отображает переданный HSV через {@link #showColor} и излучает выбор пользователя.
  */
 public final class HexagonalColorPicker extends JComponent implements ColorPicker {
+    /** Постоянный размер honeycomb-пикера: не растягивается ни по ширине, ни по высоте. */
     public static final int PREF_W = 300;
     public static final int PREF_H = 204;
-    public static final int MIN_W = 236;
-    public static final int MIN_H = 152;
+    public static final int MIN_W = PREF_W;
+    public static final int MIN_H = PREF_H;
 
     private static final float SQRT3 = (float) Math.sqrt(3.0);
     private static final int[] ROW_LENGTHS = {5, 6, 7, 8, 9, 8, 7, 6, 5};
@@ -61,7 +62,8 @@ public final class HexagonalColorPicker extends JComponent implements ColorPicke
     public HexagonalColorPicker() {
         buildCells();
         setPreferredSize(new Dimension(PREF_W, PREF_H));
-        setMinimumSize(new Dimension(MIN_W, MIN_H));
+        setMinimumSize(new Dimension(PREF_W, PREF_H));
+        setMaximumSize(new Dimension(PREF_W, PREF_H));
         setFocusable(true);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setToolTipText("<html><b>Hexagonal Color Picker</b><br>Клик по соте выбирает цвет текущего оттенка;"

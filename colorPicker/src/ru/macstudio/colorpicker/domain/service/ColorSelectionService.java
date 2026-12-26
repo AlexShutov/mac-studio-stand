@@ -79,15 +79,6 @@ public final class ColorSelectionService {
         return state;
     }
 
-    /** Клик по пресету палитры: копирует пресет в основной цвет и сбрасывает выделение в NONE. */
-    public AppColor copyPalettePreset(int r, int g, int b) {
-        ColorState st = state();
-        AppColor picked = paletteService.resolve(r, g, b);
-        st.onPaletteClick();
-        st.setMainColor(picked);
-        return picked;
-    }
-
     /** Клик по большому свотчу: выделение MAIN (цвет не меняется). */
     public void selectMain() {
         state().selectMain();

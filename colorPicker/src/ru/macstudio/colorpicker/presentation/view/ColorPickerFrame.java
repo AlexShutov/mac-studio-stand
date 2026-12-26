@@ -24,6 +24,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = true;
 
     private ColorPickerCard colorPickerCard;
+    private PaletteCard paletteCard;
     private SelectedColorsCard selectedColorsCard;
     private AssignmentCard assignmentCard;
     private final StatusBarPanel statusBar;
@@ -47,7 +48,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         JPanel center = new JPanel(new BorderLayout(14, 0));
         center.setBackground(UiTheme.BG_DEEP);
         center.setBorder(BorderFactory.createEmptyBorder(14, 18, 12, 18));
-        center.add(new PaletteCard(vm.paletteColors(), controller::onPaletteSwatchClicked), BorderLayout.WEST);
+        paletteCard = new PaletteCard(vm.paletteColors());
+        paletteCard.setOnColorChanged(controller::onPaletteColorPicked);
+        center.add(paletteCard, BorderLayout.WEST);
         center.add(buildRightColumn(controller, vm), BorderLayout.CENTER);
         root.add(center, BorderLayout.CENTER);
 
@@ -56,10 +59,18 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
 
         render(vm);
 
-        setMinimumSize(new Dimension(1120, 830));
+        // Минимальный размер окна = сумма минимальных размеров контролов:
+        // палитра 206 + зазор 14 + карточка «Цвет» (hex 300 + прямоугольный пикер 230 + поля 232)
+        // плюс поля/рамки. Прямоугольный пикер растягивается по ширине до этого минимума,
+        // hex-пикер, поля/кнопка и высоты контролов остаются постоянными.
+        pack();
+        java.awt.Insets ins = getInsets();
+        Dimension min = new Dimension(root.getPreferredSize().width + ins.left + ins.right,
+                root.getPreferredSize().height + ins.top + ins.bottom);
+        setMinimumSize(min);
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
-        int w = Math.max(1120, Math.min(1480, screen.width - 40));
-        int h = Math.min(940, Math.max(830, screen.height - 70));
+        int w = Math.max(min.width, Math.min(1480, screen.width - 40));
+        int h = Math.max(min.height, Math.min(940, screen.height - 70));
         setSize(w, h);
         setLocationRelativeTo(null);
     }
@@ -109,6 +120,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             return;
         }
         colorPickerCard.showEditedColor(vm.editedColor(), vm.hsv());
+        paletteCard.showColor(vm.hsv());
         selectedColorsCard.render(vm.selectedColors(), vm.mainSelected(), vm.selectedSmallIndex(),
                 vm.newSlotSelected(), vm.pendingColor(), vm.mainColor(), vm.canClearSelected());
         assignmentCard.update(vm);

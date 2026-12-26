@@ -97,7 +97,7 @@ src/ru/macstudio/colorpicker/
       BrandMark.java                     # логотип-знак
       ColorPickerCard.java               # карточка «Цвет»: WEST HexagonalColorPicker, CENTER компактный ColorPickerPanel, EAST поля HEX/RGB/HSV/превью; оба пикера через контракт ColorPicker
       SelectedColorsCard.java            # карточка «Список выбранных цветов»: основной ColorSlot + ColorSequence + pending-split пустой слот
-      PaletteCard.java                   # узкая полоса палитры проекта (3 колонки, скролл)
+      PaletteCard.java                   # узкая полоса палитры проекта (3 колонки, скролл), реализует ColorPicker
       PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
       AssignmentCard.java                # карточка назначения окон 1–44 (4×11 плиток)
       StatusBarPanel.java                # нижняя строка статуса и цикла
@@ -109,7 +109,8 @@ src/ru/macstudio/colorpicker/
       PillLabel.java, CornerLabel.java, WindowTile.java
       ColorPicker.java                   # публичный интерфейс вью-пикера: component/showColor/Listener/selectedColor/selectedHsv
       HexagonalColorPicker.java          # honeycomb-пикер 300×204: 61 цветная ячейка (HSL), hue 24, серый ряд 6, превью/ICE-маркеры
-      ColorPickerPanel.java              # компактный Photoshop-style пикер 230×166 (SV 200×150 + Hue 22×150), реализует ColorPicker
+      ColorPickerPanel.java              # Photoshop-style пикер: минимум 230×166, растягивается по ширине,
+                                         # высота постоянна 166 (SV 200×150 растёт по ширине, Hue 22×150), реализует ColorPicker
     theme/
       UiTheme.java                       # FlatLaf Dark + цвета/шрифты темы, awt(AppColor)
   testing/
@@ -180,7 +181,8 @@ B — Wildberries, C — Лазурные оттенки, D — Весенние
   правка pending меняет только его; `commitPending()` добавляет pending-цвет в конец списка с
   разрешёнными дубликатами и выделяет последний слот (`SMALL`); `clearPending()` сбрасывает `NEW`
   в `NONE`. Выделение `MAIN`/`SMALL`/`NEW` взаимоисключающее; `selectMain`, `selectSmall`,
-  палитра, добавление, перемещение, удаление, очистка и замена списка сбрасывают pending.
+  добавление/перемещение/удаление/очистка и замена списка сбрасывают pending; клик по палитре —
+обычный ColorPicker: меняет выбранный слот (включая pending-цвет), не сбрасывая выделение.
 - **Сервисы домена** (`domain.service.*`) содержат сценарии, которые раньше жили в окне:
   `PaletteService` (распознавание цветов палитры), `AssignmentService` (назначение по окнам),
   `ColorSelectionService` (`loadOrDefault`, `copyPalettePreset`, `selectMain`, `selectSmall`,
@@ -227,9 +229,18 @@ ColorPickerFrame ◀────────────── render(viewModel)
   `showColor(HsvColor)` (внешняя синхронизация без события), `setOnColorChanged(Listener)`
   (`Listener.colorChanged(AppColor, HsvColor)`), `selectedColor()`, `selectedHsv()`. Пикер не хранит
   независимого «истинного» состояния — только отображает переданный снимок и излучает действия
-  пользователя. Оба пикера (`HexagonalColorPicker` 300×204 и компактный `ColorPickerPanel`
-  230×166) реализуют контракт; `ColorPickerCard` держит их как `ColorPicker`, подписывает на один
-  колбэк контроллера и передаёт обоим `vm.hsv()` в `showEditedColor`.
+  пользователя. Все три пикера — `HexagonalColorPicker` (постоянный 300×204), адаптивный
+  `ColorPickerPanel` (минимум 230×166, растягивается по ширине, высота постоянна 166; SV 200×150
+  растёт по ширине, Hue 22×150) и `PaletteCard` — реализуют контракт. `ColorPickerCard` держит
+  hex/rect как `ColorPicker`, подписывает на общий колбэк и передаёт обоим `vm.hsv()` в
+  `showEditedColor`; `PaletteCard` подписана на `onPaletteColorPicked` и получает тот же `vm.hsv()`
+  через `showColor` — клик палитры меняет текущий выбранный слот, не сбрасывая выделение и не
+  мутируя пресеты.
+  Адаптивность окна: горизонтально растягивается только `ColorPickerPanel` в CENTER (BoxLayout.X,
+  max width не ограничен); hex 300×204 (min=pref=max), EAST-превью/поля 232, HEX-поле 116×40 и
+  кнопка 196×40 постоянны. Минимум окна считается из layout после `pack()`:
+  `root.getPreferredSize() + insets` (~1090×840 на Windows; карточка «Цвет» минимум 820 px); по
+  вертикали карточки не растягиваются (`weighty=0`, растёт glue), высоты контролов постоянны.
 - **`ColorPickerView`** — узкий интерфейс (`render(viewModel)`, `showStatus(StatusMessage)`,
   `beep()`), реализуемый `ColorPickerFrame`. Контроллер не знает о `JFrame`/`JTextField`.
 - **Окно** собирает панели-карточки (HeaderPanel, PaletteCard, ColorPickerCard, SelectedColorsCard,

@@ -86,9 +86,6 @@ public final class ColorPickerCard extends CardPanel {
         hexField = new JTextField(vm.editedColor().hex(), 9);
         hexField.setFont(UiTheme.mono(Font.BOLD, 16));
         hexField.setHorizontalAlignment(JTextField.CENTER);
-        hexField.setPreferredSize(new Dimension(116, 40));
-        hexField.setMaximumSize(new Dimension(116, 40));
-        hexField.setMinimumSize(new Dimension(116, 40));
         hexField.setToolTipText("HEX #RRGGBB — введите значение и нажмите Enter");
         hexField.addActionListener(e -> commitHexField());
         hexField.addFocusListener(new FocusAdapter() {
@@ -97,7 +94,13 @@ public final class ColorPickerCard extends CardPanel {
                 commitHexField();
             }
         });
-        controls.add(hexField);
+        JPanel hexBox = new JPanel(new BorderLayout());
+        hexBox.setOpaque(false);
+        hexBox.setPreferredSize(new Dimension(116, 40));
+        hexBox.setMinimumSize(new Dimension(116, 40));
+        hexBox.setMaximumSize(new Dimension(116, 40));
+        hexBox.add(hexField, BorderLayout.CENTER);
+        controls.add(hexBox);
         controls.add(Box.createHorizontalStrut(10));
         AccentButton addButton = new AccentButton("Добавить в список", UiTheme.PURPLE, UiTheme.PINK);
         addButton.setPreferredSize(new Dimension(196, 40));
@@ -120,18 +123,22 @@ public final class ColorPickerCard extends CardPanel {
         rectPicker.setOnColorChanged(this::forwardPickerChange);
         content.add(hexPicker.component(), BorderLayout.WEST);
 
+        // Прямоугольный пикер — единственный растягиваемый по ширине контрол в карточке:
+        // BoxLayout.X растягивает его до max width = Integer.MAX_VALUE, а по высоте держит 166.
         JPanel pickerHolder = new JPanel();
         pickerHolder.setOpaque(false);
         pickerHolder.setLayout(new BoxLayout(pickerHolder, BoxLayout.X_AXIS));
         rectPicker.component().setAlignmentY(Component.TOP_ALIGNMENT);
+        rectPicker.component().setMaximumSize(new Dimension(Integer.MAX_VALUE, ColorPickerPanel.PREFIX_H));
         pickerHolder.add(rectPicker.component());
-        pickerHolder.add(Box.createHorizontalGlue());
         content.add(pickerHolder, BorderLayout.CENTER);
 
         JPanel east = new JPanel();
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.Y_AXIS));
         east.setPreferredSize(new Dimension(232, 200));
+        east.setMinimumSize(new Dimension(232, 200));
+        east.setMaximumSize(new Dimension(232, 200));
         mainSwatch = new MainSwatch(vm.editedColor());
         mainSwatch.setPreferredSize(new Dimension(232, 84));
         mainSwatch.setMinimumSize(new Dimension(180, 70));

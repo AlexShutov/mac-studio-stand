@@ -28,16 +28,20 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Point2D;
 
-/** Пикер цвета в стиле Adobe Photoshop: компактный 2D SV-канвас и вертикальная полоса оттенка Hue. */
+/**
+ * Пикер цвета в стиле Adobe Photoshop: компактный 2D SV-канвас и вертикальная полоса оттенка Hue.
+ * Минимальный размер равен исходному компактному 230×166; по горизонтали SV-канвас растягивается
+ * вместе с карточкой, по вертикали высота постоянна (166 / SV 150).
+ */
 public final class ColorPickerPanel extends JPanel implements ColorPicker {
-    /** Предпочтительный размер компактного пикера: SV 200×150 + зазор 8 + Hue 22×150 + поля 8 сверху/снизу. */
+    /** Исходный/минимальный компактный размер: SV 200×150 + зазор 8 + Hue 22×150 + поля 8 сверху/снизу. */
     public static final int PREFIX_W = 230;
     public static final int PREFIX_H = 166;
     public static final int SV_PREF_W = 200;
     public static final int SV_PREF_H = 150;
     public static final int HUE_PREF_W = 22;
-    public static final int MIN_W = 150;
-    public static final int MIN_H = 110;
+    public static final int MIN_W = PREFIX_W;
+    public static final int MIN_H = PREFIX_H;
 
     private final SvCanvas canvas = new SvCanvas();
     private final HueBar hueBar = new HueBar();
@@ -56,8 +60,8 @@ public final class ColorPickerPanel extends JPanel implements ColorPicker {
         canvas.setParentPanel(this);
         hueBar.setParentPanel(this);
         setPreferredSize(new Dimension(PREFIX_W, PREFIX_H));
-        setMaximumSize(new Dimension(PREFIX_W, PREFIX_H));
         setMinimumSize(new Dimension(MIN_W, MIN_H));
+        setMaximumSize(new Dimension(Integer.MAX_VALUE, PREFIX_H));
         setColor(initial);
     }
 
@@ -222,7 +226,7 @@ public final class ColorPickerPanel extends JPanel implements ColorPicker {
 
         SvCanvas() {
             setPreferredSize(new Dimension(SV_PREF_W, SV_PREF_H));
-            setMinimumSize(new Dimension(118, 90));
+            setMinimumSize(new Dimension(SV_PREF_W, SV_PREF_H));
             setFocusable(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
             setToolTipText("Насыщенность S (по горизонтали) × яркость V (по вертикали)");
@@ -347,8 +351,8 @@ public final class ColorPickerPanel extends JPanel implements ColorPicker {
 
         HueBar() {
             setPreferredSize(new Dimension(HUE_PREF_W, SV_PREF_H));
-            setMinimumSize(new Dimension(20, 90));
-            setMaximumSize(new Dimension(HUE_PREF_W, Integer.MAX_VALUE));
+            setMinimumSize(new Dimension(HUE_PREF_W, SV_PREF_H));
+            setMaximumSize(new Dimension(HUE_PREF_W, SV_PREF_H));
             setFocusable(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setToolTipText("Оттенок Hue H: 0–360° (красный → жёлтый → зелёный → циан → синий → маджента → красный)");

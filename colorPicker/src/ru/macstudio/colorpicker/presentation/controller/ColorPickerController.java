@@ -71,15 +71,40 @@ public final class ColorPickerController {
 
     // ------------------------------------------------------------- действия
 
-    /** Клик по свотчу палитры проекта: копирует пресет в основной цвет, выделение → NONE. */
+    /**
+     * Клик по свотчу палитры проекта (совместимый вход для тестов/старых вызовов):
+     * палитра ведёт себя как обычный ColorPicker и меняет текущий выбранный слот.
+     */
     public void onPaletteSwatchClicked(AppColor preset) {
         if (preset == null) {
             return;
         }
-        AppColor picked = selection.copyPalettePreset(preset.r, preset.g, preset.b);
-        syncHsvFromColor(picked);
+        float[] h = HsvColor.rgbToHsv(preset.r, preset.g, preset.b);
+        onPaletteColorPicked(preset, new HsvColor(h[0], h[1], h[2]));
+    }
+
+    /**
+     * Событие палитры проекта как вью-пикера {@link ru.macstudio.colorpicker.presentation.view.component.ColorPicker}:
+     * меняет тот же текущий слот, что и прямоугольный/hex-пикеры, не сбрасывая выделение
+     * (MAIN/SMALL/NEW); пресеты палитры неизменяемы.
+     */
+    public void onPaletteColorPicked(AppColor preset, HsvColor pickerHsv) {
+        if (preset == null || pickerHsv == null) {
+            return;
+        }
+        hsv = new HsvColor(clamp(pickerHsv.hue(), 0f, 360f),
+                clamp(pickerHsv.saturation(), 0f, 1f),
+                clamp(pickerHsv.value(), 0f, 1f));
+        ColorSelectionService.SlotEdit change = selection.editSelectedSlot(preset);
         render();
-        persistNow("Текущий цвет: " + picked.fullLabel() + " " + picked.hex() + " · из палитры проекта");
+        if (change.changed()) {
+            String msg = actionMessage(change) + " · из палитры проекта";
+            if (change.target() == ColorSelectionService.EditTarget.PENDING) {
+                setStatus(StatusMessage.info(msg + " — новый цвет ещё не добавлен в список"));
+            } else {
+                persistNow(msg);
+            }
+        }
     }
 
     /** Клик по большому свотчу: выделение MAIN; цвет не меняется. */

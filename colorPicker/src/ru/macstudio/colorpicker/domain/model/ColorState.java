@@ -226,12 +226,6 @@ public final class ColorState {
         return appended;
     }
 
-    /** Клик по палитре проекта: выделение и pending сбрасываются в «нет выделения». */
-    public void onPaletteClick() {
-        clearPending();
-        selection.onPaletteClick();
-    }
-
     public void clearSelection() {
         clearPending();
         selection.clear();

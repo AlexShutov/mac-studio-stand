@@ -36,8 +36,8 @@ public final class DomainSelfTest extends TestSuite {
         test("empty selected list falls back to main color as a 1-color cycle", this::testFallbackToMain);
         test("state: duplicate rejection, remove, move up/down, clear, replace", this::testStateOperations);
         test("state: setSelected by index allows duplicates, bounds; active index rule", this::testSetSelectedAndActiveIndex);
-        test("selection: none by default; main/small mutually exclusive; palette clears; move/remove rules", this::testSelection);
-        test("state selection aggregate: palette clears, add keeps, move/remove/clear rules", this::testStateSelection);
+        test("selection: none by default; main/small/new mutually exclusive; move/remove rules", this::testSelection);
+        test("state selection aggregate: add keeps, move/remove/clear rules", this::testStateSelection);
         test("independence: main edits never mutate selected swatches or palette presets", this::testMainIndependence);
         test("HSL math: primaries, gray/black/white bounds, round-trip, HSL<->HSV hue preservation", this::testHslColor);
         test("pending NEW slot model: kind NEW, initial from last selected/main, duplicate commit allowed, reset rules", this::testPendingNewSlot);
@@ -306,10 +306,10 @@ public final class DomainSelfTest extends TestSuite {
         eq(-1, s.smallIndex(), "small outline cleared when main selected");
 
         s.selectSmall(1);
-        s.onPaletteClick();
-        eq(SwatchSelection.Kind.NONE, s.kind(), "palette click clears selection");
-        check(!s.isMainSelected(), "main outline cleared by palette click");
-        eq(-1, s.smallIndex(), "no small outline after palette click");
+        s.selectNew();
+        eq(SwatchSelection.Kind.NEW, s.kind(), "select new slot");
+        check(!s.isMainSelected(), "new selection is not main");
+        eq(-1, s.smallIndex(), "new selection has no small index");
 
         s.selectSmall(2);
         s.onListSizeChanged(5);
@@ -384,8 +384,10 @@ public final class DomainSelfTest extends TestSuite {
         st.selectMain();
         st.clearSelected();
         check(st.isMainSelected(), "clear keeps main selected");
-        st.onPaletteClick();
-        eq(SwatchSelection.Kind.NONE, st.selectionKind(), "palette click clears");
+        st.beginNewSlot();
+        eq(SwatchSelection.Kind.NEW, st.selectionKind(), "select new slot in aggregate");
+        st.clearSelection();
+        eq(SwatchSelection.Kind.NONE, st.selectionKind(), "clear selection");
     }
 
     private void testMainIndependence() {
@@ -604,9 +606,9 @@ public final class DomainSelfTest extends TestSuite {
         r3.addSelected(b1);
         r3.addSelected(b2);
         r3.beginNewSlot();
-        r3.onPaletteClick();
-        eq(SwatchSelection.Kind.NONE, r3.selectionKind(), "palette click resets NEW to NONE");
-        eq(null, r3.pendingColor(), "palette click clears pending");
+        r3.selectMain();
+        eq(SwatchSelection.Kind.MAIN, r3.selectionKind(), "selectMain resets NEW to MAIN");
+        eq(null, r3.pendingColor(), "selectMain clears pending");
 
         ColorState r4 = new ColorState(a1);
         r4.addSelected(b1);
@@ -665,8 +667,8 @@ public final class DomainSelfTest extends TestSuite {
         SwatchSelection direct = new SwatchSelection();
         direct.selectNew();
         check(direct.isNewSelected(), "SwatchSelection selectNew");
-        direct.onPaletteClick();
-        eq(SwatchSelection.Kind.NONE, direct.kind(), "SwatchSelection palette clears NEW");
+        direct.selectMain();
+        eq(SwatchSelection.Kind.MAIN, direct.kind(), "SwatchSelection selectMain replaces NEW");
         direct.selectNew();
         direct.onClear();
         eq(SwatchSelection.Kind.NONE, direct.kind(), "SwatchSelection onClear clears NEW");
@@ -738,11 +740,13 @@ public final class DomainSelfTest extends TestSuite {
         eq(null, service.state().pendingColor(), "selectSmall pending null");
 
         service.beginNewSlot();
-        AppColor picked = service.copyPalettePreset(203, 17, 171);
-        eq(b2, picked, "palette click resolves B2");
-        eq(SwatchSelection.Kind.NONE, service.state().selectionKind(), "palette click clears NEW");
-        eq(null, service.state().pendingColor(), "palette click pending null");
-        eq(b2, service.state().getMainColor(), "palette click sets main");
+        AppColor a2 = PALETTE_SERVICE.all().get(1);
+        ColorSelectionService.SlotEdit pendingPalette = service.editSelectedSlot(AppColor.rgb(a2.r, a2.g, a2.b));
+        eq(ColorSelectionService.EditTarget.PENDING, pendingPalette.target(), "pending palette edit target");
+        eq("A2", pendingPalette.color().code, "pending palette edit resolves preset");
+        check(pendingPalette.changed(), "pending palette edit changed");
+        eq(SwatchSelection.Kind.NEW, service.state().selectionKind(), "pending palette edit keeps NEW");
+        eq("A2", service.state().pendingColor().code, "pending palette edit updates pending color");
 
         repo.loaded = null;
         service.loadOrDefault();
@@ -814,12 +818,6 @@ public final class DomainSelfTest extends TestSuite {
 
         repo.loaded = null;
         service.loadOrDefault();
-        service.selectSmall(0);
-        AppColor picked = service.copyPalettePreset(203, 17, 171);
-        eq(b2, picked, "palette preset resolved");
-        eq("B2", picked.code, "palette code preserved");
-        eq(SwatchSelection.Kind.NONE, service.state().selectionKind(), "palette click clears selection");
-        eq(b2, service.state().getMainColor(), "palette click sets main");
 
         service.state().addSelected(a1);
         service.state().addSelected(b2);

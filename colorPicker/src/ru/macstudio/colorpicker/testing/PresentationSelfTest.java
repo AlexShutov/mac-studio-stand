@@ -43,6 +43,7 @@ import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
+import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
@@ -64,18 +65,19 @@ public final class PresentationSelfTest extends TestSuite {
     public void run() {
         test("ColorSequence layout: 1.5x main slot, 0.5 cm gap, wrap grid, trailing empty slot, wrap height", this::testSwatchLayout);
         test("palette strip width: exactly 3 swatches (206 px), swatch 54 px", this::testPaletteStripWidth);
+        test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("ColorSlot paint: clean light-blue ICE outline only selected, empty slot gray fill + outline", this::testSelectionOutlinePaint);
         test("ColorSlot EMPTY pending: split paint (left pending color, right gray, ICE outline), hit-test halves, callbacks, keyboard", this::testEmptySlotPendingSplit);
         test("ColorSequence wrap with 30 colors + empty slot: wide/narrow rows, last cell, pending does not change layout", this::testColorSequenceManyColors);
-        test("ColorPicker contract: compact rectangular picker sizes, showColor without event", this::testColorPickerContract);
+        test("ColorPicker contract: responsive rectangular picker sizes, showColor without event", this::testColorPickerContract);
         test("HexagonalColorPicker: honeycomb/hue/gray cells, paint colors, markers, preview", this::testHexagonalPickerPaint);
         test("HexagonalColorPicker: click/drag cells, hue strip, gray row keep hue, showColor sync", this::testHexagonalPickerInteraction);
-        test("ColorPickerCard: hex WEST, compact rect CENTER, fields EAST; unified controller state", this::testPickerCardUnifiedState);
+        test("ColorPickerCard: responsive width (hex fixed, rect stretches, east fixed), unified controller state", this::testPickerCardUnifiedState);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", this::testHsvConversionAndHuePreservation);
         test("input helpers: ColorInputParser clamp/fallback and RussianPlural", this::testInputHelpers);
         test("controller: initial view-model, statuses and no auto-selection", this::testControllerInitial);
-        test("controller: palette click copies preset, clears selection, persists", this::testControllerPaletteClick);
+        test("controller: palette click edits current selected slot (ColorPicker contract), keeps selection, persists", this::testControllerPaletteClick);
         test("controller: main/small clicks select edit target, mutually exclusive, no write on click", this::testControllerSwatchClicks);
         test("controller: picker edit changes selected slot only, preserves HSV, persists on change", this::testControllerPickerEdit);
         test("controller: HEX/RGB/HSV fields parse, clamp, warn on bad HEX, keep hue", this::testControllerFields);
@@ -169,10 +171,52 @@ public final class PresentationSelfTest extends TestSuite {
     private void testPaletteStripWidth() {
         eq(54, PaletteSwatch.SIZE, "palette swatch size");
         eq(206, PaletteCard.CARD_WIDTH, "palette card width = 3 swatches + gaps + padding + scrollbar");
-        PaletteCard card = new PaletteCard(PALETTE_SERVICE.all(), c -> {
-        });
+        PaletteCard card = new PaletteCard(PALETTE_SERVICE.all());
         eq(206, card.getPreferredSize().width, "palette card preferred width");
         eq(24, PALETTE_SERVICE.all().size(), "24 presets in palette strip (4 themes)");
+        check(card instanceof ColorPicker, "PaletteCard implements ColorPicker contract");
+    }
+
+    private void testPaletteCardColorPicker() {
+        PaletteCard card = new PaletteCard(PALETTE_SERVICE.all());
+        check(card instanceof ColorPicker, "PaletteCard implements ColorPicker");
+        check(card.component() == card, "palette ColorPicker component is the card itself");
+        int[] events = {0};
+        AppColor[] emitted = {null};
+        HsvColor[] emittedHsv = {null};
+        card.setOnColorChanged((c, hsv) -> {
+            events[0]++;
+            emitted[0] = c;
+            emittedHsv[0] = hsv;
+        });
+
+        card.showColor(new HsvColor(210f, 0.6f, 0.8f));
+        eq(0, events[0], "palette showColor emits no event");
+        check(Math.abs(card.selectedHsv().hue() - 210f) < 1e-3f, "palette showColor stores hue");
+        int[] rgb = HsvColor.hsvToRgb(210f, 0.6f, 0.8f);
+        check(card.selectedColor().sameRgb(AppColor.rgb(rgb[0], rgb[1], rgb[2])), "palette showColor stores color");
+
+        List<PaletteSwatch> swatches = new ArrayList<>();
+        collectComponents(card, PaletteSwatch.class, swatches);
+        eq(24, swatches.size(), "palette hosts 24 PaletteSwatch views");
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        PaletteSwatch target = null;
+        for (PaletteSwatch sw : swatches) {
+            if (sw.getColor() == b2) {
+                target = sw;
+                break;
+            }
+        }
+        check(target != null, "B2 swatch present");
+        target.setSize(PaletteSwatch.SIZE, PaletteSwatch.SIZE);
+        dispatchClick(target, PaletteSwatch.SIZE / 2, PaletteSwatch.SIZE / 2);
+        eq(1, events[0], "palette swatch click emits one ColorPicker event");
+        eq(b2, emitted[0], "emitted color is clicked palette preset");
+        check(emittedHsv[0] != null && Math.abs(emittedHsv[0].saturation() - HsvColor.rgbToHsv(b2.r, b2.g, b2.b)[1]) < 1e-6f,
+                "emitted HSV matches preset");
+        eq(b2, card.selectedColor(), "clicked preset becomes selected color state");
+        card.showColor(new HsvColor(120f, 0.5f, 0.5f));
+        eq(1, events[0], "palette showColor after click still emits nothing");
     }
 
     private void testAssignmentCard() throws IOException {
@@ -451,11 +495,16 @@ public final class PresentationSelfTest extends TestSuite {
         check(panel.component() == panel, "color picker component is the panel itself");
         eq(230, panel.getPreferredSize().width, "compact preferred width 230");
         eq(166, panel.getPreferredSize().height, "compact preferred height 166");
-        eq(150, panel.getMinimumSize().width, "compact minimum width 150");
-        eq(110, panel.getMinimumSize().height, "compact minimum height 110");
+        eq(230, panel.getMinimumSize().width, "minimum width equals compact 230");
+        eq(166, panel.getMinimumSize().height, "minimum height equals compact 166");
+        eq(Integer.MAX_VALUE, panel.getMaximumSize().width, "panel may stretch horizontally");
+        eq(166, panel.getMaximumSize().height, "panel height stays constant 166");
         eq(200, ColorPickerPanel.SV_PREF_W, "SV canvas preferred width 200");
         eq(150, ColorPickerPanel.SV_PREF_H, "SV canvas preferred height 150");
+        eq(200, panel.getComponent(0).getMinimumSize().width, "SV canvas minimum width 200");
+        eq(150, panel.getComponent(0).getMinimumSize().height, "SV canvas minimum height 150");
         eq(22, ColorPickerPanel.HUE_PREF_W, "hue bar width 22");
+        eq(22, panel.getComponent(1).getPreferredSize().width, "hue bar stays 22 wide");
         eq(230, ColorPickerPanel.PREFIX_W, "picker width = SV + gap + hue");
         eq(166, ColorPickerPanel.PREFIX_H, "picker height matches SV canvas");
 
@@ -481,8 +530,10 @@ public final class PresentationSelfTest extends TestSuite {
         check(hex.component() == hex, "hex picker component is itself");
         eq(300, hex.getPreferredSize().width, "hex picker preferred width 300");
         eq(204, hex.getPreferredSize().height, "hex picker preferred height 204");
-        eq(236, hex.getMinimumSize().width, "hex picker minimum width 236");
-        eq(152, hex.getMinimumSize().height, "hex picker minimum height 152");
+        eq(300, hex.getMinimumSize().width, "hex picker constant width 300");
+        eq(204, hex.getMinimumSize().height, "hex picker constant height 204");
+        eq(300, hex.getMaximumSize().width, "hex picker maximum width 300");
+        eq(204, hex.getMaximumSize().height, "hex picker maximum height 204");
         eq(61, hex.colorCellCount(), "honeycomb has 9 rows 5..9..5 = 61 cells");
         eq(24, hex.hueCellCount(), "hue strip has 24 hexagonal cells");
         eq(6, hex.grayCellCount(), "gray row has 6 hexagonal cells");
@@ -648,9 +699,10 @@ public final class PresentationSelfTest extends TestSuite {
             MainSwatch swatch = swatches.get(0);
             check(hex instanceof ColorPicker && rect instanceof ColorPicker, "both pickers use ColorPicker contract");
 
-            eq(300, hex.getWidth(), "hex picker keeps preferred width 300 in card");
-            eq(230, rect.getWidth(), "rect picker keeps compact width 230 (not stretched)");
-            eq(166, rect.getHeight(), "rect picker keeps compact height 166");
+            eq(300, hex.getWidth(), "hex picker keeps constant width 300 in card");
+            eq(204, hex.getHeight(), "hex picker keeps constant height 204 in card");
+            eq(620, rect.getWidth(), "rect picker stretches to fill center at card width 1210");
+            eq(166, rect.getHeight(), "rect picker keeps constant height 166");
             check(hex.getHeight() >= 180 && hex.getHeight() <= 210, "hex picker height fills card content: " + hex.getHeight());
             check(absX(hex) + hex.getWidth() <= absX(rect), "hex picker is WEST of rect picker");
             check(absX(rect) + rect.getWidth() <= absX(swatch), "rect picker is WEST of EAST fields/preview");
@@ -668,6 +720,40 @@ public final class PresentationSelfTest extends TestSuite {
             JTextField vField = fieldByTooltip(fields, "Яркость V");
             check(hexField != null && rField != null && gField != null && bField != null
                     && hField != null && sField != null && vField != null, "all HEX/RGB/HSV fields found");
+
+            // Горизонтальное масштабирование: только прямоугольный пикер растягивается/сжимается;
+            // hex-пикер и EAST-контролы (код цвета, поля, кнопка/превью) постоянны.
+            List<AccentButton> addButtons = new ArrayList<>();
+            collectComponents(card, AccentButton.class, addButtons);
+            eq(1, addButtons.size(), "add button present");
+            AccentButton addButton = addButtons.get(0);
+            eq(232, swatch.getWidth(), "EAST preview width constant 232 at card width 1210");
+            eq(116, hexField.getWidth(), "HEX code field constant width 116");
+            eq(196, addButton.getWidth(), "add button constant width 196");
+            card.setSize(820, 282);
+            layoutTree(card);
+            eq(300, hex.getWidth(), "hex width constant at card minimum width 820");
+            eq(204, hex.getHeight(), "hex height constant at card minimum width");
+            eq(230, rect.getWidth(), "rect picker minimum width 230 at card minimum width 820");
+            eq(166, rect.getHeight(), "rect height constant at minimum width");
+            eq(232, swatch.getWidth(), "EAST preview width constant 232 at minimum width");
+            eq(116, hexField.getWidth(), "HEX code field width constant at minimum width");
+            eq(196, addButton.getWidth(), "add button width constant at minimum width");
+            check(swatch.getX() + swatch.getWidth() <= card.getWidth(), "EAST controls fit at minimum width");
+            card.setSize(1600, 282);
+            layoutTree(card);
+            eq(300, hex.getWidth(), "hex width constant at card width 1600");
+            eq(204, hex.getHeight(), "hex height constant at card width 1600");
+            eq(1010, rect.getWidth(), "rect picker grows with card width (1600 -> 1010)");
+            eq(166, rect.getHeight(), "rect height constant at wide card");
+            eq(232, swatch.getWidth(), "EAST preview width constant 232 at wide card");
+            eq(116, hexField.getWidth(), "HEX code field width constant at wide card");
+            eq(196, addButton.getWidth(), "add button width constant at wide card");
+            card.setSize(1210, 282);
+            layoutTree(card);
+            eq(620, rect.getWidth(), "rect picker restored to center width 620");
+            eq(300, hex.getWidth(), "hex width constant after resize back");
+            eq(232, swatch.getWidth(), "EAST preview width constant after resize back");
 
             ColorPickerViewModel vm0 = h.controller.viewModel();
             check(hex.selectedColor().sameRgb(vm0.editedColor()), "initial hex picker shows edited color");
@@ -1124,27 +1210,46 @@ public final class PresentationSelfTest extends TestSuite {
             st.addSelected(PALETTE_SERVICE.all().get(7));
         });
         try {
+            AppColor a1 = PALETTE_SERVICE.all().get(0);
+            AppColor b1 = PALETTE_SERVICE.all().get(6);
+            AppColor b2 = PALETTE_SERVICE.all().get(7);
             h.controller.onSelectedSwatchClicked(0);
             eq(0, h.controller.viewModel().selectedSmallIndex(), "small selected before palette click");
             int savesBefore = h.repo.saves;
-            AppColor b2 = PALETTE_SERVICE.all().get(7);
-            h.controller.onPaletteSwatchClicked(PALETTE_SERVICE.all().get(7));
+            h.controller.onPaletteColorPicked(b2, HsvColor.fromRgb(b2.r, b2.g, b2.b));
             ColorPickerViewModel vm = h.controller.viewModel();
-            eq(b2, vm.mainColor(), "palette click copies preset to main");
-            eq("B2", vm.mainColor().code, "preset code preserved");
+            eq(b1, vm.mainColor(), "palette click edits selected slot, main stays B1");
+            eq("B1", vm.mainColor().code, "main code preserved");
             check(!vm.mainSelected(), "main not selected");
-            eq(-1, vm.selectedSmallIndex(), "palette click clears small selection");
-            eq(List.of(PALETTE_SERVICE.all().get(0), b2), vm.selectedColors(), "selected list unchanged");
-            eq(PALETTE_SERVICE.all().get(7), vm.paletteColors().get(7), "palette preset unchanged");
+            eq(0, vm.selectedSmallIndex(), "palette click keeps small selection");
+            eq(b2, vm.editedColor(), "palette preset becomes edited color");
+            eq("B2", vm.editedColor().code, "preset code preserved");
+            eq(List.of(b2, b2), vm.selectedColors(), "palette click edits selected slot only (duplicate allowed)");
+            eq(b2, vm.paletteColors().get(7), "palette preset unchanged");
             eq(savesBefore + 1, h.repo.saves, "palette click persists immediately");
             Map<String, Object> json = readJson(h.file);
-            eq("#CB11AB", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main updated");
-            eq("B2", ((Map<String, Object>) json.get("main_color")).get("code"), "file main code");
+            eq("#481173", ((Map<String, Object>) json.get("main_color")).get("hex"), "file main unchanged B1");
+            eq("B1", ((Map<String, Object>) json.get("main_color")).get("code"), "file main code B1");
             check(((List<Object>) json.get("palette")).isEmpty(), "file palette still []");
-            eq(2, ((List<Object>) json.get("selected_colors")).size(), "file selected unchanged");
+            List<Object> fileSelected = (List<Object>) json.get("selected_colors");
+            eq(2, fileSelected.size(), "file selected size unchanged");
+            eq("#CB11AB", ((Map<String, Object>) fileSelected.get(0)).get("hex"), "file selected slot edited to B2");
+            eq("B2", ((Map<String, Object>) fileSelected.get(0)).get("code"), "file edited slot code B2");
             eq(StatusMessage.Level.OK, h.view.lastStatus.level(), "saved status level OK");
-            check(h.view.lastStatus.text().startsWith("Сохранено: ") && h.view.lastStatus.text().contains("из палитры проекта"),
+            check(h.view.lastStatus.text().startsWith("Сохранено: ")
+                    && h.view.lastStatus.text().contains("Цвет позиции 1: B2")
+                    && h.view.lastStatus.text().contains("из палитры проекта"),
                     "saved status text: " + h.view.lastStatus.text());
+
+            // Совместимый вход тоже меняет выбранный слот и не сбрасывает выделение.
+            AppColor a2 = PALETTE_SERVICE.all().get(1);
+            h.controller.onPaletteSwatchClicked(a2);
+            vm = h.controller.viewModel();
+            eq(0, vm.selectedSmallIndex(), "compat palette click keeps selection");
+            eq(a2, vm.selectedColors().get(0), "compat palette click edits selected slot");
+            eq(b1, vm.mainColor(), "compat palette click keeps main");
+            eq(a2, vm.paletteColors().get(1), "palette A2 unchanged");
+            eq(savesBefore + 2, h.repo.saves, "compat palette click persists");
         } finally {
             deleteTree(tmpDir(h));
         }
@@ -1555,10 +1660,30 @@ public final class PresentationSelfTest extends TestSuite {
             h.controller.onPickerColorChanged(custom, 210f, 60f, 80f);
             h.controller.onPaletteSwatchClicked(b2);
             vm = h.controller.viewModel();
-            check(!vm.newSlotSelected() && vm.pendingColor() == null, "palette click resets pending");
-            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "palette click selection NONE");
-            eq(b2, vm.mainColor(), "palette click sets main B2");
-            eq(saves + 4, h.repo.saves, "palette persists once (pending edit not saved)");
+            check(vm.newSlotSelected(), "palette acts as ColorPicker: pending NEW selection preserved");
+            check(vm.pendingColor() != null && vm.pendingColor().sameRgb(b2),
+                    "palette click edits pending color to B2");
+            eq(SwatchSelection.Kind.NEW, h.selection.state().selectionKind(), "palette click keeps NEW");
+            eq(a1, vm.mainColor(), "palette click in pending keeps main A1");
+            eq(b2, vm.editedColor(), "palette pending edit updates edited color");
+            eq(saves + 3, h.repo.saves, "palette pending edit does not persist");
+            eq(3, vm.selectedColors().size(), "palette click in pending keeps list");
+            check(h.view.lastStatus.text().contains("из палитры проекта")
+                    && h.view.lastStatus.text().contains("новый цвет ещё не добавлен"),
+                    "pending palette status: " + h.view.lastStatus.text());
+
+            h.controller.onEmptySlotRightClicked();
+            vm = h.controller.viewModel();
+            check(!vm.newSlotSelected() && vm.pendingColor() == null, "right click cancels pending palette edit");
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "cancel after palette edit -> NONE");
+            eq(a1, vm.mainColor(), "cancel after palette edit keeps main A1");
+            eq(saves + 3, h.repo.saves, "cancel after palette edit persists nothing");
+
+            h.controller.onPaletteSwatchClicked(b2);
+            vm = h.controller.viewModel();
+            eq(SwatchSelection.Kind.NONE, h.selection.state().selectionKind(), "palette click in NONE stays NONE");
+            eq(b2, vm.mainColor(), "palette click with NONE edits main B2");
+            eq(saves + 4, h.repo.saves, "palette main edit persists once (pending edit not saved)");
             eq(3, vm.selectedColors().size(), "palette click keeps list");
 
             h.controller.onEmptySlotSelected();

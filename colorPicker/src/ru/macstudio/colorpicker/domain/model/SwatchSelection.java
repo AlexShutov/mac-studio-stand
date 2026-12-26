@@ -57,11 +57,6 @@ public final class SwatchSelection {
         smallIndex = -1;
     }
 
-    /** Клик по палитре проекта сбрасывает выделение в «нет выделения». */
-    public void onPaletteClick() {
-        clear();
-    }
-
     /** Размер списка изменился (добавление/удаление/очистка): выделение не появляется само. */
     public void onListSizeChanged(int size) {
         if (kind == Kind.SMALL && (smallIndex < 0 || smallIndex >= size)) {
