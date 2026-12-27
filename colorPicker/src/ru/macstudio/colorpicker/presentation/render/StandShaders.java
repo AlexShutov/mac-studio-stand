@@ -64,10 +64,10 @@ public final class StandShaders {
             const float GLASS_REFL = 0.004;
             const float GLASS_HAZE = 0.0022;
             const float BACKING_GAIN = 0.32;
-            const float RIBBON_POWER = 12.0;
-            const float RIBBON_DIFFUSE = 0.45;
-            const float TABLE_RING = 2.0;
-            const float TABLE_FADE0 = 290.0;
+            const float RIBBON_POWER = 10.0;
+            const float RIBBON_DIFFUSE = 0.35;
+            const float TABLE_RING = 0.45;
+            const float TABLE_FADE0 = 300.0;
             float hash3(vec3 p) {
                 return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
             }
@@ -141,7 +141,7 @@ public final class StandShaders {
                     if (n.y < -0.5) {
                         surf = 0.8;
                     }
-                    float att = 1.0 / (1.0 + d2 / (70.0 * 70.0));
+                    float att = 1.0 / (1.0 + d2 / (26.0 * 26.0));
                     sum += vec3(emit * surf * att);
                 }
                 return sum * (RIBBON_POWER / 24.0) * uEmissive[60];

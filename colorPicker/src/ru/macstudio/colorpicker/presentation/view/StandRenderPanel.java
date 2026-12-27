@@ -45,6 +45,8 @@ public final class StandRenderPanel extends JPanel {
     private static final int[] MASKS = {0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000};
     private static final String HINT =
             "Клик по окну/знаку — выбрать цвет · мышь в остановке: вращение, Shift — панорама, колесо — зум";
+    private static final String SPACE_MOUSE_HINT = " · SpaceMouse: 6 осей";
+    private boolean spaceMouseHint;
 
     private final Consumer<Pick> onPick;
     private final StandRenderEngine engine;
@@ -187,6 +189,15 @@ public final class StandRenderPanel extends JPanel {
         return engine;
     }
 
+    /** Показывает в подсказке найденный SpaceMouse при непустом источнике. */
+    public void setSpaceMouseHint(boolean available) {
+        if (spaceMouseHint == available) {
+            return;
+        }
+        spaceMouseHint = available;
+        repaint();
+    }
+
     /** Останавливает движок — только при закрытии приложения. */
     public void dispose() {
         if (engine != null) {
@@ -223,7 +234,8 @@ public final class StandRenderPanel extends JPanel {
         }
         g.setFont(UiTheme.font(Font.PLAIN, 11));
         g.setColor(UiTheme.TEXT_SOFT);
-        g.drawString(HINT, Math.max(6, getWidth() - g.getFontMetrics().stringWidth(HINT) - 10), 16);
+        String hint = spaceMouseHint ? HINT + SPACE_MOUSE_HINT : HINT;
+        g.drawString(hint, Math.max(6, getWidth() - g.getFontMetrics().stringWidth(hint) - 10), 16);
     }
 
     /** Буфер кадра строится в физических пикселях экрана (HiDPI): логический размер × масштаб устройства. */

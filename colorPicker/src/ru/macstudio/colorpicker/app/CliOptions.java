@@ -3,13 +3,15 @@ package ru.macstudio.colorpicker.app;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Разбор аргументов: --test/--selftest, --example, --out, --stand-poster, --stand-spike, --test-geometry, --help. */
+/** Разбор аргументов: --test/--selftest, --example, --out, --stand-poster, --stand-spike, --test-geometry, --spacemouse-probe, --help. */
 public record CliOptions(boolean test, boolean example, boolean help, boolean standSpike, boolean testGeometry,
-                         boolean posterNoBloom, String outArg, String posterPath, String posterSize,
+                         boolean posterNoBloom, boolean spaceMouseProbe, String spaceMouseSeconds,
+                         String outArg, String posterPath, String posterSize,
                          String posterColors, String posterYaw, String posterPitch, String posterRoll,
                          String posterZoom, String posterReport, List<String> errors) {
 
     public CliOptions {
+        spaceMouseSeconds = orNull(spaceMouseSeconds);
         outArg = orNull(outArg);
         posterPath = orNull(posterPath);
         posterSize = orNull(posterSize);
@@ -33,6 +35,8 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         boolean standSpike = false;
         boolean testGeometry = false;
         boolean posterNoBloom = false;
+        boolean spaceMouseProbe = false;
+        String spaceMouseSeconds = null;
         String outArg = null;
         String posterPath = null;
         String posterSize = null;
@@ -62,6 +66,12 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                     case "--zoom" -> posterZoom = value(args, ++i, "--zoom", errors);
                     case "--report" -> posterReport = value(args, ++i, "--report", errors);
                     case "--no-bloom" -> posterNoBloom = true;
+                    case "--spacemouse-probe" -> {
+                        spaceMouseProbe = true;
+                        if (i + 1 < args.length && isNumberToken(args[i + 1])) {
+                            spaceMouseSeconds = args[++i];
+                        }
+                    }
                     default -> {
                         if (a.startsWith("--out=")) {
                             outArg = a.substring("--out=".length());
@@ -75,6 +85,9 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                             posterRoll = a.substring("--roll=".length());
                         } else if (a.startsWith("--zoom=")) {
                             posterZoom = a.substring("--zoom=".length());
+                        } else if (a.startsWith("--spacemouse-probe=")) {
+                            spaceMouseProbe = true;
+                            spaceMouseSeconds = a.substring("--spacemouse-probe=".length());
                         } else {
                             errors.add("Неизвестный аргумент: " + a);
                         }
@@ -82,8 +95,28 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                 }
             }
         }
-        return new CliOptions(test, example, help, standSpike, testGeometry, posterNoBloom, outArg, posterPath,
-                posterSize, posterColors, posterYaw, posterPitch, posterRoll, posterZoom, posterReport, errors);
+        return new CliOptions(test, example, help, standSpike, testGeometry, posterNoBloom, spaceMouseProbe,
+                spaceMouseSeconds, outArg, posterPath, posterSize, posterColors, posterYaw, posterPitch,
+                posterRoll, posterZoom, posterReport, errors);
+    }
+
+    private static boolean isNumberToken(String token) {
+        if (token == null || token.isEmpty()) {
+            return false;
+        }
+        boolean digit = false;
+        boolean dot = false;
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (Character.isDigit(c)) {
+                digit = true;
+            } else if ((c == '.' || c == ',') && !dot) {
+                dot = true;
+            } else {
+                return false;
+            }
+        }
+        return digit;
     }
 
     private static String value(String[] args, int index, String option, List<String> errors) {

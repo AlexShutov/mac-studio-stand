@@ -15,6 +15,7 @@ import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.domain.model.SpaceMouseSample;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
@@ -51,6 +52,7 @@ public final class DomainSelfTest extends TestSuite {
         test("selection: MAIN(role) role-aware, active role remembered through SMALL/NEW/NONE", this::testRoleAwareSelection);
         test("pending initial: last selected, else active main role color (BACKLIGHT by default)", this::testPendingInitialActiveRole);
         test("service roles: selectMain(role), SlotEdit MAIN(role), per-role setMainColor, add active role", this::testServiceRoles);
+        test("spacemouse sample: immutable, axes clamped to [-1,1], non-finite -> 0, buttons mask 2 bits", this::testSpaceMouseSample);
     }
 
     private void testPalette() {
@@ -1240,5 +1242,21 @@ public final class DomainSelfTest extends TestSuite {
         public String locationDescription() {
             return "memory://colors.json";
         }
+    }
+
+    private void testSpaceMouseSample() {
+        SpaceMouseSample sample = new SpaceMouseSample(123L, 2.5f, -2.5f, 0.5f, Float.NaN, -0.25f, 1.5f, 0xFF);
+        eq(123L, sample.nanos(), "nanos");
+        eq(1f, sample.x(), "x clamped high");
+        eq(-1f, sample.y(), "y clamped low");
+        eq(0.5f, sample.z(), "z kept");
+        eq(0f, sample.pitch(), "non-finite axis becomes 0");
+        eq(-0.25f, sample.roll(), "roll kept");
+        eq(1f, sample.yaw(), "yaw clamped high");
+        eq(3, sample.buttons(), "button mask keeps only two bits");
+        SpaceMouseSample idle = SpaceMouseSample.zero(77L);
+        eq(77L, idle.nanos(), "zero nanos");
+        eq(0f, idle.x() + idle.y() + idle.z() + idle.pitch() + idle.roll() + idle.yaw(), "zero sample axes");
+        eq(0, idle.buttons(), "zero sample buttons");
     }
 }

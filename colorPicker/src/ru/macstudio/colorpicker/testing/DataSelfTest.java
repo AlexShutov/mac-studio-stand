@@ -28,6 +28,7 @@ import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.StandLighting;
+import ru.macstudio.colorpicker.data.input.SpaceMouseReportParser;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Проверки слоя данных: JSON-маппер, репозиторий, пути, ошибки, немедленная запись. */
@@ -54,6 +55,8 @@ public final class DataSelfTest extends TestSuite {
         test("stand.bin asset: materials id 1/50/52..55, 44 windows + 4 sign inserts, lighting 44+96, K<=Kmax",
                 this::testStandAsset);
         test("dock state repository: empty, save, round-trip", this::testDockStateRepository);
+        test("spacemouse reports: 13/7-byte fixtures, signs, scale 350, clamps, buttons edges, short/foreign reports",
+                this::testSpaceMouseReportParser);
     }
 
     private JsonColorStateRepository repository(Path path) {
@@ -892,5 +895,81 @@ public final class DataSelfTest extends TestSuite {
         } finally {
             node.removeNode();
         }
+    }
+
+    private void testSpaceMouseReportParser() {
+        byte[] modern = new byte[13];
+        modern[0] = 1;
+        putInt16(modern, 1, 175);
+        putInt16(modern, 3, -175);
+        putInt16(modern, 5, 350);
+        putInt16(modern, 7, -70);
+        putInt16(modern, 9, 140);
+        putInt16(modern, 11, 700);
+        SpaceMouseReportParser.Report r = SpaceMouseReportParser.parse(modern);
+        check(r.hasAxes() && !r.hasButtons() && !r.legacyPartial() && r.reportId() == 1, "modern report ID 1");
+        eq(0.5f, r.x(), "modern x");
+        eq(0.5f, r.y(), "modern y sign -raw/350");
+        eq(-1f, r.z(), "modern z sign -raw/350 and clamp");
+        eq(0.2f, r.pitch(), "modern pitch sign -raw/350");
+        eq(-0.4f, r.roll(), "modern roll sign -raw/350");
+        eq(1f, r.yaw(), "modern yaw +raw/350 and clamp");
+        eq(175, SpaceMouseReportParser.rawInt16(modern, 1), "raw little-endian int16");
+
+        byte[] legacyMove = new byte[7];
+        legacyMove[0] = 1;
+        putInt16(legacyMove, 1, 350);
+        putInt16(legacyMove, 3, 350);
+        putInt16(legacyMove, 5, -350);
+        SpaceMouseReportParser.Report lm = SpaceMouseReportParser.parse(legacyMove);
+        check(lm.hasAxes() && lm.legacyPartial() && lm.reportId() == 1, "legacy report ID 1 translation");
+        eq(1f, lm.x(), "legacy x");
+        eq(-1f, lm.y(), "legacy y");
+        eq(1f, lm.z(), "legacy z");
+        check(Float.isNaN(lm.pitch()) && Float.isNaN(lm.roll()) && Float.isNaN(lm.yaw()), "legacy translation has no rotation");
+
+        byte[] legacyRot = new byte[7];
+        legacyRot[0] = 2;
+        putInt16(legacyRot, 1, 350);
+        putInt16(legacyRot, 3, -350);
+        putInt16(legacyRot, 5, 175);
+        SpaceMouseReportParser.Report lr = SpaceMouseReportParser.parse(legacyRot);
+        check(lr.hasAxes() && lr.legacyPartial() && lr.reportId() == 2, "legacy report ID 2 rotation");
+        eq(-1f, lr.pitch(), "legacy pitch");
+        eq(1f, lr.roll(), "legacy roll");
+        eq(0.5f, lr.yaw(), "legacy yaw");
+        check(Float.isNaN(lr.x()) && Float.isNaN(lr.y()) && Float.isNaN(lr.z()), "legacy rotation has no translation");
+
+        byte[] buttons13 = new byte[13];
+        buttons13[0] = 3;
+        buttons13[1] = 0x01;
+        SpaceMouseReportParser.Report b1 = SpaceMouseReportParser.parse(buttons13);
+        check(b1.hasButtons() && !b1.hasAxes() && b1.reportId() == 3, "Windows report ID 3 with padding length 13");
+        eq(1, b1.buttons(), "button 1 mask");
+        byte[] buttons2 = {3, 0x02};
+        eq(2, SpaceMouseReportParser.parse(buttons2).buttons(), "button 2 mask length 2");
+        byte[] buttonsBoth = {3, 0x03, 0, 0};
+        eq(3, SpaceMouseReportParser.parse(buttonsBoth).buttons(), "both buttons mask");
+        eq(1, SpaceMouseReportParser.pressedEdges(0, 1), "button press edge");
+        eq(0, SpaceMouseReportParser.pressedEdges(1, 1), "held button no repeat");
+        eq(2, SpaceMouseReportParser.pressedEdges(1, 3), "second button edge while first held");
+        eq(0, SpaceMouseReportParser.pressedEdges(3, 0), "release is not a press");
+
+        check(!SpaceMouseReportParser.parse(new byte[0]).hasAxes(), "empty report ignored");
+        check(!SpaceMouseReportParser.parse(new byte[] {1, 0, 0, 0, 0, 0}).hasAxes(), "short ID 1 ignored");
+        check(!SpaceMouseReportParser.parse(new byte[] {3}).hasButtons(), "short ID 3 ignored");
+        byte[] foreign = new byte[13];
+        foreign[0] = 0x17;
+        SpaceMouseReportParser.Report none = SpaceMouseReportParser.parse(foreign);
+        check(!none.hasAxes() && !none.hasButtons(), "foreign report ID ignored");
+        check(SpaceMouseReportParser.supportedDevice(0x256F, 1, 8), "current 3Dconnexion receiver supported");
+        check(SpaceMouseReportParser.supportedDevice(0x046D, 1, 8), "legacy Logitech supported");
+        check(!SpaceMouseReportParser.supportedDevice(0x256F, 0xFFFFFF00, 0), "other receiver collection ignored");
+        check(!SpaceMouseReportParser.supportedDevice(0x1234, 1, 8), "other vendor ignored");
+    }
+
+    private static void putInt16(byte[] data, int offset, int value) {
+        data[offset] = (byte) (value & 0xFF);
+        data[offset + 1] = (byte) ((value >> 8) & 0xFF);
     }
 }

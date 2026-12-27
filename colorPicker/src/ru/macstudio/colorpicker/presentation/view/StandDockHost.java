@@ -10,15 +10,21 @@ import java.util.function.Consumer;
 import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.OverlayLayout;
+import javax.swing.Timer;
 
 import ru.macstudio.colorpicker.domain.model.DockState;
+import ru.macstudio.colorpicker.domain.model.SpaceMouseSample;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.DockStateRepository;
+import ru.macstudio.colorpicker.domain.port.SpaceMouseSource;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
+import ru.macstudio.colorpicker.presentation.controller.SpaceMouseMapper;
+import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pick;
+import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
 
 /**
  * Панель визуализации в левой половине главного окна: рендер с кнопками либо (когда панель отстыкована)
@@ -32,15 +38,29 @@ public final class StandDockHost extends JPanel {
     private final JPanel view = new JPanel();
     private final JDialog window;
     private final DockStateRepository repository;
+    private final Frame owner;
+    private final SpaceMouseSource spaceMouseSource;
+    private final SpaceMouseMapper spaceMouseMapper = new SpaceMouseMapper();
     private boolean docked = true;
     private Runnable onDockChanged;
     private Consumer<Integer> onPickId;
+    private Timer spaceMouseTimer;
+    private long lastSpaceMousePollNanos;
+    private int lastSpaceMouseButtons;
+    private boolean spaceMouseHintAvailable;
 
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner) {
+        this(geometry, controller, vm, repository, owner, null);
+    }
+
+    public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
+                         DockStateRepository repository, Frame owner, SpaceMouseSource spaceMouseSource) {
         super(new BorderLayout());
         this.controller = controller;
         this.repository = repository;
+        this.owner = owner;
+        this.spaceMouseSource = spaceMouseSource;
         setOpaque(false);
         String reason = geometry == null ? "Модель подставки не найдена (assets/stand.bin)" : null;
         panel = new StandRenderPanel(geometry, reason, this::deliverPick);
@@ -73,6 +93,13 @@ public final class StandDockHost extends JPanel {
             }
         });
         restore();
+        if (spaceMouseSource != null) {
+            spaceMouseSource.start();
+            lastSpaceMousePollNanos = System.nanoTime();
+            spaceMouseTimer = new Timer(16, event -> pollSpaceMouse());
+            spaceMouseTimer.setCoalesce(true);
+            spaceMouseTimer.start();
+        }
     }
 
     /** Уведомление главного окна о смене пристыковки (после того как состояние и содержимое обновлены). */
@@ -120,12 +147,64 @@ public final class StandDockHost extends JPanel {
 
     /** Только при закрытии приложения. */
     public void dispose() {
+        if (spaceMouseTimer != null) {
+            spaceMouseTimer.stop();
+            spaceMouseTimer = null;
+        }
+        if (spaceMouseSource != null) {
+            spaceMouseSource.stop();
+        }
         persist();
         if (window != null) {
             window.setVisible(false);
             window.dispose();
         }
         panel.dispose();
+    }
+
+    /** Таймер EDT 60 Гц: SpaceMouse действует только когда окно визуализации в фокусе. */
+    private void pollSpaceMouse() {
+        if (spaceMouseSource == null) {
+            return;
+        }
+        long now = System.nanoTime();
+        float dt = lastSpaceMousePollNanos == 0L ? 1f / 60f
+                : Math.max(0f, Math.min(0.05f, (now - lastSpaceMousePollNanos) / 1_000_000_000f));
+        lastSpaceMousePollNanos = now;
+        boolean available = spaceMouseSource.available();
+        if (available != spaceMouseHintAvailable) {
+            spaceMouseHintAvailable = available;
+            panel.setSpaceMouseHint(available);
+        }
+        SpaceMouseSample sample = spaceMouseSource.latest();
+        boolean focused = docked ? owner != null && owner.isActive()
+                : window != null && window.isActive();
+        if (!focused) {
+            spaceMouseMapper.reset();
+            lastSpaceMouseButtons = sample == null ? 0 : sample.buttons();
+            return;
+        }
+        StandRenderEngine engine = panel.engine();
+        if (engine == null) {
+            return;
+        }
+        int buttons = sample == null ? 0 : sample.buttons();
+        int pressed = buttons & ~lastSpaceMouseButtons & 0x03;
+        lastSpaceMouseButtons = buttons;
+        if ((pressed & 0x01) != 0) {
+            if (panel.rotationState().rotating()) {
+                engine.send(new StandCommand.Stop());
+            } else {
+                engine.send(new StandCommand.Resume());
+            }
+        }
+        if ((pressed & 0x02) != 0) {
+            engine.send(new StandCommand.ResetView());
+        }
+        StandCommand.Manipulate manipulate = spaceMouseMapper.step(sample, now, dt);
+        if (StandRenderEngine.hasMotion(manipulate)) {
+            engine.send(manipulate);
+        }
     }
 
     private void undock() {

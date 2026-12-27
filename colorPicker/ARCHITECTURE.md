@@ -465,6 +465,30 @@ ColorPickerFrame.render(vm)
   шлёт `ResetView` (полный сброс позы, зума и панорамы). `Manipulate(orbitRight, orbitUp, roll, panRight,
   panUp, zoomLog)` при ненулевом вводе применяет все оси к позе и останавливает авто-вращение (его использует
   SpaceMouse в T5). `StandSceneRenderer.render` принимает позу: тень и студийный свет считаются от её базиса.
+- SpaceMouse (T5): порт `domain.port.SpaceMouseSource` (`start/stop`, `available`, `latest`, `deviceName`,
+  `lastError`) и неизменяемый `domain.model.SpaceMouseSample` (наносекунды, 6 осей в [−1,1], маска 2 кнопок).
+  Адаптер `data.input.HidSpaceMouseSource` через hid4java 0.8.0/JNA 5.14.0 ищет устройство по VID 256F/046D,
+  usage page 1 и usage 8 (`MI_00&Col02`, фильтр обязателен — у ресивера 7 коллекций), открывает
+  неэксклюзивно, демон-поток читает с таймаутом 10 мс и публикует последний отсчёт; при исчезновении
+  закрывает и пересканирует через 2 с; ошибки хранит в `lastError` без модальных окон. Чистый
+  `data.input.SpaceMouseReportParser` разбирает ID1 13 байт (современный, масштаб 350, знаки x, −y, −z,
+  −pitch, −roll, +yaw), legacy ID1/ID2 по 7 байт и ID3 (кнопки байт 1 биты 0/1; Windows отдаёт 13 байт с
+  заполнением), отбрасывает чужие/короткие отчёты, даёт переходы кнопок 0→1. Чистый
+  `presentation.controller.SpaceMouseMapper`: мёртвая зона 0,08 с перенормировкой, кубическая
+  характеристика, сглаживание 70 мс, dt≤0,05 с, отсчёты старше 150 мс — ноль; полный ввод ≈90°/с орбита,
+  90°/с roll, 250 мм/с панорама, 1,5 лог-ед./с зум; x/y→панорама, z→зум, pitch→вертикальная орбита,
+  roll→горизонтальная орбита, yaw→roll камеры (знаки в константах, проверяются `--spacemouse-probe`).
+  `StandDockHost` получает источник через конструктор из `ColorPickerApp` (HID не стартует в CLI и
+  `--test`), таймер EDT 16 мс читает последний отсчёт только при фокусе окна визуализации, шлёт
+  `Manipulate` при ненулевом вводе (движок останавливает авто-вращение и применяет позу), кнопка 1 —
+  Stop/Resume, кнопка 2 — ResetView; `dispose` останавливает таймер и источник; при наличии устройства
+  подсказка панели дополняется «SpaceMouse: 6 осей». `app.SpaceMouseProbeRunner` (`--spacemouse-probe
+  [секунды]`) перечисляет HID-интерфейсы, дескриптор (384 байта у ресивера) и печатает сырые/нормализованные
+  оси и кнопки. Зависимости добавлены в `tools/fetch_libs.py`/`libs.lock` и жёсткие списки `build_step.ps1`/
+  `build.sh`; лицензии hid4java MIT и hidapi BSD-3-Clause в `lib/`.
+- Стол/лента: локальное слабое цветное кольцо на столе — аттенюация света ленты 26 мм, `TABLE_RING=0,45`,
+  `RIBBON_POWER=10`, `RIBBON_DIFFUSE=0,35`, край стола гасится с 300 до 360 мм (тон кольца сохраняет цвет
+  слота, яркость невелика — пятно у основания, как на фото реальной ленты).
 - Постер `--stand-poster` принимает `--yaw`, `--pitch`, `--roll`, `--zoom` и шлёт `Snapshot(pose)`;
   для крупных планов дистанция задаётся явно зумом.
 - Пристыковка: `StandDockHost` держит панель в левой половине главного окна либо переносит её в отдельное окно
@@ -479,7 +503,8 @@ ColorPickerFrame.render(vm)
 - Слои: `presentation.render` — `StandRenderEngine`, `StandSceneRenderer`, `StandProgram`, `StandShaders`,
   `StandGpuMesh`, `StandOverlayMesh`, `StandTargets`, `StandEngineListener`, `StandEngineLogger`; `presentation.controller` —
   `StandCamera`, `StandOrbitPose`, `StandTonemap`, `StandCommand`, `StandRotationState`, `StandControlButton`,
-  `StandRenderViewState`;
+  `StandRenderViewState`, `SpaceMouseMapper`; `domain.model`/`domain.port` — `SpaceMouseSample`/`SpaceMouseSource`;
+  `data.input` — `SpaceMouseReportParser`/`HidSpaceMouseSource`; `app` — `SpaceMouseProbeRunner`;
   `presentation.view` — `StandRenderPanel`, `StandControlsBar`, `StandDockHost`, `ColorTablesPanel`
   (`StandTabsCard` удалён вместе с вкладками); `presentation.view.component` — `VerticalColumnLayout`;
   состав зависимостей и загрузка ассета — в composition root `ColorPickerApp`

@@ -21,7 +21,7 @@
   референс `..\ref_jylos` (MIT).
 - Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
 - Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — `tools/fetch_libs.py`; спецификация — в папке планов `*-stand-vis-*`.
-- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` и блок освещения `domain.model.StandLighting` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandOverlayMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`, пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
+- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` и блок освещения `domain.model.StandLighting` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandOverlayMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`/`SpaceMouseMapper`, SpaceMouse — `domain.model.SpaceMouseSample`/`domain.port.SpaceMouseSource`/`data.input.SpaceMouseReportParser`/`HidSpaceMouseSource`/`app.SpaceMouseProbeRunner` (исключение словаря `SpaceMouseMapper` допустимо, см. T5), пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
 
 ## 1. Архитектура в одном абзаце
 
@@ -199,13 +199,15 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 75 проверок: 21 доменная, 13 данных —
-  включая парсер `stand.bin` на фикстурах v1/v2 и настоящий ассет v2 из jar (материалы 1/50/52..55,
-  освещение 44+96, K≤Kmax, контур ленты), 35 presentation — включая
-  тонмаппинг, камеру, позу орбиты 360°, view-state визуализации (палитра 64 цветов с цветом
-  нижней подсветки 60), маппинг кнопок, направление перетаскивания мышью, размер кадра
-  HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна и репозиторий дока, 6 ArchitectureGuard;
-  PASS 75/75). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 78 проверок: 22 доменная — включая `SpaceMouseSample`
+  (зажим осей, маска кнопок), 14 данных — включая парсер `stand.bin` на фикстурах v1/v2 и настоящий
+  ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты) и `SpaceMouseReportParser`
+  (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage),
+  36 presentation — включая тонмаппинг, камеру, позу орбиты 360°, `SpaceMouseMapper` (мёртвая зона,
+  кубика, сглаживание, dt≤0,05, устаревание >150 мс, 6 осей, `hasMotion`/`applyManipulate`), view-state
+  визуализации (палитра 64 цветов с цветом нижней подсветки 60), маппинг кнопок, направление
+  перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна и
+  репозиторий дока, 6 ArchitectureGuard; PASS 78/78). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -225,7 +227,8 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Проект собирается скриптом `build.bat` (вызывает `tools/build_step.ps1`) / `build.sh`:
   javac `--release 17`, UTF-8, все jar из `lib/` в classpath, fat-jar со всеми зависимостями и
   нативами Windows + macOS arm64 и лицензиями в `META-INF/` (`Main-Class` в корневом пакете).
-  Зависимости качает `python tools\fetch_libs.py` (фактически `OK: 14 jars` + FlatLaf в `lib/`),
+  Зависимости качает `python tools\fetch_libs.py` (фактически `OK: 16 jars` + FlatLaf в `lib/`: добавлены
+  hid4java 0.8.0 и JNA 5.14.0 для SpaceMouse, лицензии hid4java MIT и hidapi BSD-3-Clause),
   ассет собирает `python tools\build_stand_bin.py` → `assets/stand.bin` и `assets/stand_meta.json`.
   Сеть нужна только `fetch_libs.py`; сборка и запуск — офлайн. Intel Mac не поддерживается.
 - Новые пакеты внутри `src` подхватываются автоматически — менять скрипт
@@ -309,7 +312,9 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   глубина 10 мм от наружной кожи (смещение 5 мм внутрь от внутренней кожи r=140, на flats r≈135),
   высота y=20 при прорези y=0..10; синтетические лента id 62 и стол id 63 (`StandOverlayMesh`, вне
   тени и ID-прохода): стол — тёмный матовый диск r=360 мм на y=−7,2 с мягким краем, цветным кольцом
-  от ленты (тон кольца в допуске цвета слота, яркость ~0,8) и тенью, скрывается при eye ниже плоскости;
+  от ленты — слабое локальное пятно у основания (аттенюация 26 мм, `TABLE_RING=0,45`, `RIBBON_POWER=10`,
+  `RIBBON_DIFFUSE=0,35`, край стола гасится 300→360 мм; тон кольца сохраняет цвет слота ~2°, яркость
+  невелика, как на фото реальной ленты; см. `BUG-T3-05`) и тенью, скрывается при eye ниже плоскости;
   id 60 меняет стол/щель/ленту, но не окна. Критерий цвета T3.6: RGB ±6/255 по медиане внутренних
   пикселей (блок 3×3 своего id); если градиенты стекла не дают ±6 — ошибка тона ≤6° и отклонение
   яркости ≤25% для насыщенного яркого слота (s≥0,25, v≥0,20), тёмные/малонасыщенные — строго RGB.
@@ -355,9 +360,19 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   знаки — по нормали плоскости, `BUG-T2-13`); усиления RGB и K в ассете и метаданных. Текущие STL окон
   плотнее прежних (`BUG-T2-10`); постер 1210×250 на 4 ракурсах даёт `Color check: 48/48 OK` и
   `White clip check: OK` (блок 3×3 и критерий тона T3.6 закрыли `BUG-T2-08`).
-- `python tools\fetch_libs.py` → фактически `OK: 14 jars` (13 из списка T0 + транзитивный
-  `gdx-jnigen-loader-2.5.2.jar`); ожидание «13 jars» в плане T6 — устаревшее (`BUG-T6-01`).
-- В jar: 8 `.dll`, 8 `.dylib`, лицензии в `META-INF/` (3), `module-info` нет, `assets/stand.bin` есть.
+- `python tools\fetch_libs.py` → фактически `OK: 16 jars` (T5 добавила `hid4java-0.8.0.jar` и
+  `jna-5.14.0.jar`); ожидание «13 jars» в плане T6 — устаревшее (`BUG-T6-01`).
+- В jar: 14 `.dll`, 10 `.dylib`, лицензии в `META-INF/` (4 LICENSE + NOTICE FlatLaf; плюс
+  `META-INF/jna-5.14.0/LICENSE` и `META-INF/flatlaf-3.8/LICENSE`), `module-info` нет, `assets/stand.bin` есть.
+- SpaceMouse (T5): hid4java 0.8.0/JNA 5.14.0, порт `SpaceMouseSource`, адаптер `HidSpaceMouseSource`
+  (VID 256F/046D, usage page 1/usage 8 → `MI_00&Col02`, дескриптор 384 байта, масштаб 350, знаки по
+  PySpaceMouse), `SpaceMouseReportParser`, `SpaceMouseMapper` (мёртвая зона 0,08, кубика, сглаживание
+  70 мс, dt≤0,05, устаревание 150 мс; x/y→панорама, z→зум, pitch→вертикальная орбита, roll→горизонтальная
+  орбита, yaw→roll камеры), таймер EDT 16 мс в `StandDockHost` только при фокусе окна визуализации,
+  кнопка 1 Stop/Resume, кнопка 2 ResetView, подсказка «SpaceMouse: 6 осей» при найденном устройстве;
+  `ColorPickerApp` создаёт источник только для GUI (в CLI/`--test` HID не стартует); `--spacemouse-probe
+  [секунды]` перечисляет HID и печатает сырые/нормализованные оси; физические знаки осей проверяются
+  пробой пользователем (`BUG-T5-03`).
   Проверка содержимого jar — командой PowerShell через `System.IO.Compression.ZipFile` из плана T6.2.
 - Запуск приложения: `run_colorPicker.bat` (или `.\runtime\bin\java.exe -jar "color-picker.jar"`).
 

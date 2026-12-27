@@ -18,7 +18,7 @@ for j in flatlaf-3.8.jar gdx-1.14.2.jar gdx-jnigen-loader-2.5.2.jar gdx-backend-
          lwjgl-3.3.3.jar lwjgl-3.3.3-natives-windows.jar lwjgl-3.3.3-natives-macos-arm64.jar \
          lwjgl-glfw-3.3.3.jar lwjgl-glfw-3.3.3-natives-windows.jar lwjgl-glfw-3.3.3-natives-macos-arm64.jar \
          lwjgl-opengl-3.3.3.jar lwjgl-opengl-3.3.3-natives-windows.jar lwjgl-opengl-3.3.3-natives-macos-arm64.jar \
-         lwjgl-openal-3.3.3.jar; do
+         lwjgl-openal-3.3.3.jar hid4java-0.8.0.jar jna-5.14.0.jar; do
   base="$(basename "$j" .jar)"
   mkdir -p "$TMP/u/$base"
   (cd "$TMP/u/$base" && "$JAR" xf "$DIR/lib/$j")

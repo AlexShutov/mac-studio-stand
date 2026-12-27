@@ -233,14 +233,8 @@ public final class StandRenderEngine {
             pose = pose.orbitScreen(orbit.dYawDeg(), orbit.dPitchDeg());
             dirty = true;
         } else if (command instanceof StandCommand.Manipulate manipulate) {
-            boolean any = manipulate.orbitRightDeg() != 0f || manipulate.orbitUpDeg() != 0f
-                    || manipulate.rollDeg() != 0f || manipulate.panRightMm() != 0f
-                    || manipulate.panUpMm() != 0f || manipulate.zoomLog() != 0f;
-            if (any) {
-                pose = pose.orbitScreen(manipulate.orbitRightDeg(), manipulate.orbitUpDeg())
-                        .roll(manipulate.rollDeg())
-                        .panScreen(manipulate.panRightMm(), manipulate.panUpMm())
-                        .zoom(manipulate.zoomLog());
+            if (hasMotion(manipulate)) {
+                pose = applyManipulate(pose, manipulate);
                 rotating = false;
                 publishState();
                 dirty = true;
@@ -306,5 +300,23 @@ public final class StandRenderEngine {
 
     private void publishState() {
         listener.onState(new StandRotationState(rotating, clockwise, pose.yawDeg(), pose.pitchDeg()));
+    }
+
+    /** Ненулевой ввод Manipulate (любая из шести осей); нулевой ничего не меняет и не останавливает вращение. */
+    public static boolean hasMotion(StandCommand.Manipulate manipulate) {
+        return manipulate != null && (manipulate.orbitRightDeg() != 0f || manipulate.orbitUpDeg() != 0f
+                || manipulate.rollDeg() != 0f || manipulate.panRightMm() != 0f
+                || manipulate.panUpMm() != 0f || manipulate.zoomLog() != 0f);
+    }
+
+    /** Применение Manipulate к позе (чистая функция для тестов и движка). */
+    public static StandOrbitPose applyManipulate(StandOrbitPose current, StandCommand.Manipulate manipulate) {
+        if (current == null || manipulate == null || !hasMotion(manipulate)) {
+            return current;
+        }
+        return current.orbitScreen(manipulate.orbitRightDeg(), manipulate.orbitUpDeg())
+                .roll(manipulate.rollDeg())
+                .panScreen(manipulate.panRightMm(), manipulate.panUpMm())
+                .zoom(manipulate.zoomLog());
     }
 }
