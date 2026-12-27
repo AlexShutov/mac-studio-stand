@@ -21,7 +21,7 @@
   референс `..\ref_jylos` (MIT).
 - Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
 - Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — `tools/fetch_libs.py`; спецификация — в папке планов `*-stand-vis-*`.
-- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` и блок освещения `domain.model.StandLighting` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`, пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
+- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` и блок освещения `domain.model.StandLighting` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandOverlayMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`, пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
 
 ## 1. Архитектура в одном абзаце
 
@@ -202,9 +202,12 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   `SELF-TEST RESULT: PASS (N/N tests)` (актуально 75 проверок: 21 доменная, 13 данных —
   включая парсер `stand.bin` на фикстурах v1/v2 и настоящий ассет v2 из jar (материалы 1/50/52..55,
   освещение 44+96, K≤Kmax, контур ленты), 35 presentation — включая
-  тонмаппинг, камеру, позу орбиты 360°, view-state визуализации, маппинг кнопок, направление
-  перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна
-  и репозиторий дока, 6 ArchitectureGuard; PASS 75/75).
+  тонмаппинг, камеру, позу орбиты 360°, view-state визуализации (палитра 64 цветов с цветом
+  нижней подсветки 60), маппинг кнопок, направление перетаскивания мышью, размер кадра
+  HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна и репозиторий дока, 6 ArchitectureGuard;
+  PASS 75/75). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
+  тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
   контракт `ColorPicker`, клики обоих пикеров и единый стейт, pending-новый слот и его hit-test
   половин, перенос `ColorSequence` с 30 цветами + пустым слотом, 5 ролей `MainColorRole` и
@@ -293,11 +296,29 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   позу полностью к канонической (yaw 0°, pitch 15°, roll 0, зум 1, панорама 0); в остановке Shift+drag панорамирует
   (±80 мм), колесо меняет зум (0,45…2,5); авто-вращение идёт через `yawWorld` вокруг мировой оси Y.
   `StandCamera.fitDistance` считается по описанной сфере габарита (не зависит от ракурса).
-- Кинематографичный конвейер: тень 2048², HDR-сцена (MSAA 4 до предела 5 Мп), bloom 1/2 и 1/4,
-  тонмаппинг, точная подстановка цвета вырезов. Эталонные кадры — `docs/render_ref/strip_yaw000.png`,
-  `strip_yaw060.png`, `strip_yaw120.png`, `window_960x640.png`. Проверка
-  `--stand-poster ... --report ...` даёт `Color check: 48/48 OK` (±6/255). Без ассета панель
-  показывает заглушку «Модель подставки не найдена (assets/stand.bin)», таблицы цветов работают.
+- Кинематографичный конвейер (T3): тень 2048², HDR-сцена (MSAA 4 до предела 5 Мп), слабый
+  оптический bloom по яркости HDR (колено smoothstep 1,0..1,8, сила 0,015; без вычитания из вырезов
+  и без цветного ореола на стенке), тонмаппинг, точная подстановка цвета вырезов. Материалы в
+  `SCENE_FS`: id 1 — тёмный матовый графит (без света сквозь стенку; свет ленты только на нижней
+  грани/внутренней коже), id 50 — прежний металл (крышка и основание не светятся!), id 2..45 — композит
+  стекла над подложкой с полем своего LED окна (ядро T2.7: a=0,3, σ=25 мм, z=4 мм), id 46..49 — сумма
+  22–29 своих LED с нормалью плоскости знака (z=2,1 мм), id 52..55 — диффузор 11 LED угла; вставки
+  дают мягкие пятна (яркость внутри окна/знака меняется в 1,5–2,1 раза) и белая дымка/Fresnel на
+  скользящих углах; калибровка усилений `INSERT_CALIBRATION=0,96` даёт медиану цвета слота.
+  Нижняя подсветка (роль `↓`, id 60): лента внутри корпуса по периметру выше прорези забора воздуха —
+  глубина 10 мм от наружной кожи (смещение 5 мм внутрь от внутренней кожи r=140, на flats r≈135),
+  высота y=20 при прорези y=0..10; синтетические лента id 62 и стол id 63 (`StandOverlayMesh`, вне
+  тени и ID-прохода): стол — тёмный матовый диск r=360 мм на y=−7,2 с мягким краем, цветным кольцом
+  от ленты (тон кольца в допуске цвета слота, яркость ~0,8) и тенью, скрывается при eye ниже плоскости;
+  id 60 меняет стол/щель/ленту, но не окна. Критерий цвета T3.6: RGB ±6/255 по медиане внутренних
+  пикселей (блок 3×3 своего id); если градиенты стекла не дают ±6 — ошибка тона ≤6° и отклонение
+  яркости ≤25% для насыщенного яркого слота (s≥0,25, v≥0,20), тёмные/малонасыщенные — строго RGB.
+  Эталоны `docs/render_ref/`: `strip_yaw000/060/120.png`, `window_960x640.png`, `overview_pitch15.png`,
+  `window_closeup.png`, `sign_closeup.png`, `slit_pitch-8.png`, `slit_pitch0.png`, `view_bottom.png`
+  (стол скрыт). Проверка `--stand-poster ... --report ...` даёт `Color check: 48/48 OK` и
+  `White clip check: OK` (код 0); `--no-bloom` — для проверки неизменности графита (диффузия вне 8 px
+  от изменённого окна равна 0). Замер кадра 1214×1121 MSAA 4 — 2,53 мс. Без ассета панель показывает
+  заглушку «Модель подставки не найдена (assets/stand.bin)», таблицы цветов работают.
 - HiDPI и качество кадра (`BUG-T8-03`): панель запрашивает буфер в физических пикселях экрана
   (`StandRenderViewState.physicalSize(width, height, scaleX, scaleY)` по
   `GraphicsConfiguration.getDefaultTransform()`: 809×747 логических → 1214×1121 при 150%) и рисует его
@@ -316,8 +337,9 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 
 Ассет и чистый zip:
 - `python tools\build_stand_bin.py` → `assets/stand.bin` формата **MCS1 v2** (`parts=95 vertices=534291
-  triangles=896050 bytes=25723573`, SHA256 `3D02055D7DB7EE1D4B3C297DF11F3C0A27C63CB20465243FA1C3FCDB9F2A2DDB`,
-  детерминирован; v2 добавлен в stand-vis-06 T2) + `assets/stand_meta.json` (меняется только дата `created`).
+  triangles=896050 bytes=25723573`, SHA256 `4468155856CC9BE7541B93515599F6BA41C2BD372EEACFB7C0916C8DCCE4963A`,
+  детерминирован; v2 добавлен в stand-vis-06 T2, SHA обновлён в T3 после исправления нормализации и ленты) +
+  `assets/stand_meta.json` (меняется только дата `created`).
   Вход — STL проекта; вставки окон переводятся из печатных координат в координаты сборки (`BUG-T1-01`),
   индексы частей глобальные (`BUG-T1-02`). Материалы: id 1 — стенки/островки, 2..45 — вставки окон,
   46..49 — вставки знаков 5 мм (`вставка_*_без_подложки.stl`, вместо панелей PETG), 50 — металл корпуса,
@@ -325,11 +347,14 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   60/62/63 — цвет нижней подсветки, лента и стол без геометрии. Блок освещения: 44 LED окон (цепочка
   `led` 1..11 каждого угла, `bend3(w=-1)`), 96 LED знаков (стаканы эскизов, 2,1 мм внутрь от тыла),
   все 44+96 лучей наружу попали в наружные грани вставок; контур ленты — 96 равномерных станций из сечения
-  стенок на z=−82,5 (смещение внутрь 2,5 мм, y=8,75, толщина 2 мм, зазоры: стенка 2,5, столбики 26,58,
-  проставки 15,59 мм); нормализация по наружной площади вставок детерминированной сеткой: a=0,3,
-  σ=25 мм, z=4 мм у окон / 2,1 мм у знаков, K_max=2,5 → фактический max K=2,27; усиления RGB и K в ассете
-  и метаданных. Текущие STL окон плотнее прежних (`BUG-T2-10`); постер 1210×250 на 4 ракурсах даёт
-  45/45 OK и пропускает тонкие знаки ∞/∯/∇² по блоку 5×5 px (`BUG-T2-08`, передано в T3).
+  стенок на z=−82,5, смещение внутрь 5 мм от внутренней кожи (глубина 10 мм от наружной кожи, на flats r≈135),
+  высота y=20 над прорезью забора воздуха y=0..10 (исправлено в T3 по замечанию пользователя, `BUG-T2-12`),
+  толщина 2 мм, зазоры: стенка 5,00, основание 8,91, проставки 8,91, столбики 17,63 мм; нормализация по
+  наружной площади вставок детерминированной сеткой: a=0,3, σ=25 мм, z=4 мм у окон / 2,1 мм у знаков,
+  K_max=2,5 → фактический max K=1,47 (окна считаются по интерполированным сглаженным нормалям, как в шейдере,
+  знаки — по нормали плоскости, `BUG-T2-13`); усиления RGB и K в ассете и метаданных. Текущие STL окон
+  плотнее прежних (`BUG-T2-10`); постер 1210×250 на 4 ракурсах даёт `Color check: 48/48 OK` и
+  `White clip check: OK` (блок 3×3 и критерий тона T3.6 закрыли `BUG-T2-08`).
 - `python tools\fetch_libs.py` → фактически `OK: 14 jars` (13 из списка T0 + транзитивный
   `gdx-jnigen-loader-2.5.2.jar`); ожидание «13 jars» в плане T6 — устаревшее (`BUG-T6-01`).
 - В jar: 8 `.dll`, 8 `.dylib`, лицензии в `META-INF/` (3), `module-info` нет, `assets/stand.bin` есть.

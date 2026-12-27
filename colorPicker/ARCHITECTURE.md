@@ -406,9 +406,25 @@ ColorPickerFrame.render(vm)
 размер не больше предела (`sampleCount`); панель рисует кадр 1:1 nearest-neighbor к физическим пикселям.
 
 - `ColorPickerController` формирует неизменяемый `ColorPickerViewModel`; `ColorPickerFrame.render` передаёт его
-  в `StandDockHost` → `StandRenderPanel.update`; палитра 50 цветов ARGB по id частей (2..45 окна, 46..49 знаки)
-  считается `StandRenderViewState.palette(vm)` (пустой список → цвет роли `BACKLIGHT` через `Assignment`).
-  Обновление цвета приходит в кадр не позднее следующего кадра.
+  в `StandDockHost` → `StandRenderPanel.update`; палитра 64 цветов ARGB по id частей (2..45 окна, 46..49 знаки,
+  60 нижняя подсветка из роли `BACKLIGHT`; при пустом списке окна и низ используют цвет `BACKLIGHT` через
+  `Assignment`) считается `StandRenderViewState.palette(vm)`. Обновление цвета приходит в кадр не позднее
+  следующего кадра.
+- Материалы и освещение в `StandShaders.SCENE_FS` (один проход, `uEmissive[64]` несёт линейный цвет палитры,
+  умноженный на усиления RGB из `StandLighting`; всего ≈235 vec4 uniform): id 1 — тёмный матовый графит с
+  тенью и прямым светом ленты только на нижней грани/внутренней коже (наружная кожа без света ленты); id 50 —
+  прежний металл и свет ленты на верхней плоскости основания/столбиках без утечки на крышку; id 2..45 —
+  композит «подложка + мутное стекло» с полем своего LED окна (ядро T2.7: a=0,3, σ=25 мм, z=4 мм), id 46..49 —
+  сумма своих 22–29 LED с нормалью плоскости знака (z=2,1 мм), плюс белая дымка, рассеяние и Fresnel при
+  скользящем угле; id 52..55 — диффузор суммы 11 LED своего угла; id 60 — цвет ленты и света внутренних
+  поверхностей; 62 и 63 — синтетические лента и стол, рисуются `StandOverlayMesh` после основного меша с
+  depth test и не участвуют в тени/ID-проходе. `StandCamera`/поза дают eye; стол скрывается, если eye ниже
+  плоскости стола y=−7,2. Bloom в `PREFILTER_FS`/`COMPOSITE_FS` — по яркости HDR с коленом smoothstep(1,0;
+  1,8), слабый (0,015), альфа сцены — покрытие (модель/стекло 1, край стола 0..1, фон 0), без вычитания из
+  вырезов; `setBloomEnabled(false)`/`--no-bloom` отключает bloom для отладочных проверок.
+  Калибровка усилений: множитель `INSERT_CALIBRATION=0,96` в `StandSceneRenderer.updateEmissive` (медиана
+  внутренних пикселей равна цвету слота; критерий T3.6 — RGB ±6/255, для градиентов мутного стекла при
+  насыщенном ярком слоте ошибка тона ≤6° и яркость ±25%).
 - Команды движку (`Stop`, `Resume`, `SetDirection`, `Step`, `Orbit`, `Manipulate`, `ResetView`, `Resize`,
   `SetActive`, `SetPalette`, `Pick`, `Snapshot`) потокобезопасно кладутся в очередь `StandRenderEngine.send` и
   исполняются в потоке GL (`ApplicationListener.render`), где `StandSceneRenderer` рисует кадр; готовый кадр
@@ -461,7 +477,7 @@ ColorPickerFrame.render(vm)
   за кадр (живое перетаскивание границы окна не пересоздаёт GL-таргеты на каждый пиксель); `resize` ставит
   `dirty=true`, поэтому в остановке кадр перерисовывается под новый размер (без зависания/серой панели).
 - Слои: `presentation.render` — `StandRenderEngine`, `StandSceneRenderer`, `StandProgram`, `StandShaders`,
-  `StandGpuMesh`, `StandTargets`, `StandEngineListener`, `StandEngineLogger`; `presentation.controller` —
+  `StandGpuMesh`, `StandOverlayMesh`, `StandTargets`, `StandEngineListener`, `StandEngineLogger`; `presentation.controller` —
   `StandCamera`, `StandOrbitPose`, `StandTonemap`, `StandCommand`, `StandRotationState`, `StandControlButton`,
   `StandRenderViewState`;
   `presentation.view` — `StandRenderPanel`, `StandControlsBar`, `StandDockHost`, `ColorTablesPanel`

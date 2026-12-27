@@ -9,6 +9,7 @@ import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
+import ru.macstudio.colorpicker.domain.model.StandLighting;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
@@ -16,7 +17,10 @@ import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 /** Один кадр: тень → HDR-сцена → bloom → композит; ID-проход для кликов. Все методы — только в потоке GL. */
 public final class StandSceneRenderer {
     public static final float FOV_DEG = 30f;
-    private static final float GLOW = 1.5f;
+    private static final float GLOW = 1.0f;
+    private static final float BLOOM_STRENGTH = 0.015f;
+    private static final float INSERT_CALIBRATION = 0.96f;
+    private static final int RIBBON_UNIFORM_STATIONS = 24;
 
     private final StandProgram sceneProgram = new StandProgram(StandShaders.SCENE_VS, StandShaders.SCENE_FS);
     private final StandProgram shadowProgram = new StandProgram(StandShaders.SHADOW_VS, StandShaders.SHADOW_FS);
@@ -29,6 +33,14 @@ public final class StandSceneRenderer {
             new StandProgram(StandShaders.FULLSCREEN_VS, StandShaders.COMPOSITE_FS);
     private final StandTargets targets = new StandTargets();
     private final StandGpuMesh mesh;
+    private final StandOverlayMesh overlay;
+    private final StandLighting lighting;
+    private final float[] windowLedUniform = new float[StandLighting.WINDOW_COUNT * 3];
+    private final float[] signLedUniform = new float[StandLighting.SIGN_LED_COUNT * 3];
+    private final float[] ribbonUniform = new float[RIBBON_UNIFORM_STATIONS * 3];
+    private final float[] signStartUniform = new float[StandLighting.SIGN_COUNT];
+    private final float[] signCountUniform = new float[StandLighting.SIGN_COUNT];
+    private final boolean hasLighting;
     private final int emptyVao = GL30.glGenVertexArrays();
     private final float[] boundsMin;
     private final float[] boundsMax;
@@ -37,6 +49,7 @@ public final class StandSceneRenderer {
     private final float[] emissive = new float[3 * StandGeometry.ID_COUNT];
     private IntBuffer pixels = BufferUtils.createIntBuffer(1);
     private float[] idViewProj;
+    private boolean bloomEnabled = true;
 
     public StandSceneRenderer(StandGeometry geometry) {
         boundsMin = geometry.boundsMin;
@@ -44,6 +57,28 @@ public final class StandSceneRenderer {
         center = StandCamera.center(boundsMin, boundsMax);
         lightRadius = StandCamera.radius(boundsMin, boundsMax) * 1.05f;
         mesh = new StandGpuMesh(geometry);
+        lighting = geometry.lighting;
+        overlay = new StandOverlayMesh(lighting);
+        if (lighting == null || lighting.isEmpty()) {
+            hasLighting = false;
+        } else {
+            hasLighting = true;
+            System.arraycopy(lighting.windowLeds, 0, windowLedUniform, 0, windowLedUniform.length);
+            System.arraycopy(lighting.signLeds, 0, signLedUniform, 0, signLedUniform.length);
+            for (int i = 0; i < RIBBON_UNIFORM_STATIONS; i++) {
+                int station = i * (StandLighting.RIBBON_STATION_COUNT / RIBBON_UNIFORM_STATIONS);
+                System.arraycopy(lighting.ribbonPoints, station * 3, ribbonUniform, i * 3, 3);
+            }
+            for (int i = 0; i < StandLighting.SIGN_COUNT; i++) {
+                signStartUniform[i] = lighting.signStarts[i];
+                signCountUniform[i] = lighting.signCounts[i];
+            }
+        }
+    }
+
+    /** Включает или выключает bloom (debug-режим отчёта о цвете). */
+    public void setBloomEnabled(boolean enabled) {
+        bloomEnabled = enabled;
     }
 
     /** samples: 4 — с MSAA, 0 — без. */
@@ -103,34 +138,47 @@ public final class StandSceneRenderer {
         sceneProgram.set("uEye", eye[0], eye[1], eye[2]);
         sceneProgram.set("uLightDir", lightDir[0], lightDir[1], lightDir[2]);
         sceneProgram.setVec3Array("uEmissive", emissive);
+        sceneProgram.setVec3Array("uWindowLed", windowLedUniform);
+        sceneProgram.setVec3Array("uSignLed", signLedUniform);
+        sceneProgram.setVec3Array("uRibbon", ribbonUniform);
+        sceneProgram.set("uSignStart", signStartUniform[0], signStartUniform[1], signStartUniform[2], signStartUniform[3]);
+        sceneProgram.set("uSignCount", signCountUniform[0], signCountUniform[1], signCountUniform[2], signCountUniform[3]);
+        sceneProgram.set("uHasLighting", hasLighting ? 1f : 0f);
+        sceneProgram.set("uHasRibbon", hasLighting ? 1f : 0f);
         bindTexture(0, targets.shadowTex);
         sceneProgram.set("uShadow", 0);
         mesh.draw();
+        overlay.drawRibbon();
+        if (eye[1] > StandOverlayMesh.TABLE_Y) {
+            overlay.drawTable();
+        }
 
         // 3. Resolve MSAA в обычную текстуру
         GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, targets.sceneMsFbo);
         GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, targets.sceneFbo);
         GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
 
-        // 4. Bloom в двух масштабах
+        // 4. Bloom в двух масштабах (по яркости HDR, не по альфа-маске вырезов)
         GL11.glDisable(GL11.GL_DEPTH_TEST);
         int halfWidth = Math.max(1, w / 2);
         int halfHeight = Math.max(1, h / 2);
         int quarterWidth = Math.max(1, w / 4);
         int quarterHeight = Math.max(1, h / 4);
-        prefilterProgram.use();
-        bindTexture(0, targets.sceneTex);
-        prefilterProgram.set("uScene", 0);
-        prefilterProgram.set("uGlow", GLOW);
-        renderTo(targets.bloomFboA, halfWidth, halfHeight);
-        blur(targets.bloomTexA, targets.bloomFboB, halfWidth, halfHeight, 1f / halfWidth, 0f);
-        blur(targets.bloomTexB, targets.bloomFboA, halfWidth, halfHeight, 0f, 1f / halfHeight);
-        copyProgram.use();
-        bindTexture(0, targets.bloomTexA);
-        copyProgram.set("uTex", 0);
-        renderTo(targets.bloomFboC, quarterWidth, quarterHeight);
-        blur(targets.bloomTexC, targets.bloomFboD, quarterWidth, quarterHeight, 1f / quarterWidth, 0f);
-        blur(targets.bloomTexD, targets.bloomFboC, quarterWidth, quarterHeight, 0f, 1f / quarterHeight);
+        if (bloomEnabled) {
+            prefilterProgram.use();
+            bindTexture(0, targets.sceneTex);
+            prefilterProgram.set("uScene", 0);
+            prefilterProgram.set("uGlow", GLOW);
+            renderTo(targets.bloomFboA, halfWidth, halfHeight);
+            blur(targets.bloomTexA, targets.bloomFboB, halfWidth, halfHeight, 1f / halfWidth, 0f);
+            blur(targets.bloomTexB, targets.bloomFboA, halfWidth, halfHeight, 0f, 1f / halfHeight);
+            copyProgram.use();
+            bindTexture(0, targets.bloomTexA);
+            copyProgram.set("uTex", 0);
+            renderTo(targets.bloomFboC, quarterWidth, quarterHeight);
+            blur(targets.bloomTexC, targets.bloomFboD, quarterWidth, quarterHeight, 1f / quarterWidth, 0f);
+            blur(targets.bloomTexD, targets.bloomFboC, quarterWidth, quarterHeight, 0f, 1f / quarterHeight);
+        }
 
         // 5. Композит (фон, тонмаппинг, порядок B,G,R,A, переворот по вертикали)
         compositeProgram.use();
@@ -141,6 +189,7 @@ public final class StandSceneRenderer {
         compositeProgram.set("uBloomA", 1);
         compositeProgram.set("uBloomB", 2);
         compositeProgram.set("uResolution", (float) w, (float) h);
+        compositeProgram.set("uBloomStrength", bloomEnabled ? BLOOM_STRENGTH : 0f);
         renderTo(targets.finalFbo, w, h);
 
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
@@ -180,6 +229,7 @@ public final class StandSceneRenderer {
         blurProgram.dispose();
         compositeProgram.dispose();
         mesh.dispose();
+        overlay.dispose();
         GL30.glDeleteVertexArrays(emptyVao);
     }
 
@@ -234,9 +284,14 @@ public final class StandSceneRenderer {
     private void updateEmissive(int[] paletteArgb) {
         for (int id = 0; id < StandGeometry.ID_COUNT; id++) {
             int argb = id < paletteArgb.length ? paletteArgb[id] : 0;
+            int gainIndex = lighting == null ? -1 : lighting.gainIndex(id);
             for (int channel = 0; channel < 3; channel++) {
                 int value = argb == 0 ? 0 : (argb >> (16 - 8 * channel)) & 0xFF;
-                emissive[id * 3 + channel] = StandTonemap.emissive(value);
+                float linear = StandTonemap.emissive(value);
+                if (gainIndex >= 0) {
+                    linear *= lighting.gains[gainIndex * 3 + channel] * INSERT_CALIBRATION;
+                }
+                emissive[id * 3 + channel] = linear;
             }
         }
     }

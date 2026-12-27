@@ -45,9 +45,29 @@ public final class StandShaders {
             uniform vec3 uEye;
             uniform vec3 uLightDir;
             uniform sampler2DShadow uShadow;
-            uniform vec3 uEmissive[50];
+            uniform vec3 uEmissive[64];
+            uniform vec3 uWindowLed[44];
+            uniform vec3 uSignLed[96];
+            uniform vec3 uRibbon[24];
+            uniform vec4 uSignStart;
+            uniform vec4 uSignCount;
+            uniform float uHasLighting;
+            uniform float uHasRibbon;
             const float PI = 3.14159265;
             const vec3 BASE = vec3(0.105, 0.112, 0.135);
+            const vec3 GRAPHITE_ALBEDO = vec3(0.052, 0.055, 0.064);
+            const vec3 GRAPHITE_F0 = vec3(0.040, 0.043, 0.052);
+            const float KERNEL_A = 0.3;
+            const float KERNEL_SIGMA = 25.0;
+            const float Z_WINDOW = 4.0;
+            const float Z_SIGN = 2.1;
+            const float GLASS_REFL = 0.004;
+            const float GLASS_HAZE = 0.0022;
+            const float BACKING_GAIN = 0.32;
+            const float RIBBON_POWER = 12.0;
+            const float RIBBON_DIFFUSE = 0.45;
+            const float TABLE_RING = 2.0;
+            const float TABLE_FADE0 = 290.0;
             float hash3(vec3 p) {
                 return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
             }
@@ -77,43 +97,163 @@ public final class StandShaders {
             vec3 fschlick(float vh, vec3 f0) {
                 return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
             }
-            vec3 shade(vec3 n, vec3 v, vec3 l, vec3 lc, float shadow, float rough) {
+            vec3 shadePhysical(vec3 n, vec3 v, vec3 l, vec3 lc, float shadow, vec3 albedo, vec3 f0, float rough) {
                 vec3 h = normalize(v + l);
                 float nv = max(dot(n, v), 1e-4);
                 float nl = max(dot(n, l), 0.0);
                 float nh = max(dot(n, h), 0.0);
                 float vh = max(dot(v, h), 0.0);
                 float a = rough * rough;
-                vec3 spec = fschlick(vh, BASE) * (dggx(nh, a) * vsmith(nv, nl, a)) / (4.0 * nv * nl + 1e-5);
-                vec3 diffuse = BASE * 0.10 / PI;
+                vec3 spec = fschlick(vh, f0) * (dggx(nh, a) * vsmith(nv, nl, a)) / (4.0 * nv * nl + 1e-5);
+                vec3 diffuse = albedo / PI;
                 return (diffuse + spec) * nl * lc * shadow;
             }
-            void main() {
-                int id = int(vId + 0.5);
-                if (id >= 2) {
-                    fragColor = vec4(uEmissive[id], 1.0);
-                    return;
-                }
-                vec3 n = normalize(vNormal);
-                vec3 v = normalize(uEye - vWorld);
-                if (dot(n, v) < 0.0) {
-                    n = -n;
-                }
-                vec3 l = normalize(uLightDir);
+            float shadowFactor(vec3 n, vec3 l) {
                 vec3 sc = vShadow.xyz / vShadow.w * 0.5 + 0.5;
                 float shadow = 1.0;
                 if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0) {
                     float bias = 0.0012 + 0.0035 * (1.0 - max(dot(n, l), 0.0));
                     shadow = texture(uShadow, vec3(sc.xy, sc.z - bias));
                 }
-                float rough = clamp(0.36 + 0.02 * (hash3(floor(vWorld)) - 0.5), 0.25, 0.6);
-                vec3 color = shade(n, v, l, vec3(3.0, 2.9, 2.8), shadow, rough);
-                color += shade(n, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)), vec3(0.35, 0.45, 0.70), 1.0, rough);
-                color += shade(n, v, normalize(-v + vec3(0.0, 0.25, 0.0)), vec3(0.0108, 0.0042, 0.0132), 1.0, rough);
-                vec3 r = reflect(-v, n);
-                vec3 env = envColor(r, rough) * fschlick(max(dot(n, v), 0.0), BASE);
-                env += envColor(n, 1.0) * BASE * 0.6;
-                fragColor = vec4(color + env * 0.16, 0.5);
+                return shadow;
+            }
+            float ledKernel(vec3 led, float zk, vec3 p, vec3 ng) {
+                vec3 d = p - led;
+                float r2 = dot(d, d);
+                float zperp = dot(d, ng);
+                float d2 = max(0.0, r2 - zperp * zperp);
+                float zz = zk * zk;
+                float narrow = (zk * zz) / pow(d2 + zz, 1.5);
+                float wide = exp(-d2 / (2.0 * KERNEL_SIGMA * KERNEL_SIGMA));
+                return KERNEL_A * narrow + (1.0 - KERNEL_A) * wide;
+            }
+            vec3 ribbonLight(vec3 p, vec3 n) {
+                vec3 sum = vec3(0.0);
+                for (int i = 0; i < 24; i++) {
+                    vec3 sp = uRibbon[i];
+                    vec3 dvec = p - sp;
+                    float d2 = dot(dvec, dvec);
+                    vec3 outDir = normalize(vec3(sp.x, 0.0, sp.z) + vec3(1e-5, 0.0, 0.0));
+                    vec3 stationDir = normalize(outDir + vec3(0.0, -1.0, 0.0));
+                    float emit = max(dot(stationDir, normalize(dvec + vec3(1e-5))), 0.0);
+                    vec3 toLight = normalize(sp - p);
+                    float surf = max(dot(n, toLight), 0.0);
+                    if (n.y < -0.5) {
+                        surf = 0.8;
+                    }
+                    float att = 1.0 / (1.0 + d2 / (70.0 * 70.0));
+                    sum += vec3(emit * surf * att);
+                }
+                return sum * (RIBBON_POWER / 24.0) * uEmissive[60];
+            }
+            vec3 glassComposite(vec3 glow, vec3 n, vec3 v, vec3 nvDir) {
+                float nv = clamp(dot(nvDir, v), 1e-4, 1.0);
+                float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+                vec3 refl = envColor(reflect(-v, nvDir), 0.26) * fres * GLASS_REFL;
+                float edge = smoothstep(0.55, 0.10, nv);
+                vec3 body = mix(glow, vec3(dot(glow, vec3(0.3333))), 0.08 * edge);
+                vec3 haze = vec3(0.80, 0.86, 0.96) * GLASS_HAZE * (0.15 + 3.0 * edge);
+                return body + haze + refl;
+            }
+            void main() {
+                int id = int(vId + 0.5);
+                vec3 ng = normalize(vNormal);
+                vec3 v = normalize(uEye - vWorld);
+                vec3 nvDir = dot(ng, v) < 0.0 ? -ng : ng;
+                vec3 radial = normalize(vec3(vWorld.x, 0.0, vWorld.z) + vec3(1e-4, 0.0, 0.0));
+                if (id == 62) {
+                    fragColor = vec4(uEmissive[60], 1.0);
+                    return;
+                }
+                if (id == 63) {
+                    float r = length(vWorld.xz);
+                    float alpha = 1.0 - smoothstep(TABLE_FADE0, 360.0, r);
+                    vec3 n = vec3(0.0, 1.0, 0.0);
+                    vec3 l = normalize(uLightDir);
+                    float sh = shadowFactor(n, l);
+                    vec3 albedo = vec3(0.024, 0.026, 0.032);
+                    vec3 base = shadePhysical(n, v, l, vec3(3.0, 2.9, 2.8), sh, albedo, vec3(0.04), 0.62);
+                    base += shadePhysical(n, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)),
+                            vec3(0.35, 0.45, 0.70), 1.0, albedo, vec3(0.04), 0.62);
+                    vec3 ring = uHasRibbon > 0.5 ? ribbonLight(vWorld, n) * TABLE_RING : vec3(0.0);
+                    fragColor = vec4(base + ring, alpha);
+                    return;
+                }
+                if (id >= 2 && id <= 49) {
+                    vec3 glow = vec3(0.0);
+                    if (uHasLighting > 0.5) {
+                        if (id <= 45) {
+                            int wi = id - 2;
+                            glow = ledKernel(uWindowLed[wi], Z_WINDOW, vWorld, ng) * uEmissive[id];
+                        } else {
+                            int s = id - 46;
+                            vec3 fn = s == 0 ? vec3(1.0, 0.0, 0.0)
+                                    : s == 1 ? vec3(0.0, 0.0, 1.0)
+                                    : s == 2 ? vec3(-1.0, 0.0, 0.0)
+                                    : vec3(0.0, 0.0, -1.0);
+                            int start = int(uSignStart[s] + 0.5);
+                            int end = start + int(uSignCount[s] + 0.5);
+                            float field = 0.0;
+                            for (int i = start; i < end; i++) {
+                                field += ledKernel(uSignLed[i], Z_SIGN, vWorld, fn);
+                            }
+                            glow = field * uEmissive[id];
+                        }
+                    } else {
+                        glow = uEmissive[id];
+                    }
+                    fragColor = vec4(glassComposite(glow, ng, v, nvDir), 1.0);
+                    return;
+                }
+                if (id >= 52 && id <= 55) {
+                    vec3 sum = vec3(0.0);
+                    if (uHasLighting > 0.5) {
+                        int corner = id - 52;
+                        for (int k = 0; k < 11; k++) {
+                            int idx = corner * 11 + k;
+                            float f = ledKernel(uWindowLed[idx], Z_WINDOW, vWorld, ng);
+                            sum += f * uEmissive[2 + idx];
+                        }
+                        sum *= BACKING_GAIN;
+                    }
+                    fragColor = vec4(sum, 1.0);
+                    return;
+                }
+                vec3 l = normalize(uLightDir);
+                float shadow = shadowFactor(nvDir, l);
+                float grain = hash3(floor(vWorld));
+                if (id == 50) {
+                    float rough = clamp(0.36 + 0.02 * (grain - 0.5), 0.25, 0.6);
+                    vec3 color = shadePhysical(nvDir, v, l, vec3(3.0, 2.9, 2.8), shadow,
+                            BASE * 0.10, BASE, rough);
+                    color += shadePhysical(nvDir, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)),
+                            vec3(0.35, 0.45, 0.70), 1.0, BASE * 0.10, BASE, rough);
+                    color += shadePhysical(nvDir, v, normalize(-v + vec3(0.0, 0.25, 0.0)),
+                            vec3(0.0108, 0.0042, 0.0132), 1.0, BASE * 0.10, BASE, rough);
+                    vec3 env = envColor(reflect(-v, nvDir), rough) * fschlick(max(dot(nvDir, v), 0.0), BASE);
+                    env += envColor(nvDir, 1.0) * BASE * 0.6;
+                    color += env * 0.16;
+                    if (uHasRibbon > 0.5 && vWorld.y > -0.2 && vWorld.y < 115.0) {
+                        color += ribbonLight(vWorld, nvDir) * BASE * RIBBON_DIFFUSE;
+                    }
+                    fragColor = vec4(color, 1.0);
+                    return;
+                }
+                float rough = clamp(0.48 + 0.02 * (grain - 0.5), 0.38, 0.60);
+                vec3 color = shadePhysical(nvDir, v, l, vec3(3.0, 2.9, 2.8), shadow,
+                        GRAPHITE_ALBEDO, GRAPHITE_F0, rough);
+                color += shadePhysical(nvDir, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)),
+                        vec3(0.35, 0.45, 0.70), 1.0, GRAPHITE_ALBEDO, GRAPHITE_F0, rough);
+                color += shadePhysical(nvDir, v, normalize(-v + vec3(0.0, 0.25, 0.0)),
+                        vec3(0.0108, 0.0042, 0.0132), 1.0, GRAPHITE_ALBEDO, GRAPHITE_F0, rough);
+                vec3 env = envColor(reflect(-v, nvDir), rough) * fschlick(max(dot(nvDir, v), 0.0), GRAPHITE_F0);
+                env += envColor(nvDir, 1.0) * GRAPHITE_ALBEDO * 0.35;
+                color += env * 0.10;
+                float outward = dot(ng, radial);
+                if (uHasRibbon > 0.5 && (outward < 0.35 || ng.y < -0.5)) {
+                    color += ribbonLight(vWorld, ng) * GRAPHITE_ALBEDO * RIBBON_DIFFUSE;
+                }
+                fragColor = vec4(color, 1.0);
             }
             """;
 
@@ -160,11 +300,11 @@ public final class StandShaders {
             uniform sampler2D uScene;
             uniform float uGlow;
             void main() {
-                vec4 c = texture(uScene, vUv);
-                float weight = clamp((c.a - 0.5) * 2.0, 0.0, 1.0);
+                vec3 c = texture(uScene, vUv).rgb;
                 float m = max(c.r, max(c.g, c.b));
-                vec3 hue = (m > 1e-5) ? c.rgb / m : vec3(0.0);
-                fragColor = vec4(hue * weight * uGlow, 1.0);
+                float knee = smoothstep(1.0, 1.8, m);
+                vec3 hue = (m > 1e-5) ? c / m : vec3(0.0);
+                fragColor = vec4(hue * knee * uGlow, 1.0);
             }
             """;
 
@@ -202,6 +342,7 @@ public final class StandShaders {
             uniform sampler2D uBloomA;
             uniform sampler2D uBloomB;
             uniform vec2 uResolution;
+            uniform float uBloomStrength;
             vec3 aces(vec3 x) {
                 return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
             }
@@ -217,17 +358,16 @@ public final class StandShaders {
                 vec2 suv = vec2(vUv.x, 1.0 - vUv.y);
                 vec4 sc = texture(uScene, suv);
                 vec3 bloom = texture(uBloomA, suv).rgb + texture(uBloomB, suv).rgb;
-                float emissiveWeight = clamp((sc.a - 0.5) * 2.0, 0.0, 1.0);
-                float objectWeight = smoothstep(0.0, 0.5, sc.a);
-                vec3 hdr = sc.rgb + bloom * (1.0 - emissiveWeight);
+                float coverage = clamp(sc.a, 0.0, 1.0);
+                vec3 hdr = sc.rgb + bloom * uBloomStrength;
                 vec3 object = toSrgb(aces(hdr));
                 vec2 q = vUv * 2.0 - 1.0;
                 q.x *= uResolution.x / uResolution.y;
                 float r = length(q);
                 vec3 bg = mix(vec3(0.070, 0.050, 0.100), vec3(0.012, 0.008, 0.020), smoothstep(0.0, 1.7, r));
                 bg += vec3(0.10, 0.035, 0.12) * exp(-r * r * 1.3);
-                vec3 col = mix(bg, object, objectWeight);
-                col += toSrgb(aces(bloom)) * (1.0 - objectWeight) * 0.85;
+                vec3 col = mix(bg, object, coverage);
+                col += toSrgb(aces(bloom * uBloomStrength)) * (1.0 - coverage) * 0.45;
                 col *= 1.0 - 0.32 * smoothstep(0.7, 1.9, r);
                 col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
                 col = clamp(col, 0.0, 1.0);

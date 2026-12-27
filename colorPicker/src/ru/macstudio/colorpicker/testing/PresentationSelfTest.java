@@ -2820,9 +2820,14 @@ public final class PresentationSelfTest extends TestSuite {
         eq(0xFF7ED957, palette[48], "laplacian sign color");
         eq(0xFFFF6B00, palette[49], "partial derivative sign color");
         eq(0, palette[0], "background has no color");
-        eq(0, palette[1], "body has no color");
+        eq(0, palette[1], "body walls have no color");
+        eq(0, palette[50], "metal has no color");
+        eq(0, palette[52], "corner backing has no palette color");
+        eq(64, palette.length, "palette covers all 64 ids");
+        eq(0xFF11CBAB, palette[60], "bottom backlight takes BACKLIGHT role color");
         ColorPickerViewModel empty = standVm(List.of(), MainColorRole.INFINITY, -1, false);
         eq(0xFF11CBAB, StandRenderViewState.palette(empty)[2], "empty list falls back to BACKLIGHT role color");
+        eq(0xFF11CBAB, StandRenderViewState.palette(empty)[60], "empty list bottom backlight = BACKLIGHT color");
         eq(Kind.MAIN, StandRenderViewState.clickTarget(2, empty).kind(), "fallback click targets MAIN");
         eq(MainColorRole.BACKLIGHT, StandRenderViewState.clickTarget(2, empty).role(), "fallback role is BACKLIGHT");
         ClickTarget second = StandRenderViewState.clickTarget(3, two);

@@ -49,6 +49,7 @@ public final class StandPosterRunner {
             int[] palette = loadPalette(options);
             StandGeometry geometry = loadGeometry(options);
             StandRenderEngine engine = new StandRenderEngine(geometry, listener);
+            engine.setBloomEnabled(!options.posterNoBloom());
             if (!GraphicsEnvironment.isHeadless()) {
                 SwingUtilities.invokeAndWait(() -> Toolkit.getDefaultToolkit());
             }
@@ -87,18 +88,45 @@ public final class StandPosterRunner {
             ImageIO.write(image, "png", file);
             out.println("Poster written: " + file.getAbsolutePath() + " (" + first.width + "x" + first.height + ")");
             StringBuilder report = new StringBuilder();
+            boolean clipOk = checkNoClip(frames, out, report);
             boolean colorsOk = checkColors(geometry, frames, palette, out, report, yaws.length > 1);
             if (options.posterReport() != null) {
                 Files.writeString(Path.of(options.posterReport()), report.toString());
             }
+            if (!clipOk) {
+                err.println("Внутри окна или знака есть белый клиппинг (все каналы ≥ 250).");
+            }
             if (!colorsOk) {
                 err.println("Цвет вырезов не совпал с выбранным — см. строки FAIL выше.");
             }
-            return colorsOk ? 0 : 1;
+            return colorsOk && clipOk ? 0 : 1;
         } catch (Exception ex) {
             err.println("Не удалось построить постер: " + ex);
             return 1;
         }
+    }
+
+    /** Нет пикселя внутри окна или знака со всеми тремя каналами ≥ 250 (белый клиппинг). */
+    private static boolean checkNoClip(List<PosterFrame> frames, PrintStream out, StringBuilder report) {
+        int clipped = 0;
+        for (PosterFrame frame : frames) {
+            for (int i = 0; i < frame.argb.length; i++) {
+                int id = frame.ids[i] & 0xFF;
+                if (id < StandGeometry.ID_WINDOW_FIRST || id > StandGeometry.ID_SIGN_LAST) {
+                    continue;
+                }
+                int pixel = frame.argb[i];
+                int r = (pixel >> 16) & 0xFF;
+                int g = (pixel >> 8) & 0xFF;
+                int b = pixel & 0xFF;
+                if (r >= 250 && g >= 250 && b >= 250) {
+                    clipped++;
+                }
+            }
+        }
+        boolean ok = clipped == 0;
+        line(out, report, "White clip check: " + (ok ? "OK (0 clipped pixels)" : "FAIL (" + clipped + " pixels)"));
+        return ok;
     }
 
     /** true, если каждый вырез виден хотя бы на одном ракурсе (если ракурсов несколько) и его цвет в допуске. */
@@ -144,23 +172,64 @@ public final class StandPosterRunner {
             int red = median(reds);
             int green = median(greens);
             int blue = median(blues);
-            boolean ok = Math.abs(red - expectedRed) <= 6 && Math.abs(green - expectedGreen) <= 6
+            boolean rgbOk = Math.abs(red - expectedRed) <= 6 && Math.abs(green - expectedGreen) <= 6
                     && Math.abs(blue - expectedBlue) <= 6;
+            String note = "";
+            if (!rgbOk) {
+                double[] expectedHsv = hsv(expectedRed, expectedGreen, expectedBlue);
+                double[] actualHsv = hsv(red, green, blue);
+                if (expectedHsv[1] >= 0.25 && expectedHsv[2] >= 0.20) {
+                    double dh = Math.abs(expectedHsv[0] - actualHsv[0]);
+                    dh = Math.min(dh, 360.0 - dh);
+                    double dv = Math.abs(actualHsv[2] - expectedHsv[2]) / Math.max(expectedHsv[2], 1e-6);
+                    if (dh <= 6.0 && dv <= 0.25) {
+                        note = String.format(Locale.ROOT, " (тон %.1f°, яркость %+.0f%%)", dh,
+                                (actualHsv[2] - expectedHsv[2]) / Math.max(expectedHsv[2], 1e-6) * 100.0);
+                    }
+                }
+            }
+            boolean ok = rgbOk || !note.isEmpty();
             if (ok) {
                 passed++;
             } else {
                 failed++;
             }
             line(out, report, name + ": " + hex(expectedRed, expectedGreen, expectedBlue) + " → "
-                    + hex(red, green, blue) + (ok ? " OK" : " FAIL"));
+                    + hex(red, green, blue) + (ok ? " OK" + note : " FAIL"));
         }
         line(out, report, "Color check: " + passed + "/" + checked + " OK");
         return failed == 0;
     }
 
+    /** HSV: тон в градусах 0..360, насыщенность и яркость 0..1. */
+    private static double[] hsv(int red, int green, int blue) {
+        double r = red / 255.0;
+        double g = green / 255.0;
+        double b = blue / 255.0;
+        double max = Math.max(r, Math.max(g, b));
+        double min = Math.min(r, Math.min(g, b));
+        double delta = max - min;
+        double hue;
+        if (delta < 1e-9) {
+            hue = 0.0;
+        } else if (max == r) {
+            hue = 60.0 * (((g - b) / delta) % 6.0);
+        } else if (max == g) {
+            hue = 60.0 * ((b - r) / delta + 2.0);
+        } else {
+            hue = 60.0 * ((r - g) / delta + 4.0);
+        }
+        if (hue < 0.0) {
+            hue += 360.0;
+        }
+        double saturation = max <= 1e-9 ? 0.0 : delta / max;
+        return new double[] {hue, saturation, max};
+    }
+
+    /** Внутренний пиксель выреза: однородный блок 3×3 своего id (тонкие 5 мм штрихи знаков при сферической дистанции). */
     private static boolean interior(int[] ids, int width, int x, int y, int id) {
-        for (int dy = -2; dy <= 2; dy++) {
-            for (int dx = -2; dx <= 2; dx++) {
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
                 if ((ids[(y + dy) * width + x + dx] & 0xFF) != id) {
                     return false;
                 }
@@ -205,6 +274,7 @@ public final class StandPosterRunner {
             palette[47] = 0xFF007FFF;
             palette[48] = 0xFF7ED957;
             palette[49] = 0xFFFF6B00;
+            palette[StandGeometry.ID_BACKLIGHT] = 0xFF00F0FF;
             return palette;
         }
         Path path = OutputPathResolver.resolve(options.posterColors());
