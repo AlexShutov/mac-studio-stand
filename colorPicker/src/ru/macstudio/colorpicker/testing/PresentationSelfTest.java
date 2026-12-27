@@ -126,7 +126,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
-        test("spacemouse mapper: deadzone, cubic curve, smoothing/dt cap, stale zero, 6 axes and pose manipulation",
+        test("spacemouse mapper: deadzone, linear curve, smoothing/dt cap, stale zero, Orca axes and pose manipulation",
                 this::testSpaceMouseMapper);
     }
 
@@ -2969,9 +2969,9 @@ public final class PresentationSelfTest extends TestSuite {
         eq(0f, SpaceMouseMapper.shape(0.05f), "below dead zone");
         eq(0f, SpaceMouseMapper.shape(-0.08f), "dead zone boundary");
         float half = SpaceMouseMapper.shape(0.5f);
-        float expectedHalf = (float) Math.pow((0.5f - SpaceMouseMapper.DEAD_ZONE) / (1f - SpaceMouseMapper.DEAD_ZONE), 3f);
-        check(Math.abs(half - expectedHalf) < 1e-5f, "cubic characteristic after deadzone renormalization: " + half);
-        check(half > 0f && half < 0.5f, "mid deflection compressed: " + half);
+        float expectedHalf = (0.5f - SpaceMouseMapper.DEAD_ZONE) / (1f - SpaceMouseMapper.DEAD_ZONE);
+        check(Math.abs(half - expectedHalf) < 1e-5f, "linear characteristic after deadzone renormalization: " + half);
+        check(half > 0.4f && half < 0.5f, "mid deflection linear (no cubic slowdown): " + half);
         eq(-half, SpaceMouseMapper.shape(-0.5f), "symmetric shaping");
         eq(1f, SpaceMouseMapper.shape(1f), "full deflection");
         eq(-1f, SpaceMouseMapper.shape(-1f), "full negative deflection");
@@ -2982,16 +2982,35 @@ public final class PresentationSelfTest extends TestSuite {
         check(isZeroManipulate(idle), "zero sample gives zero manipulation");
         check(!StandRenderEngine.hasMotion(idle), "zero manipulation has no motion");
 
-        SpaceMouseSample rollRight = new SpaceMouseSample(now, 0f, 0f, 0f, 0f, 1f, 0f, 0);
-        StandCommand.Manipulate first = mapper.step(rollRight, now, 1f / 60f);
-        check(StandRenderEngine.hasMotion(first), "full roll gives motion");
-        check(first.orbitRightDeg() < 0f && Math.abs(first.orbitRightDeg()) < 90f / 60f,
-                "roll right orbits model right (negative screen orbit), rate limited: " + first.orbitRightDeg());
-        eq(0f, first.orbitUpDeg(), "roll does not pitch");
-        eq(0f, first.rollDeg(), "roll does not twist");
-        eq(0f, first.panRightMm(), "roll does not pan x");
-        eq(0f, first.panUpMm(), "roll does not pan y");
-        eq(0f, first.zoomLog(), "roll does not zoom");
+        // OrcaSlicer/Creality Print: Rz (yaw) -> горизонтальная орбита вокруг вертикали экрана.
+        SpaceMouseSample yawRight = new SpaceMouseSample(now, 0f, 0f, 0f, 0f, 0f, 1f, 0);
+        StandCommand.Manipulate first = mapper.step(yawRight, now, 1f / 60f);
+        check(StandRenderEngine.hasMotion(first), "full Rz gives motion");
+        check(first.orbitRightDeg() > 0f && first.orbitRightDeg() <= 240f / 60f + 1e-4f,
+                "Rz positive orbits camera screen-right, rate limited: " + first.orbitRightDeg());
+        eq(0f, first.orbitUpDeg(), "Rz does not pitch");
+        eq(0f, first.rollDeg(), "Rz does not twist");
+        eq(0f, first.panRightMm(), "Rz does not pan x");
+        eq(0f, first.panUpMm(), "Rz does not pan y");
+        eq(0f, first.zoomLog(), "Rz does not zoom");
+
+        SpaceMouseMapper pitchM = new SpaceMouseMapper();
+        StandCommand.Manipulate pm = pitchM.step(new SpaceMouseSample(now, 0f, 0f, 0f, 1f, 0f, 0f, 0), now, 0.05f);
+        check(pm.orbitUpDeg() > 0f && pm.orbitRightDeg() == 0f && pm.rollDeg() == 0f,
+                "Rx (pitch) orbits vertically");
+        SpaceMouseMapper rollM = new SpaceMouseMapper();
+        StandCommand.Manipulate rm = rollM.step(new SpaceMouseSample(now, 0f, 0f, 0f, 0f, 1f, 0f, 0), now, 0.05f);
+        check(rm.rollDeg() < 0f && rm.orbitRightDeg() == 0f && rm.orbitUpDeg() == 0f,
+                "Ry (roll) rolls camera around view axis");
+        SpaceMouseMapper panXM = new SpaceMouseMapper();
+        check(panXM.step(new SpaceMouseSample(now, 1f, 0f, 0f, 0f, 0f, 0f, 0), now, 0.05f).panRightMm() > 0f,
+                "X positive pans target right (model follows knob right)");
+        SpaceMouseMapper zoomM = new SpaceMouseMapper();
+        check(zoomM.step(new SpaceMouseSample(now, 0f, 1f, 0f, 0f, 0f, 0f, 0), now, 0.05f).zoomLog() < 0f,
+                "Y positive zooms in (negative log distance)");
+        SpaceMouseMapper panZM = new SpaceMouseMapper();
+        check(panZM.step(new SpaceMouseSample(now, 0f, 0f, 1f, 0f, 0f, 0f, 0), now, 0.05f).panUpMm() > 0f,
+                "Z positive pans target up screen");
 
         StandOrbitPose pose = StandOrbitPose.canonical();
         StandOrbitPose moved = pose;
@@ -2999,7 +3018,7 @@ public final class PresentationSelfTest extends TestSuite {
         long t = now;
         for (int i = 0; i < 120; i++) {
             t += 16_666_667L;
-            moved = StandRenderEngine.applyManipulate(moved, mapper.step(new SpaceMouseSample(t, 0f, 0f, 0f, 0f, 1f, 0f, 0), t, 1f / 60f));
+            moved = StandRenderEngine.applyManipulate(moved, mapper.step(new SpaceMouseSample(t, 0f, 0f, 0f, 0f, 0f, 1f, 0), t, 1f / 60f));
         }
         check(!vectorNear(moved.back(), pose.back()) || !vectorNear(moved.up(), pose.up()),
                 "nonzero manipulation changes pose orientation");
@@ -3008,13 +3027,13 @@ public final class PresentationSelfTest extends TestSuite {
 
         SpaceMouseMapper cap05 = new SpaceMouseMapper();
         SpaceMouseMapper cap2 = new SpaceMouseMapper();
-        StandCommand.Manipulate c05 = cap05.step(rollRight, now, 0.05f);
-        StandCommand.Manipulate c2 = cap2.step(rollRight, now, 2.0f);
+        StandCommand.Manipulate c05 = cap05.step(yawRight, now, 0.05f);
+        StandCommand.Manipulate c2 = cap2.step(yawRight, now, 2.0f);
         check(Math.abs(c05.orbitRightDeg() - c2.orbitRightDeg()) < 1e-5f, "dt clipped to 0.05 s");
 
         mapper.reset();
-        mapper.step(rollRight, now, 1f / 60f);
-        StandCommand.Manipulate stale = mapper.step(rollRight, now + 300_000_000L, 1f / 60f);
+        mapper.step(yawRight, now, 1f / 60f);
+        StandCommand.Manipulate stale = mapper.step(yawRight, now + 300_000_000L, 1f / 60f);
         check(Math.abs(stale.orbitRightDeg()) < Math.abs(first.orbitRightDeg()),
                 "stale sample (>150 ms) decays instead of holding full input");
 

@@ -2,7 +2,9 @@ package ru.macstudio.colorpicker.data.input;
 
 /**
  * Чистый разбор HID-отчётов SpaceMouse: современный ресивер C62E/C652 (ID 1 — 13 байт, ID 3 — кнопки)
- * и legacy Logitech 046D (ID 1 — 7 байт переноса, ID 2 — 7 байт вращения). Масштаб 350, знаки по PySpaceMouse.
+ * и legacy Logitech 046D (ID 1 — 7 байт переноса, ID 2 — 7 байт вращения). Масштаб 350 и знаки как в
+ * Creality Print/OrcaSlicer (`Mouse3DController::handle_packet_translation/rotation`): перенос
+ * (−X, +Y, +Z), вращение (+Rx, +Ry, +Rz); X — вправо, Y — зум, Z — вверх экрана.
  */
 public final class SpaceMouseReportParser {
     public static final float SCALE = 350f;
@@ -25,26 +27,26 @@ public final class SpaceMouseReportParser {
         int id = raw[0] & 0xFF;
         if (id == 1) {
             if (raw.length >= 13) {
-                float x = axis(raw, 1);
-                float y = -axis(raw, 3);
-                float z = -axis(raw, 5);
-                float pitch = -axis(raw, 7);
-                float roll = -axis(raw, 9);
+                float x = -axis(raw, 1);
+                float y = axis(raw, 3);
+                float z = axis(raw, 5);
+                float pitch = axis(raw, 7);
+                float roll = axis(raw, 9);
                 float yaw = axis(raw, 11);
                 return new Report(1, true, false, false, clamp(x), clamp(y), clamp(z),
                         clamp(pitch), clamp(roll), clamp(yaw), 0);
             }
             if (raw.length >= 7) {
-                float x = clamp(axis(raw, 1));
-                float y = clamp(-axis(raw, 3));
-                float z = clamp(-axis(raw, 5));
+                float x = clamp(-axis(raw, 1));
+                float y = clamp(axis(raw, 3));
+                float z = clamp(axis(raw, 5));
                 return new Report(1, true, false, true, x, y, z, Float.NaN, Float.NaN, Float.NaN, 0);
             }
             return none();
         }
         if (id == 2 && raw.length >= 7) {
-            float pitch = clamp(-axis(raw, 1));
-            float roll = clamp(-axis(raw, 3));
+            float pitch = clamp(axis(raw, 1));
+            float roll = clamp(axis(raw, 3));
             float yaw = clamp(axis(raw, 5));
             return new Report(2, true, false, true, Float.NaN, Float.NaN, Float.NaN, pitch, roll, yaw, 0);
         }

@@ -1,7 +1,7 @@
 {
   "format": "MCS1",
   "version": 2,
-  "created": "2026-12-27",
+  "created": "2026-12-28",
   "source_scene": "вырезы на боковой поверхности/рассчет/скрипты/video_render.py",
   "crease_degrees": 38.0,
   "parts": 95,
@@ -429,14 +429,24 @@
     ]
   },
   "normalization": {
+    "window": {
+      "a_narrow": 0.3,
+      "sigma_wide_mm": 25.0,
+      "z_mm": 4.0
+    },
+    "sign": {
+      "a_narrow": 0.3,
+      "sigma_wide_mm": 3.0,
+      "z_mm": 2.1
+    },
     "a_narrow": 0.3,
     "sigma_wide_mm": 25.0,
     "z_window_mm": 4.0,
     "z_sign_mm": 2.1,
-    "k_max": 2.5,
+    "k_max": 4.0,
     "k_max_window": 1.465,
-    "k_max_sign": 1.451,
-    "k_max_actual": 1.465,
+    "k_max_sign": 3.893,
+    "k_max_actual": 3.893,
     "sample_area_mm2": 0.25
   },
   "materials": {
@@ -1236,13 +1246,13 @@
         97.639,
         56.8
       ],
-      "median_field": 4.68078,
-      "peak_field": 6.15044,
-      "K": 1.314,
+      "median_field": 0.29968,
+      "peak_field": 1.00267,
+      "K": 3.346,
       "gain_rgb": [
-        0.21364,
-        0.21364,
-        0.21364
+        3.33692,
+        3.33692,
+        3.33692
       ]
     },
     {
@@ -1298,13 +1308,13 @@
         122.203,
         145.0
       ],
-      "median_field": 6.11919,
-      "peak_field": 7.58634,
-      "K": 1.24,
+      "median_field": 0.30266,
+      "peak_field": 1.00443,
+      "K": 3.319,
       "gain_rgb": [
-        0.16342,
-        0.16342,
-        0.16342
+        3.30407,
+        3.30407,
+        3.30407
       ]
     },
     {
@@ -1378,13 +1388,13 @@
         111.595,
         56.8
       ],
-      "median_field": 4.55632,
-      "peak_field": 5.85845,
-      "K": 1.286,
+      "median_field": 0.29491,
+      "peak_field": 1.00462,
+      "K": 3.407,
       "gain_rgb": [
-        0.21948,
-        0.21948,
-        0.21948
+        3.39087,
+        3.39087,
+        3.39087
       ]
     },
     {
@@ -1422,13 +1432,13 @@
         122.203,
         -140.0
       ],
-      "median_field": 4.32071,
-      "peak_field": 6.27014,
-      "K": 1.451,
+      "median_field": 0.25767,
+      "peak_field": 1.00306,
+      "K": 3.893,
       "gain_rgb": [
-        0.23144,
-        0.23144,
-        0.23144
+        3.88097,
+        3.88097,
+        3.88097
       ]
     },
     {

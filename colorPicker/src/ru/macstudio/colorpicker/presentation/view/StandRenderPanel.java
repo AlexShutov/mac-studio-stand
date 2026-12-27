@@ -20,6 +20,7 @@ import java.awt.image.DirectColorModel;
 import java.awt.image.Raster;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import javax.swing.JPanel;
@@ -47,6 +48,7 @@ public final class StandRenderPanel extends JPanel {
             "Клик по окну/знаку — выбрать цвет · мышь в остановке: вращение, Shift — панорама, колесо — зум";
     private static final String SPACE_MOUSE_HINT = " · SpaceMouse: 6 осей";
     private boolean spaceMouseHint;
+    private BooleanSupplier spaceMouseWheelFilter;
 
     private final Consumer<Pick> onPick;
     private final StandRenderEngine engine;
@@ -150,6 +152,9 @@ public final class StandRenderPanel extends JPanel {
         addMouseWheelListener(new MouseAdapter() {
             @Override
             public void mouseWheelMoved(MouseWheelEvent e) {
+                if (spaceMouseWheelFilter != null && spaceMouseWheelFilter.getAsBoolean()) {
+                    return;
+                }
                 if (engine != null && !rotationState.rotating()) {
                     engine.send(new StandCommand.Manipulate(0f, 0f, 0f, 0f, 0f, e.getWheelRotation() * 0.15f));
                 }
@@ -187,6 +192,11 @@ public final class StandRenderPanel extends JPanel {
 
     public StandRenderEngine engine() {
         return engine;
+    }
+
+    /** Фильтр ложных колесных событий драйвера 3DxWare при вращении SpaceMouse вокруг X. */
+    public void setSpaceMouseWheelFilter(BooleanSupplier filter) {
+        spaceMouseWheelFilter = filter;
     }
 
     /** Показывает в подсказке найденный SpaceMouse при непустом источнике. */

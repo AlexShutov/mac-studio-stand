@@ -52,7 +52,7 @@ public final class DataSelfTest extends TestSuite {
         test("JSON migration: legacy main_color fills all 5 roles; partial main_colors fills missing from legacy", this::testMainColorsMigration);
         test("stand.bin parser: v1/v2 fixtures, lighting block, bad magic, bad version, truncated, CRC mismatch",
                 this::testStandBinParser);
-        test("stand.bin asset: materials id 1/50/52..55, 44 windows + 4 sign inserts, lighting 44+96, K<=Kmax",
+        test("stand.bin asset: materials id 1/50/52..55, 44 windows + 4 sign inserts, lighting 44+96, K<=4",
                 this::testStandAsset);
         test("dock state repository: empty, save, round-trip", this::testDockStateRepository);
         test("spacemouse reports: 13/7-byte fixtures, signs, scale 350, clamps, buttons edges, short/foreign reports",
@@ -762,8 +762,8 @@ public final class DataSelfTest extends TestSuite {
         eq(StandLighting.NORMALIZED_COUNT, lighting.contrast.length, "48 K values");
         for (int item = 0; item < StandLighting.NORMALIZED_COUNT; item++) {
             check(Float.isFinite(lighting.contrast[item]) && lighting.contrast[item] > 0f
-                            && lighting.contrast[item] <= 2.5f,
-                    "K within K_max 2.5 at " + item + ": " + lighting.contrast[item]);
+                            && lighting.contrast[item] <= 4.0f,
+                    "K within calibrated K_max 4.0 at " + item + ": " + lighting.contrast[item]);
             for (int channel = 0; channel < 3; channel++) {
                 float gain = lighting.gains[item * 3 + channel];
                 check(Float.isFinite(gain) && gain > 0f, "gain positive at " + item + " channel " + channel);
@@ -908,12 +908,12 @@ public final class DataSelfTest extends TestSuite {
         putInt16(modern, 11, 700);
         SpaceMouseReportParser.Report r = SpaceMouseReportParser.parse(modern);
         check(r.hasAxes() && !r.hasButtons() && !r.legacyPartial() && r.reportId() == 1, "modern report ID 1");
-        eq(0.5f, r.x(), "modern x");
-        eq(0.5f, r.y(), "modern y sign -raw/350");
-        eq(-1f, r.z(), "modern z sign -raw/350 and clamp");
-        eq(0.2f, r.pitch(), "modern pitch sign -raw/350");
-        eq(-0.4f, r.roll(), "modern roll sign -raw/350");
-        eq(1f, r.yaw(), "modern yaw +raw/350 and clamp");
+        eq(-0.5f, r.x(), "modern x sign -raw/350 as in OrcaSlicer");
+        eq(-0.5f, r.y(), "modern y sign +raw/350");
+        eq(1f, r.z(), "modern z sign +raw/350");
+        eq(-0.2f, r.pitch(), "modern Rx sign +raw/350");
+        eq(0.4f, r.roll(), "modern Ry sign +raw/350");
+        eq(1f, r.yaw(), "modern Rz sign +raw/350 and clamp");
         eq(175, SpaceMouseReportParser.rawInt16(modern, 1), "raw little-endian int16");
 
         byte[] legacyMove = new byte[7];
@@ -923,9 +923,9 @@ public final class DataSelfTest extends TestSuite {
         putInt16(legacyMove, 5, -350);
         SpaceMouseReportParser.Report lm = SpaceMouseReportParser.parse(legacyMove);
         check(lm.hasAxes() && lm.legacyPartial() && lm.reportId() == 1, "legacy report ID 1 translation");
-        eq(1f, lm.x(), "legacy x");
-        eq(-1f, lm.y(), "legacy y");
-        eq(1f, lm.z(), "legacy z");
+        eq(-1f, lm.x(), "legacy x");
+        eq(1f, lm.y(), "legacy y");
+        eq(-1f, lm.z(), "legacy z");
         check(Float.isNaN(lm.pitch()) && Float.isNaN(lm.roll()) && Float.isNaN(lm.yaw()), "legacy translation has no rotation");
 
         byte[] legacyRot = new byte[7];
@@ -935,9 +935,9 @@ public final class DataSelfTest extends TestSuite {
         putInt16(legacyRot, 5, 175);
         SpaceMouseReportParser.Report lr = SpaceMouseReportParser.parse(legacyRot);
         check(lr.hasAxes() && lr.legacyPartial() && lr.reportId() == 2, "legacy report ID 2 rotation");
-        eq(-1f, lr.pitch(), "legacy pitch");
-        eq(1f, lr.roll(), "legacy roll");
-        eq(0.5f, lr.yaw(), "legacy yaw");
+        eq(1f, lr.pitch(), "legacy Rx");
+        eq(-1f, lr.roll(), "legacy Ry");
+        eq(0.5f, lr.yaw(), "legacy Rz");
         check(Float.isNaN(lr.x()) && Float.isNaN(lr.y()) && Float.isNaN(lr.z()), "legacy rotation has no translation");
 
         byte[] buttons13 = new byte[13];
