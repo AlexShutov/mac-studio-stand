@@ -19,6 +19,7 @@ import javax.swing.JScrollPane;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.DockStateRepository;
+import ru.macstudio.colorpicker.domain.port.SpaceMouseSource;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
@@ -62,6 +63,11 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private Rectangle dockedWindowBounds;
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository, Runnable onClosed) {
+        this(controller, geometry, dockRepository, onClosed, null);
+    }
+
+    public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository,
+                            Runnable onClosed, SpaceMouseSource spaceMouseSource) {
         super("Mac Studio · Color Picker — цвета 44 окон");
         if (controller == null) {
             throw new IllegalArgumentException("Контроллер не задан");
@@ -107,7 +113,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         centerPanel = new JPanel(new GridLayout(1, 2, HALF_GAP, 0));
         centerPanel.setBackground(UiTheme.BG_DEEP);
         centerPanel.setBorder(BorderFactory.createEmptyBorder(10, 18, 8, 18));
-        standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this);
+        standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this, spaceMouseSource);
         standDockHost.setOnDockChanged(this::onDockChanged);
         tablesScroll = buildTablesScroll(controller, vm);
         if (assignmentCard != null) {

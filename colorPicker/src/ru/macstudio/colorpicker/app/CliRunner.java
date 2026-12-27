@@ -52,6 +52,9 @@ public final class CliRunner {
         if (options.posterPath() != null) {
             return new StandPosterRunner(paletteService).run(options, out, err);
         }
+        if (options.spaceMouseProbe()) {
+            return new SpaceMouseProbeRunner().run(options, out, err);
+        }
         return null;
     }
 
@@ -89,6 +92,7 @@ public final class CliRunner {
         out.println("  java -jar color-picker.jar --stand-poster <png> [--size ШxВ] [--colors colors.json] [--yaw град]");
         out.println("      [--pitch град] [--roll град] [--zoom множитель] [--no-bloom] [--report файл]");
         out.println("                                             кадр рендера подставки без GUI (по умолчанию --size 1210x250, pitch 15, zoom 1)");
+        out.println("  java -jar color-picker.jar --spacemouse-probe [секунды]  перечислить HID и живые оси SpaceMouse без GUI");
         out.println("Переменная окружения COLOR_PICKER_OUT задаёт путь сохранения вместо --out.");
         out.println("По умолчанию: <рабочая папка запуска>/colors.json");
     }

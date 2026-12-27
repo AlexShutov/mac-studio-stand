@@ -35,7 +35,9 @@ $jars = @(
     'lwjgl-opengl-3.3.3.jar',
     'lwjgl-opengl-3.3.3-natives-windows.jar',
     'lwjgl-opengl-3.3.3-natives-macos-arm64.jar',
-    'lwjgl-openal-3.3.3.jar'
+    'lwjgl-openal-3.3.3.jar',
+    'hid4java-0.8.0.jar',
+    'jna-5.14.0.jar'
 )
 $number = 0
 foreach ($jarName in $jars) {

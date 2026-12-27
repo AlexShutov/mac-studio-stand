@@ -36,6 +36,7 @@ import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.domain.model.SpaceMouseSample;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
@@ -45,6 +46,7 @@ import ru.macstudio.colorpicker.presentation.controller.ColorInputParser;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
+import ru.macstudio.colorpicker.presentation.controller.SpaceMouseMapper;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
@@ -52,6 +54,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
+import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
@@ -123,6 +126,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
+        test("spacemouse mapper: deadzone, cubic curve, smoothing/dt cap, stale zero, 6 axes and pose manipulation",
+                this::testSpaceMouseMapper);
     }
 
     // ------------------------------------------------------------- component checks
@@ -2957,5 +2962,72 @@ public final class PresentationSelfTest extends TestSuite {
         return new ColorPickerViewModel(views, active, backlight, selected, editingMain, smallIndex,
                 HsvColor.fromRgb(0, 0, 0), selected.isEmpty(), Math.max(1, selected.size()),
                 Assignment.assign(selected, backlight), List.of(), "test", false, false, null);
+    }
+
+    private void testSpaceMouseMapper() {
+        eq(0f, SpaceMouseMapper.shape(0f), "shape zero");
+        eq(0f, SpaceMouseMapper.shape(0.05f), "below dead zone");
+        eq(0f, SpaceMouseMapper.shape(-0.08f), "dead zone boundary");
+        float half = SpaceMouseMapper.shape(0.5f);
+        float expectedHalf = (float) Math.pow((0.5f - SpaceMouseMapper.DEAD_ZONE) / (1f - SpaceMouseMapper.DEAD_ZONE), 3f);
+        check(Math.abs(half - expectedHalf) < 1e-5f, "cubic characteristic after deadzone renormalization: " + half);
+        check(half > 0f && half < 0.5f, "mid deflection compressed: " + half);
+        eq(-half, SpaceMouseMapper.shape(-0.5f), "symmetric shaping");
+        eq(1f, SpaceMouseMapper.shape(1f), "full deflection");
+        eq(-1f, SpaceMouseMapper.shape(-1f), "full negative deflection");
+
+        long now = 1_000_000_000L;
+        SpaceMouseMapper mapper = new SpaceMouseMapper();
+        StandCommand.Manipulate idle = mapper.step(SpaceMouseSample.zero(now), now, 1f / 60f);
+        check(isZeroManipulate(idle), "zero sample gives zero manipulation");
+        check(!StandRenderEngine.hasMotion(idle), "zero manipulation has no motion");
+
+        SpaceMouseSample rollRight = new SpaceMouseSample(now, 0f, 0f, 0f, 0f, 1f, 0f, 0);
+        StandCommand.Manipulate first = mapper.step(rollRight, now, 1f / 60f);
+        check(StandRenderEngine.hasMotion(first), "full roll gives motion");
+        check(first.orbitRightDeg() < 0f && Math.abs(first.orbitRightDeg()) < 90f / 60f,
+                "roll right orbits model right (negative screen orbit), rate limited: " + first.orbitRightDeg());
+        eq(0f, first.orbitUpDeg(), "roll does not pitch");
+        eq(0f, first.rollDeg(), "roll does not twist");
+        eq(0f, first.panRightMm(), "roll does not pan x");
+        eq(0f, first.panUpMm(), "roll does not pan y");
+        eq(0f, first.zoomLog(), "roll does not zoom");
+
+        StandOrbitPose pose = StandOrbitPose.canonical();
+        StandOrbitPose moved = pose;
+        mapper.reset();
+        long t = now;
+        for (int i = 0; i < 120; i++) {
+            t += 16_666_667L;
+            moved = StandRenderEngine.applyManipulate(moved, mapper.step(new SpaceMouseSample(t, 0f, 0f, 0f, 0f, 1f, 0f, 0), t, 1f / 60f));
+        }
+        check(!vectorNear(moved.back(), pose.back()) || !vectorNear(moved.up(), pose.up()),
+                "nonzero manipulation changes pose orientation");
+        StandOrbitPose untouched = StandRenderEngine.applyManipulate(pose, idle);
+        assertSamePose(untouched, pose, "zero manipulation leaves pose unchanged");
+
+        SpaceMouseMapper cap05 = new SpaceMouseMapper();
+        SpaceMouseMapper cap2 = new SpaceMouseMapper();
+        StandCommand.Manipulate c05 = cap05.step(rollRight, now, 0.05f);
+        StandCommand.Manipulate c2 = cap2.step(rollRight, now, 2.0f);
+        check(Math.abs(c05.orbitRightDeg() - c2.orbitRightDeg()) < 1e-5f, "dt clipped to 0.05 s");
+
+        mapper.reset();
+        mapper.step(rollRight, now, 1f / 60f);
+        StandCommand.Manipulate stale = mapper.step(rollRight, now + 300_000_000L, 1f / 60f);
+        check(Math.abs(stale.orbitRightDeg()) < Math.abs(first.orbitRightDeg()),
+                "stale sample (>150 ms) decays instead of holding full input");
+
+        SpaceMouseMapper all = new SpaceMouseMapper();
+        StandCommand.Manipulate six = all.step(new SpaceMouseSample(now, 1f, 1f, 1f, 1f, 1f, 1f, 0), now, 0.05f);
+        check(six.orbitRightDeg() != 0f && six.orbitUpDeg() != 0f && six.rollDeg() != 0f
+                        && six.panRightMm() != 0f && six.panUpMm() != 0f && six.zoomLog() != 0f,
+                "all six axes mapped when all deflected");
+        check(StandRenderEngine.hasMotion(six), "six-axis manipulation has motion");
+    }
+
+    private static boolean isZeroManipulate(StandCommand.Manipulate m) {
+        return m.orbitRightDeg() == 0f && m.orbitUpDeg() == 0f && m.rollDeg() == 0f
+                && m.panRightMm() == 0f && m.panUpMm() == 0f && m.zoomLog() == 0f;
     }
 }

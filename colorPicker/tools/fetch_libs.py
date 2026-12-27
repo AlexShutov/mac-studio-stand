@@ -18,6 +18,8 @@ BASE = "https://repo1.maven.org/maven2"
 
 GDX = "com/badlogicgames/gdx"
 LWJGL = "org/lwjgl"
+HID4JAVA = "org/hid4java"
+JNA = "net/java/dev/jna"
 ARTIFACTS = [
     (GDX, "gdx", "1.14.2", None),
     (GDX, "gdx-jnigen-loader", "2.5.2", None),
@@ -33,10 +35,14 @@ ARTIFACTS = [
     (LWJGL, "lwjgl-opengl", "3.3.3", "natives-windows"),
     (LWJGL, "lwjgl-opengl", "3.3.3", "natives-macos-arm64"),
     (LWJGL, "lwjgl-openal", "3.3.3", None),
+    (HID4JAVA, "hid4java", "0.8.0", None),
+    (JNA, "jna", "5.14.0", None),
 ]
 LICENSES = [
     ("LICENSE-libGDX-Apache-2.0.txt", "https://raw.githubusercontent.com/libgdx/libgdx/1.14.2/LICENSE"),
     ("LICENSE-LWJGL-BSD-3-Clause.txt", "https://raw.githubusercontent.com/LWJGL/lwjgl3/3.3.3/LICENSE.md"),
+    ("LICENSE-hid4java-MIT.txt", "https://raw.githubusercontent.com/gary-rowe/hid4java/master/LICENSE"),
+    ("LICENSE-hidapi-BSD-3-Clause.txt", "https://raw.githubusercontent.com/libusb/hidapi/master/LICENSE-bsd.txt"),
 ]
 
 
