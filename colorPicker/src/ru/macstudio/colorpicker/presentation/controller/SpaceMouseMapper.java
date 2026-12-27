@@ -3,19 +3,21 @@ package ru.macstudio.colorpicker.presentation.controller;
 import ru.macstudio.colorpicker.domain.model.SpaceMouseSample;
 
 /**
- * Чистое преобразование отсчёта SpaceMouse в команду Manipulate: мёртвая зона 0,08 с перенормировкой,
- * кубическая характеристика, сглаживание ~70 мс, dt ≤ 0,05 с; отсчёты старше 150 мс считаются нулём.
- * Модель следует за «шариком», как при перетаскивании мышью; физические знаки осей проверяются пробой.
+ * Чистое преобразование отсчёта SpaceMouse в команду Manipulate по образцу Creality Print/OrcaSlicer
+ * (`Mouse3DController`): линейная характеристика с мёртвой зоной 0,08 без кубического сжатия, лёгкое
+ * сглаживание 20 мс, dt ≤ 0,05 с, отсчёты старше 150 мс считаются нулём.
+ * Оси как в OrcaSlicer: X — панорама вправо, Y — зум, Z — панорама вверх экрана; Rx (pitch) — орбита по
+ * вертикали экрана, Ry (roll) — крен камеры, Rz (yaw) — орбита по горизонтали экрана.
  */
 public final class SpaceMouseMapper {
     public static final float DEAD_ZONE = 0.08f;
-    public static final float SMOOTH_TAU_S = 0.07f;
+    public static final float SMOOTH_TAU_S = 0.02f;
     public static final float MAX_DT_S = 0.05f;
     public static final long STALE_NANOS = 150_000_000L;
-    public static final float MAX_ORBIT_DEG_PER_S = 90f;
-    public static final float MAX_ROLL_DEG_PER_S = 90f;
-    public static final float MAX_PAN_MM_PER_S = 250f;
-    public static final float MAX_ZOOM_LOG_PER_S = 1.5f;
+    public static final float MAX_ORBIT_DEG_PER_S = 240f;
+    public static final float MAX_ROLL_DEG_PER_S = 240f;
+    public static final float MAX_PAN_MM_PER_S = 120f;
+    public static final float MAX_ZOOM_LOG_PER_S = 1.2f;
 
     private float smoothX;
     private float smoothY;
@@ -24,16 +26,15 @@ public final class SpaceMouseMapper {
     private float smoothRoll;
     private float smoothYaw;
 
-    /** Мёртвая зона с перенормировкой остатка и кубическая характеристика; знак сохраняется. */
+    /** Мёртвая зона с перенормировкой остатка, линейная характеристика; знак сохраняется. */
     public static float shape(float raw) {
         float value = Math.max(-1f, Math.min(1f, Float.isFinite(raw) ? raw : 0f));
         float magnitude = Math.abs(value);
         if (magnitude <= DEAD_ZONE) {
             return 0f;
         }
-        float renorm = (magnitude - DEAD_ZONE) / (1f - DEAD_ZONE);
-        float cubic = renorm * renorm * renorm;
-        return value < 0f ? -cubic : cubic;
+        float linear = (magnitude - DEAD_ZONE) / (1f - DEAD_ZONE);
+        return value < 0f ? -linear : linear;
     }
 
     /** Шаг сглаживания и перевода осей в Manipulate; нулевой/устаревший отсчёт даёт затухание к нулю. */
@@ -54,14 +55,15 @@ public final class SpaceMouseMapper {
         smoothRoll = approach(smoothRoll, targetRoll, alpha);
         smoothYaw = approach(smoothYaw, targetYaw, alpha);
 
-        // Таблица осей: x/y — панорама экрана, z — лог-зум, pitch — орбита по вертикали,
-        // roll — орбита по горизонтали, yaw — скручивание вокруг взгляда (roll камеры).
-        float orbitRightDeg = clean(-smoothRoll * MAX_ORBIT_DEG_PER_S * dt);
-        float orbitUpDeg = clean(-smoothPitch * MAX_ORBIT_DEG_PER_S * dt);
-        float rollDeg = clean(smoothYaw * MAX_ROLL_DEG_PER_S * dt);
-        float panRightMm = clean(-smoothX * MAX_PAN_MM_PER_S * dt);
-        float panUpMm = clean(-smoothY * MAX_PAN_MM_PER_S * dt);
-        float zoomLog = clean(-smoothZ * MAX_ZOOM_LOG_PER_S * dt);
+        // Таблица Creality Print/OrcaSlicer: x — панорама вправо, y — зум (плюс приближает),
+        // z — панорама вверх экрана; pitch (Rx) — вертикальная орбита, yaw (Rz) — горизонтальная
+        // орбита, roll (Ry) — крен камеры вокруг взгляда с обратным знаком.
+        float orbitRightDeg = clean(smoothYaw * MAX_ORBIT_DEG_PER_S * dt);
+        float orbitUpDeg = clean(smoothPitch * MAX_ORBIT_DEG_PER_S * dt);
+        float rollDeg = clean(-smoothRoll * MAX_ROLL_DEG_PER_S * dt);
+        float panRightMm = clean(smoothX * MAX_PAN_MM_PER_S * dt);
+        float panUpMm = clean(smoothZ * MAX_PAN_MM_PER_S * dt);
+        float zoomLog = clean(-smoothY * MAX_ZOOM_LOG_PER_S * dt);
         if (tiny(orbitRightDeg) && tiny(orbitUpDeg) && tiny(rollDeg)
                 && tiny(panRightMm) && tiny(panUpMm) && tiny(zoomLog)) {
             return new StandCommand.Manipulate(0f, 0f, 0f, 0f, 0f, 0f);

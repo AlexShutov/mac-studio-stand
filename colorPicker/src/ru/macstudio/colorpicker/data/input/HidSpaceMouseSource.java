@@ -2,6 +2,7 @@ package ru.macstudio.colorpicker.data.input;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.hid4java.HidDevice;
 import org.hid4java.HidServices;
@@ -25,6 +26,8 @@ public final class HidSpaceMouseSource implements SpaceMouseSource {
     private volatile SpaceMouseSample latest;
     private volatile String deviceName = "";
     private volatile String lastError = "";
+    private final AtomicInteger driverWheelCredits = new AtomicInteger();
+    private volatile long lastRotationXEventNanos;
     private Thread worker;
 
     @Override
@@ -57,11 +60,57 @@ public final class HidSpaceMouseSource implements SpaceMouseSource {
         available = false;
         deviceName = "";
         latest = null;
+        driverWheelCredits.set(0);
     }
 
     @Override
     public boolean available() {
         return available;
+    }
+
+    @Override
+    public boolean consumeDriverWheelEvent() {
+        long now = System.nanoTime();
+        SpaceMouseSample sample = latest;
+        if (sample != null && sample.pitch() != 0f && now - sample.nanos() <= 250_000_000L) {
+            decrementCredit();
+            return true;
+        }
+        int credits = driverWheelCredits.get();
+        if (credits <= 0) {
+            return false;
+        }
+        if (now - lastRotationXEventNanos > 500_000_000L) {
+            driverWheelCredits.set(0);
+            return false;
+        }
+        while (credits > 0) {
+            if (driverWheelCredits.compareAndSet(credits, credits - 1)) {
+                return true;
+            }
+            credits = driverWheelCredits.get();
+        }
+        return false;
+    }
+
+    private void noteRotationX(float pitch) {
+        if (pitch != 0f) {
+            lastRotationXEventNanos = System.nanoTime();
+            int next = driverWheelCredits.incrementAndGet();
+            if (next > 64) {
+                driverWheelCredits.compareAndSet(next, 64);
+            }
+        }
+    }
+
+    private void decrementCredit() {
+        int credits = driverWheelCredits.get();
+        while (credits > 0) {
+            if (driverWheelCredits.compareAndSet(credits, credits - 1)) {
+                return;
+            }
+            credits = driverWheelCredits.get();
+        }
     }
 
     @Override
@@ -143,6 +192,7 @@ public final class HidSpaceMouseSource implements SpaceMouseSource {
                             pitch = parsed.pitch();
                             roll = parsed.roll();
                             yaw = parsed.yaw();
+                            noteRotationX(pitch);
                         } else if (!legacy && parsed.hasAxes() && parsed.reportId() == 1) {
                             x = parsed.x();
                             y = parsed.y();
@@ -150,6 +200,7 @@ public final class HidSpaceMouseSource implements SpaceMouseSource {
                             pitch = parsed.pitch();
                             roll = parsed.roll();
                             yaw = parsed.yaw();
+                            noteRotationX(pitch);
                         } else if (!legacy && parsed.hasButtons()) {
                             buttons = parsed.buttons();
                         } else {

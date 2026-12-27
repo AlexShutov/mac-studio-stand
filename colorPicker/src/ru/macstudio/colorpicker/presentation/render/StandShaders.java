@@ -57,8 +57,10 @@ public final class StandShaders {
             const vec3 BASE = vec3(0.105, 0.112, 0.135);
             const vec3 GRAPHITE_ALBEDO = vec3(0.052, 0.055, 0.064);
             const vec3 GRAPHITE_F0 = vec3(0.040, 0.043, 0.052);
-            const float KERNEL_A = 0.3;
-            const float KERNEL_SIGMA = 25.0;
+            const float WINDOW_A = 0.3;
+            const float WINDOW_SIGMA = 25.0;
+            const float SIGN_A = 0.3;
+            const float SIGN_SIGMA = 3.0;
             const float Z_WINDOW = 4.0;
             const float Z_SIGN = 2.1;
             const float GLASS_REFL = 0.004;
@@ -66,7 +68,7 @@ public final class StandShaders {
             const float BACKING_GAIN = 0.32;
             const float RIBBON_POWER = 10.0;
             const float RIBBON_DIFFUSE = 0.35;
-            const float TABLE_RING = 0.45;
+            const float TABLE_RING = 1.5;
             const float TABLE_FADE0 = 300.0;
             float hash3(vec3 p) {
                 return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
@@ -117,31 +119,56 @@ public final class StandShaders {
                 }
                 return shadow;
             }
-            float ledKernel(vec3 led, float zk, vec3 p, vec3 ng) {
+            float ledKernel(vec3 led, float zk, vec3 p, vec3 ng, float aNarrow, float sigmaWide) {
                 vec3 d = p - led;
                 float r2 = dot(d, d);
                 float zperp = dot(d, ng);
                 float d2 = max(0.0, r2 - zperp * zperp);
                 float zz = zk * zk;
                 float narrow = (zk * zz) / pow(d2 + zz, 1.5);
-                float wide = exp(-d2 / (2.0 * KERNEL_SIGMA * KERNEL_SIGMA));
-                return KERNEL_A * narrow + (1.0 - KERNEL_A) * wide;
+                float wide = exp(-d2 / (2.0 * sigmaWide * sigmaWide));
+                return aNarrow * narrow + (1.0 - aNarrow) * wide;
             }
+            // Физическая модель нижней подсветки: лента — точечные излучатели внутри корпуса
+            // (r≈135, y=20) за щелью y=0..10; свет идёт только вниз и наружу конусом через щель:
+            // луч должен пройти под внутренней кожей (на y=10) и над наружной губой основания (на y=0).
+            // Поэтому пятно — узкое кольцо у основания, а не освещённый весь стол и стенки.
             vec3 ribbonLight(vec3 p, vec3 n) {
+                if (p.y > 10.0) {
+                    return vec3(0.0);
+                }
                 vec3 sum = vec3(0.0);
                 for (int i = 0; i < 24; i++) {
                     vec3 sp = uRibbon[i];
                     vec3 dvec = p - sp;
-                    float d2 = dot(dvec, dvec);
-                    vec3 outDir = normalize(vec3(sp.x, 0.0, sp.z) + vec3(1e-5, 0.0, 0.0));
-                    vec3 stationDir = normalize(outDir + vec3(0.0, -1.0, 0.0));
-                    float emit = max(dot(stationDir, normalize(dvec + vec3(1e-5))), 0.0);
-                    vec3 toLight = normalize(sp - p);
-                    float surf = max(dot(n, toLight), 0.0);
-                    if (n.y < -0.5) {
-                        surf = 0.8;
+                    if (dvec.y >= -1e-4) {
+                        continue;
                     }
-                    float att = 1.0 / (1.0 + d2 / (26.0 * 26.0));
+                    float rs = length(sp.xz);
+                    vec3 outDir = normalize(vec3(sp.x, 0.0, sp.z) + vec3(1e-5, 0.0, 0.0));
+                    float fTop = clamp((sp.y - 10.0) / (sp.y - p.y), 0.0, 1.0);
+                    vec3 topP = sp + dvec * fTop;
+                    float rTop = length(topP.xz);
+                    if (rTop > rs + 5.0 + 3.5) {
+                        continue;
+                    }
+                    if (p.y < 0.0) {
+                        float fBot = clamp(sp.y / (sp.y - p.y), 0.0, 1.0);
+                        vec3 botP = sp + dvec * fBot;
+                        float rBot = length(botP.xz);
+                        if (rBot < rs + 10.0 - 3.5) {
+                            continue;
+                        }
+                    }
+                    float dist2 = dot(dvec, dvec);
+                    vec3 dir = dvec * inversesqrt(dist2 + 1e-8);
+                    vec3 stationDir = normalize(outDir * 0.5 + vec3(0.0, -1.0, 0.0));
+                    float emit = max(dot(stationDir, dir), 0.0);
+                    if (emit <= 0.0) {
+                        continue;
+                    }
+                    float surf = max(dot(n, -dir), 0.0);
+                    float att = 350.0 / (dist2 + 350.0);
                     sum += vec3(emit * surf * att);
                 }
                 return sum * (RIBBON_POWER / 24.0) * uEmissive[60];
@@ -184,7 +211,8 @@ public final class StandShaders {
                     if (uHasLighting > 0.5) {
                         if (id <= 45) {
                             int wi = id - 2;
-                            glow = ledKernel(uWindowLed[wi], Z_WINDOW, vWorld, ng) * uEmissive[id];
+                            glow = ledKernel(uWindowLed[wi], Z_WINDOW, vWorld, ng, WINDOW_A, WINDOW_SIGMA)
+                                    * uEmissive[id];
                         } else {
                             int s = id - 46;
                             vec3 fn = s == 0 ? vec3(1.0, 0.0, 0.0)
@@ -195,7 +223,7 @@ public final class StandShaders {
                             int end = start + int(uSignCount[s] + 0.5);
                             float field = 0.0;
                             for (int i = start; i < end; i++) {
-                                field += ledKernel(uSignLed[i], Z_SIGN, vWorld, fn);
+                                field += ledKernel(uSignLed[i], Z_SIGN, vWorld, fn, SIGN_A, SIGN_SIGMA);
                             }
                             glow = field * uEmissive[id];
                         }
@@ -211,7 +239,7 @@ public final class StandShaders {
                         int corner = id - 52;
                         for (int k = 0; k < 11; k++) {
                             int idx = corner * 11 + k;
-                            float f = ledKernel(uWindowLed[idx], Z_WINDOW, vWorld, ng);
+                            float f = ledKernel(uWindowLed[idx], Z_WINDOW, vWorld, ng, WINDOW_A, WINDOW_SIGMA);
                             sum += f * uEmissive[2 + idx];
                         }
                         sum *= BACKING_GAIN;

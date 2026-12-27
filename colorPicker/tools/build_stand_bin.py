@@ -42,9 +42,14 @@ ID_BACKLIGHT = 60
 ID_RIBBON = 62
 ID_TABLE = 63
 ID_COUNT = 64
-K_MAX = 2.5
-A_NARROW = 0.3
-SIGMA_WIDE_MM = 25.0
+K_MAX = 4.0
+# Окна и подложки — крупные плоскости с широким рассеянием; знаки — узкие глифы с шагом LED ~13 мм,
+# им нужно узкое рассеяние (σ=3, a=0.3), иначе сумма 23–29 LED заливает глиф ровным светом и не видно
+# точечных источников. K_max поднят до 4,0 после калибровки T3.7 ради видимых точек на насыщенных цветах.
+WINDOW_A_NARROW = 0.3
+WINDOW_SIGMA_WIDE_MM = 25.0
+SIGN_A_NARROW = 0.3
+SIGN_SIGMA_WIDE_MM = 3.0
 Z_WINDOW_MM = 4.0
 Z_SIGN_MM = 2.1
 SAMPLE_AREA_MM2 = 0.25
@@ -608,7 +613,7 @@ def build_lighting_info():
                 raise SystemExit("Окно %d угла %d: не найдена наружная кожа вставки" % (window, corner))
             sp_pos, sp_nrm, sp_faces = split_normals(tm)
             pts, nrm = sample_triangles_interpolated(sp_pos, sp_nrm, sp_faces, sel)
-            field = field_sum(pts, nrm, [window_leds[idx]], A_NARROW, SIGMA_WIDE_MM, Z_WINDOW_MM)
+            field = field_sum(pts, nrm, [window_leds[idx]], WINDOW_A_NARROW, WINDOW_SIGMA_WIDE_MM, Z_WINDOW_MM)
             median = float(np.median(field))
             peak = float(np.max(field))
             k = peak / median if median > 0 else 0.0
@@ -643,7 +648,7 @@ def build_lighting_info():
         if not sel.any():
             raise SystemExit("Знак %s: не найдена наружная грань вставки" % stem)
         pts, nrm = sample_triangles(verts, fn, tm.faces, sel)
-        field = field_sum(pts, nrm, leds, A_NARROW, SIGMA_WIDE_MM, Z_SIGN_MM)
+        field = field_sum(pts, nrm, leds, SIGN_A_NARROW, SIGN_SIGMA_WIDE_MM, Z_SIGN_MM)
         median = float(np.median(field))
         peak = float(np.max(field))
         k = peak / median if median > 0 else 0.0
@@ -703,8 +708,10 @@ def build_lighting_info():
             "slit_y_render_mm": [0.0, 10.0],
         },
         "normalization": {
-            "a_narrow": A_NARROW,
-            "sigma_wide_mm": SIGMA_WIDE_MM,
+            "window": {"a_narrow": WINDOW_A_NARROW, "sigma_wide_mm": WINDOW_SIGMA_WIDE_MM, "z_mm": Z_WINDOW_MM},
+            "sign": {"a_narrow": SIGN_A_NARROW, "sigma_wide_mm": SIGN_SIGMA_WIDE_MM, "z_mm": Z_SIGN_MM},
+            "a_narrow": WINDOW_A_NARROW,
+            "sigma_wide_mm": WINDOW_SIGMA_WIDE_MM,
             "z_window_mm": Z_WINDOW_MM,
             "z_sign_mm": Z_SIGN_MM,
             "k_max": K_MAX,

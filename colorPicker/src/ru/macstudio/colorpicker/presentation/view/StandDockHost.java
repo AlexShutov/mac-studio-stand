@@ -64,6 +64,9 @@ public final class StandDockHost extends JPanel {
         setOpaque(false);
         String reason = geometry == null ? "Модель подставки не найдена (assets/stand.bin)" : null;
         panel = new StandRenderPanel(geometry, reason, this::deliverPick);
+        if (spaceMouseSource != null) {
+            panel.setSpaceMouseWheelFilter(spaceMouseSource::consumeDriverWheelEvent);
+        }
         panel.update(vm);
         if (panel.engine() == null) {
             controls = null;
