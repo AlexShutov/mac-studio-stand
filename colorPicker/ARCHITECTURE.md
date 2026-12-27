@@ -415,10 +415,16 @@ ColorPickerFrame.render(vm)
   во время вращения «Влево/Вправо» задают направление (`SetDirection`), в остановке — шаг 5° (`Step`);
   `DOCK` движку не отправляется (обрабатывает `StandDockHost`).
 - Клик по вырезу: панель шлёт `StandCommand.Pick(x, y)` → в потоке GL `StandSceneRenderer.pick` читает id части из
-  буфера идентификаторов → `StandRenderPanel` вызывает `StandRenderViewState.clickTarget(id, vm)` →
-  `StandDockHost.select` → `ColorPickerController.onMainSwatchClicked(role)` (знаки и окна резервного цикла) или
+  буфера идентификаторов → `StandRenderPanel` передаёт наружу `StandRenderViewState.Pick(id, clickTarget(id, vm))`
+  для любого id (включая фон 0 и корпус 1) → `StandDockHost.deliverPick` сначала делает прежний выбор цвета
+  `ColorPickerController.onMainSwatchClicked(role)` (знаки и окна резервного цикла) или
   `ColorPickerController.onSelectedSwatchClicked(colorIndex)` (окна цикла) — цвет становится выбранным слотом для
-  правки. Клик по фону/корпусу (`id` вне диапазона) ничего не выделяет; клик при вращении останавливает вращение.
+  правки, — затем сообщает исходный id подписчику `setOnPickId`. В `ColorPickerFrame` подписка оформляется после
+  построения колонки таблиц: `id → assignmentCard.selectWindow(StandRenderViewState.windowNumber(id))` (окно 2..45 →
+  плитка 1..44, иначе −1). `AssignmentCard.selectWindow` обновляет флаги плиток и прокручивает
+  `tile.scrollRectToVisible(tile.getBounds())` к выбранной; выбор хранится по номеру окна в `AssignmentCard` и
+  переживает смену цикла и цветов. Клик по фону/корпусу (`id` вне диапазона) ничего не выделяет и снимает подсветку
+  плитки; клик при вращении останавливает вращение.
 - Состояния вращения: `AUTO` (авто-вращение 9°/с, `StandRotationState.rotating=true`, направление `clockwise`)
   и `STOPPED` (остановка, `rotating=false`: кадр рисуется только по флагу `dirty` — шаг кнопкой, правка цвета,
   клик, resize, возврат активности). Поток GL всегда идёт с частотой `foregroundFPS` без перевода LibGDX в

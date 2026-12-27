@@ -16,6 +16,7 @@ import java.awt.Shape;
 public final class WindowTile extends JComponent {
     private Assignment.Entry entry;
     private boolean fallback;
+    private boolean selected;
 
     public WindowTile(Assignment.Entry entry, boolean fallback) {
         this.entry = entry;
@@ -30,6 +31,19 @@ public final class WindowTile extends JComponent {
         this.fallback = fallback;
         setToolTipText(tooltip(entry, fallback));
         repaint();
+    }
+
+    /** Подсветка плитки: внешняя линия ICE и светлый внутренний кант; размер не меняется. */
+    public void setSelected(boolean selected) {
+        if (this.selected == selected) {
+            return;
+        }
+        this.selected = selected;
+        repaint();
+    }
+
+    public boolean isSelected() {
+        return selected;
     }
 
     private static String tooltip(Assignment.Entry e, boolean fallback) {
@@ -53,12 +67,21 @@ public final class WindowTile extends JComponent {
         g2.fill(rr);
         g2.setPaint(new GradientPaint(0, 1, UiTheme.alpha(Color.WHITE, 55), 0, (float) (h * 0.5), UiTheme.alpha(Color.WHITE, 0)));
         g2.fill(PaintUtils.rr(2, 2, w - 4, h * 0.48, 11));
-        g2.setColor(UiTheme.alpha(Color.WHITE, 70));
-        g2.setStroke(new BasicStroke(1.1f));
-        g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, 12));
-        g2.setColor(UiTheme.alpha(Color.BLACK, 60));
-        g2.setStroke(new BasicStroke(1f));
-        g2.draw(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, 13));
+        if (selected) {
+            g2.setColor(UiTheme.ICE);
+            g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, 12));
+            g2.setColor(UiTheme.alpha(Color.WHITE, 200));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(PaintUtils.rr(4, 4, w - 8, h - 8, 9.5));
+        } else {
+            g2.setColor(UiTheme.alpha(Color.WHITE, 70));
+            g2.setStroke(new BasicStroke(1.1f));
+            g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, 12));
+            g2.setColor(UiTheme.alpha(Color.BLACK, 60));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, 13));
+        }
 
         Color text = entry.color().prefersDarkText() ? new Color(0x0B0614) : new Color(0xFFFFFF);
         g2.setColor(text);

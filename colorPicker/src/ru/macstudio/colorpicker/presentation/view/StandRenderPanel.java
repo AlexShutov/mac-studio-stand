@@ -28,8 +28,7 @@ import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
-import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
-import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
+import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pick;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.render.StandEngineListener;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
@@ -45,7 +44,7 @@ public final class StandRenderPanel extends JPanel {
     private static final int[] MASKS = {0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000};
     private static final String HINT = "Клик по окну/знаку — выбрать его цвет · мышь вращает только в остановке";
 
-    private final Consumer<ClickTarget> onPick;
+    private final Consumer<Pick> onPick;
     private final StandRenderEngine engine;
     private final List<Consumer<StandRotationState>> stateListeners = new ArrayList<>();
     private boolean started;
@@ -68,7 +67,7 @@ public final class StandRenderPanel extends JPanel {
     private int lastY;
     private long pressTime;
 
-    public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<ClickTarget> onPick) {
+    public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick) {
         this.onPick = onPick;
         setOpaque(false);
         setPreferredSize(new Dimension(480, 420));
@@ -269,9 +268,8 @@ public final class StandRenderPanel extends JPanel {
     }
 
     private void deliverPick(int id) {
-        ClickTarget target = StandRenderViewState.clickTarget(id, viewModel);
-        if (target.kind() != Kind.NONE && onPick != null) {
-            onPick.accept(target);
+        if (onPick != null) {
+            onPick.accept(new Pick(id, StandRenderViewState.clickTarget(id, viewModel)));
         }
     }
 

@@ -19,6 +19,18 @@ public final class StandRenderViewState {
     public record ClickTarget(Kind kind, MainColorRole role, int colorIndex) {
     }
 
+    /** Результат клика по 3D: исходный id части (0 — фон, 1 — корпус) и цель выбора цвета. */
+    public record Pick(int id, ClickTarget target) {
+    }
+
+    /** Номер окна 1..44 для id части 2..45, иначе −1. */
+    public static int windowNumber(int id) {
+        if (id >= StandGeometry.ID_WINDOW_FIRST && id <= StandGeometry.ID_WINDOW_LAST) {
+            return id - StandGeometry.ID_WINDOW_FIRST + 1;
+        }
+        return -1;
+    }
+
     /** 50 цветов ARGB по id части (0 = не светится): [2..45] окна, [46..49] знаки. */
     public static int[] palette(ColorPickerViewModel vm) {
         int[] colors = new int[StandGeometry.ID_COUNT];

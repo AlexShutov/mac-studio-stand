@@ -5,6 +5,7 @@ import java.awt.Dimension;
 import java.awt.Frame;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.function.Consumer;
 
 import javax.swing.JDialog;
 import javax.swing.JPanel;
@@ -17,6 +18,7 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
+import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pick;
 
 /**
  * Панель визуализации в левой половине главного окна: рендер с кнопками либо (когда панель отстыкована)
@@ -24,6 +26,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kin
  * Клик по вырезу превращает в выделение цвета через контроллер.
  */
 public final class StandDockHost extends JPanel {
+    private final ColorPickerController controller;
     private final StandRenderPanel panel;
     private final StandControlsBar controls;
     private final JPanel view = new JPanel();
@@ -31,14 +34,16 @@ public final class StandDockHost extends JPanel {
     private final DockStateRepository repository;
     private boolean docked = true;
     private Runnable onDockChanged;
+    private Consumer<Integer> onPickId;
 
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner) {
         super(new BorderLayout());
+        this.controller = controller;
         this.repository = repository;
         setOpaque(false);
         String reason = geometry == null ? "Модель подставки не найдена (assets/stand.bin)" : null;
-        panel = new StandRenderPanel(geometry, reason, target -> select(controller, target));
+        panel = new StandRenderPanel(geometry, reason, this::deliverPick);
         panel.update(vm);
         if (panel.engine() == null) {
             controls = null;
@@ -73,6 +78,19 @@ public final class StandDockHost extends JPanel {
     /** Уведомление главного окна о смене пристыковки (после того как состояние и содержимое обновлены). */
     public void setOnDockChanged(Runnable listener) {
         this.onDockChanged = listener;
+    }
+
+    /** Подписка на исходный id клика по 3D (окно 2..45, знак 46..49, корпус 1, фон 0 и т. п.). */
+    public void setOnPickId(Consumer<Integer> listener) {
+        this.onPickId = listener;
+    }
+
+    /** Клик по 3D: сначала выбор цвета как раньше (для NONE — ничего), затем сообщение исходного id. */
+    public void deliverPick(Pick pick) {
+        select(controller, pick.target());
+        if (onPickId != null) {
+            onPickId.accept(pick.id());
+        }
     }
 
     public boolean isDocked() {
