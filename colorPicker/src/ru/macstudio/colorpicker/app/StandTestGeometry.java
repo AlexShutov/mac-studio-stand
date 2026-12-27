@@ -16,7 +16,8 @@ public final class StandTestGeometry {
         List<Integer> ids = new ArrayList<>();
         List<Integer> indices = new ArrayList<>();
         List<StandGeometry.Part> parts = new ArrayList<>();
-        addBox(positions, normals, ids, indices, parts, "body", StandGeometry.ID_BODY, -145, 0, -145, 145, 154, 145);
+        addBox(positions, normals, ids, indices, parts, "walls", StandGeometry.ID_BODY, -145, 20, -145, 145, 154, 145);
+        addBox(positions, normals, ids, indices, parts, "metal_base", StandGeometry.ID_METAL, -145, 0, -145, 145, 20, 145);
         addBox(positions, normals, ids, indices, parts, "window_01", 2, 143, 57, -30, 147, 97, 30);
         addBox(positions, normals, ids, indices, parts, "window_02", 3, -147, 57, -30, -143, 97, 30);
         addBox(positions, normals, ids, indices, parts, "sign_infinity", 46, -30, 57, 143, 30, 97, 147);

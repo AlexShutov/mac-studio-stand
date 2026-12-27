@@ -21,7 +21,7 @@
   референс `..\ref_jylos` (MIT).
 - Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
 - Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — `tools/fetch_libs.py`; спецификация — в папке планов `*-stand-vis-*`.
-- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`, пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
+- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` и блок освещения `domain.model.StandLighting` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`, пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
 
 ## 1. Архитектура в одном абзаце
 
@@ -200,7 +200,8 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
   `SELF-TEST RESULT: PASS (N/N tests)` (актуально 75 проверок: 21 доменная, 13 данных —
-  включая парсер `stand.bin` на фикстуре и настоящий ассет из jar, 35 presentation — включая
+  включая парсер `stand.bin` на фикстурах v1/v2 и настоящий ассет v2 из jar (материалы 1/50/52..55,
+  освещение 44+96, K≤Kmax, контур ленты), 35 presentation — включая
   тонмаппинг, камеру, позу орбиты 360°, view-state визуализации, маппинг кнопок, направление
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна
   и репозиторий дока, 6 ArchitectureGuard; PASS 75/75).
@@ -314,11 +315,21 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 После компоновки T9: панель 809×747 → буфер 1214×1121 (1,36 Мп), MSAA 4, «кадр 2.4 мс».
 
 Ассет и чистый zip:
-- `python tools\build_stand_bin.py` → `assets/stand.bin` (`parts=91 vertices=237854 triangles=285122
-  bytes=10085969`, SHA256 `7F9D8D63…2A9BDA31`, детерминирован) + `assets/stand_meta.json`
-  (меняется только дата `created`). Вход — STL проекта; вставки окон переводятся из печатных
-  координат в координаты сборки (`BUG-T1-01`), индексы частей глобальные (`BUG-T1-02`).
-  Ассет коммитится в git и попадает в jar.
+- `python tools\build_stand_bin.py` → `assets/stand.bin` формата **MCS1 v2** (`parts=95 vertices=534291
+  triangles=896050 bytes=25723573`, SHA256 `3D02055D7DB7EE1D4B3C297DF11F3C0A27C63CB20465243FA1C3FCDB9F2A2DDB`,
+  детерминирован; v2 добавлен в stand-vis-06 T2) + `assets/stand_meta.json` (меняется только дата `created`).
+  Вход — STL проекта; вставки окон переводятся из печатных координат в координаты сборки (`BUG-T1-01`),
+  индексы частей глобальные (`BUG-T1-02`). Материалы: id 1 — стенки/островки, 2..45 — вставки окон,
+  46..49 — вставки знаков 5 мм (`вставка_*_без_подложки.stl`, вместо панелей PETG), 50 — металл корпуса,
+  52..55 — подложки 3 мм углов (`build_led_all.build_backing_3mm`, watertight, толщина по нормали 3 мм),
+  60/62/63 — цвет нижней подсветки, лента и стол без геометрии. Блок освещения: 44 LED окон (цепочка
+  `led` 1..11 каждого угла, `bend3(w=-1)`), 96 LED знаков (стаканы эскизов, 2,1 мм внутрь от тыла),
+  все 44+96 лучей наружу попали в наружные грани вставок; контур ленты — 96 равномерных станций из сечения
+  стенок на z=−82,5 (смещение внутрь 2,5 мм, y=8,75, толщина 2 мм, зазоры: стенка 2,5, столбики 26,58,
+  проставки 15,59 мм); нормализация по наружной площади вставок детерминированной сеткой: a=0,3,
+  σ=25 мм, z=4 мм у окон / 2,1 мм у знаков, K_max=2,5 → фактический max K=2,27; усиления RGB и K в ассете
+  и метаданных. Текущие STL окон плотнее прежних (`BUG-T2-10`); постер 1210×250 на 4 ракурсах даёт
+  45/45 OK и пропускает тонкие знаки ∞/∯/∇² по блоку 5×5 px (`BUG-T2-08`, передано в T3).
 - `python tools\fetch_libs.py` → фактически `OK: 14 jars` (13 из списка T0 + транзитивный
   `gdx-jnigen-loader-2.5.2.jar`); ожидание «13 jars» в плане T6 — устаревшее (`BUG-T6-01`).
 - В jar: 8 `.dll`, 8 `.dylib`, лицензии в `META-INF/` (3), `module-info` нет, `assets/stand.bin` есть.
