@@ -366,7 +366,59 @@ SwingUtilities.invokeLater(() -> {
   `SMALL`, сохранить немедленно); правая половина/Esc → `onEmptySlotRightClicked` →
   `clearPendingSlot` (`NONE`, цвет активной роли, без сохранения).
 
-## 7. Сборка и тесты без Maven/Gradle
+## 7. Визуализация подставки
+
+Вкладка №1 «Визуализация» (по умолчанию) показывает 3D-рендер подставки: LibGDX 1.14.2 (окно, GL-контекст,
+цикл) + прямые вызовы OpenGL через LWJGL 3.3.3; геометрия читается из ассета `assets/stand.bin` (формат MCS1)
+через порт `domain.port.StandGeometrySource` / адаптер `data.asset.StandGeometryBinarySource` и модель
+`domain.model.StandGeometry`.
+
+Поток данных:
+
+```
+ColorPickerFrame.render(vm)
+  → StandTabsCard / StandDockHost.update(vm)
+  → StandRenderPanel.update(vm)
+  → StandCommand.SetPalette(StandRenderViewState.palette(vm))
+  → StandRenderEngine (поток GL: очередь команд → StandSceneRenderer)
+  → кадр (ARGB) в панель StandRenderPanel
+```
+
+- `ColorPickerController` формирует неизменяемый `ColorPickerViewModel`; `ColorPickerFrame.render` передаёт его
+  в `StandDockHost` → `StandRenderPanel.update`; палитра 50 цветов ARGB по id частей (2..45 окна, 46..49 знаки)
+  считается `StandRenderViewState.palette(vm)` (пустой список → цвет роли `BACKLIGHT` через `Assignment`).
+  Обновление цвета приходит в кадр не позднее следующего кадра.
+- Команды движку (`Stop`, `Resume`, `SetDirection`, `Step`, `Orbit`, `ResetView`, `Resize`, `SetActive`,
+  `SetPalette`, `Pick`, `Snapshot`) потокобезопасно кладутся в очередь `StandRenderEngine.send` и исполняются в
+  потоке GL (`ApplicationListener.render`), где `StandSceneRenderer` рисует кадр; готовый кадр возвращается в
+  Swing-панель через `SwingUtilities.invokeLater`.
+- Кнопки полосы `StandControlsBar` («Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать»)
+  превращаются в команды чистой логикой `StandRenderViewState.commandFor(button, StandRotationState)`:
+  во время вращения «Влево/Вправо» задают направление (`SetDirection`), в остановке — шаг 5° (`Step`);
+  `DOCK` движку не отправляется (обрабатывает `StandDockHost`).
+- Клик по вырезу: панель шлёт `StandCommand.Pick(x, y)` → в потоке GL `StandSceneRenderer.pick` читает id части из
+  буфера идентификаторов → `StandRenderPanel` вызывает `StandRenderViewState.clickTarget(id, vm)` →
+  `StandDockHost.select` → `ColorPickerController.onMainSwatchClicked(role)` (знаки и окна резервного цикла) или
+  `ColorPickerController.onSelectedSwatchClicked(colorIndex)` (окна цикла) — цвет становится выбранным слотом для
+  правки. Клик по фону/корпусу (`id` вне диапазона) ничего не выделяет; клик при вращении останавливает вращение.
+- Состояния вращения: `AUTO` (авто-вращение 9°/с, `StandRotationState.rotating=true`, направление `clockwise`)
+  и `STOPPED` (остановка, `rotating=false`: непрерывные кадры не рисуются, но шаг кнопкой, правка цвета и клик
+  дают кадр по требованию). Состояние публикуется слушателям панели и отображается подписью кнопки
+  переключателя. При скрытой вкладке или свёрнутом окне `StandCommand.SetActive(false)` останавливает кадры.
+- Пристыковка: `StandDockHost` держит панель во вкладке либо переносит её в отдельное окно `JDialog`
+  «Mac Studio · Визуализация»; состояние (`DockState`: docked, позиция, размер окна) сохраняется и читается через
+  порт `domain.port.DockStateRepository` адаптером `data.storage.PreferencesDockStateRepository` (Preferences).
+  Закрытие отдельного окна возвращает панель во вкладку; заглушка `StandPlaceholderPanel` показывается в
+  отстыкованном состоянии и при недоступном ассете или GL.
+- Слои: `presentation.render` — `StandRenderEngine`, `StandSceneRenderer`, `StandProgram`, `StandShaders`,
+  `StandGpuMesh`, `StandTargets`, `StandEngineListener`, `StandEngineLogger`; `presentation.controller` —
+  `StandCamera`, `StandTonemap`, `StandCommand`, `StandRotationState`, `StandControlButton`, `StandRenderViewState`;
+  `presentation.view` — `StandRenderPanel`, `StandPlaceholderPanel`, `StandControlsBar`, `StandTabsCard`,
+  `StandDockHost`; состав зависимостей и загрузка ассета — в composition root `ColorPickerApp`
+  (`StandGeometryBinarySource`, `PreferencesDockStateRepository`). `presentation` не импортирует `data.*`
+  и не печатает в консоль.
+
+## 8. Сборка и тесты без Maven/Gradle
 
 - `build.bat`/`build.sh` компилируют `src/**/*.java` с `--release 17 -encoding UTF-8`
   и `-cp lib/flatlaf-3.8.jar`, упаковывают fat-jar с `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`.
@@ -378,7 +430,7 @@ SwingUtilities.invokeLater(() -> {
   единственный допустимый тест «по тексту исходников».
 - Подробно — в [`TESTING.md`](TESTING.md) и [`BUILD.md`](BUILD.md).
 
-## 8. Антипаттерны (запрещено)
+## 9. Антипаттерны (запрещено)
 
 - Домен, импортирующий Swing/AWT/FlatLaf/файлы/JSON.
 - Presentation, импортирующий `data.*` или читающий файлы/JSON напрямую.
