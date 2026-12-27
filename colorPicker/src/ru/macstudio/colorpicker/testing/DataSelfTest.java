@@ -27,6 +27,7 @@ import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
+import ru.macstudio.colorpicker.domain.model.StandLighting;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Проверки слоя данных: JSON-маппер, репозиторий, пути, ошибки, немедленная запись. */
@@ -48,8 +49,10 @@ public final class DataSelfTest extends TestSuite {
         test("immediate persistence: each state change is written to JSON at once", this::testImmediatePersist);
         test("JSON main_colors round-trip: 5 roles in order with codes/titles/glyphs, main_color mirrors BACKLIGHT", this::testMainColorsRoundTrip);
         test("JSON migration: legacy main_color fills all 5 roles; partial main_colors fills missing from legacy", this::testMainColorsMigration);
-        test("stand.bin parser: fixture round-trip, bad magic, bad version, truncated, CRC mismatch", this::testStandBinParser);
-        test("stand.bin asset: body, 44 window inserts, 4 sign panels, sane bounds", this::testStandAsset);
+        test("stand.bin parser: v1/v2 fixtures, lighting block, bad magic, bad version, truncated, CRC mismatch",
+                this::testStandBinParser);
+        test("stand.bin asset: materials id 1/50/52..55, 44 windows + 4 sign inserts, lighting 44+96, K<=Kmax",
+                this::testStandAsset);
         test("dock state repository: empty, save, round-trip", this::testDockStateRepository);
     }
 
@@ -650,11 +653,48 @@ public final class DataSelfTest extends TestSuite {
         eq(10.0f, geometry.positions[3], "second vertex x");
         eq(1.0f, geometry.normals[5], "first vertex normal z");
         eq(20.0f, geometry.boundsMax[0], "bounds max x");
+        check(geometry.lighting.isEmpty(), "v1 fixture has empty lighting");
         expectStandFailure(mutate(data, bytes -> bytes[0] = 'X'), "сигнатура");
-        expectStandFailure(mutate(data, bytes -> bytes[4] = 2), "версия");
+        expectStandFailure(mutate(data, bytes -> bytes[4] = 3), "версия");
         expectStandFailure(java.util.Arrays.copyOf(data, data.length - 10), "Контрольная сумма");
         expectStandFailure(mutate(data, bytes -> bytes[bytes.length - 1] ^= 1), "Контрольная сумма");
+
+        byte[] v2 = standV2Fixture();
+        StandGeometry lit = StandBinParser.parse(v2);
+        eq(1, lit.parts.length, "v2 part count");
+        eq(4, lit.ids.length, "v2 vertex count");
+        check(!lit.lighting.isEmpty(), "v2 fixture has lighting");
+        eq(StandLighting.WINDOW_COUNT * 3, lit.lighting.windowLeds.length, "v2 window LED positions");
+        eq(StandLighting.SIGN_LED_COUNT * 3, lit.lighting.signLeds.length, "v2 sign LED positions");
+        eq(StandLighting.SIGN_COUNT, lit.lighting.signStarts.length, "v2 sign starts");
+        eq(StandLighting.SIGN_COUNT, lit.lighting.signCounts.length, "v2 sign counts");
+        eq(StandLighting.RIBBON_STATION_COUNT * 3, lit.lighting.ribbonPoints.length, "v2 ribbon points");
+        eq(StandLighting.RIBBON_STATION_COUNT * 3, lit.lighting.ribbonTangents.length, "v2 ribbon tangents");
+        eq(StandLighting.RIBBON_STATION_COUNT * 3, lit.lighting.ribbonNormals.length, "v2 ribbon normals");
+        eq(StandLighting.NORMALIZED_COUNT * 3, lit.lighting.gains.length, "v2 gains RGB");
+        eq(StandLighting.NORMALIZED_COUNT, lit.lighting.contrast.length, "v2 contrast K");
+        eq(1.5f, lit.lighting.windowLeds[0], "v2 window LED x marker");
+        eq(-2.5f, lit.lighting.signLeds[5], "v2 sign LED marker");
+        eq(0, lit.lighting.signStarts[0], "v2 sign start 0");
+        eq(23, lit.lighting.signCounts[0], "v2 sign count 0");
+        eq(74, lit.lighting.signStarts[3], "v2 sign start 3");
+        eq(22, lit.lighting.signCounts[3], "v2 sign count 3");
+        eq(7.5f, lit.lighting.ribbonPoints[0], "v2 ribbon point marker");
+        eq(-0.6f, lit.lighting.ribbonTangents[2], "v2 ribbon tangent marker");
+        eq(-0.8f, lit.lighting.ribbonNormals[1], "v2 ribbon normal down marker");
+        eq(2.25f, lit.lighting.gains[1], "v2 gain marker");
+        eq(1.25f, lit.lighting.contrast[47], "v2 K marker");
+        expectStandFailure(mutate(v2, bytes -> bytes[0] = 'X'), "сигнатура");
+        expectStandFailure(mutate(v2, bytes -> bytes[4] = 3), "версия");
+        expectStandFailure(mutateWithCrc(v2, bytes -> bytes[v2.length - 4 - STAND_LIGHTING_BYTES] = 'X'),
+                "блок освещения");
+        expectStandFailure(mutate(v2, bytes -> bytes[bytes.length - 1] ^= 1), "Контрольная сумма");
     }
+
+    private static final int STAND_LIGHTING_BYTES = 4 + 5 * 4 + (StandLighting.WINDOW_COUNT * 3
+            + StandLighting.SIGN_LED_COUNT * 3 + StandLighting.RIBBON_STATION_COUNT * 9
+            + StandLighting.NORMALIZED_COUNT * 3 + StandLighting.NORMALIZED_COUNT) * 4
+            + StandLighting.SIGN_COUNT * 2 * 4;
 
     private void testStandAsset() throws IOException {
         StandGeometry geometry;
@@ -665,10 +705,30 @@ public final class DataSelfTest extends TestSuite {
             }
             geometry = StandBinParser.parse(input.readAllBytes());
         }
-        check(geometry.hasPartId(StandGeometry.ID_BODY), "asset has body");
+        eq(64, StandGeometry.ID_COUNT, "id space for materials and synthetic parts");
+        check(geometry.hasPartId(StandGeometry.ID_BODY), "asset has walls id 1");
+        check(geometry.hasPartId(StandGeometry.ID_METAL), "asset has metal body id 50");
         for (int id = StandGeometry.ID_WINDOW_FIRST; id <= StandGeometry.ID_SIGN_LAST; id++) {
             check(geometry.hasPartId(id), "asset has part id " + id);
         }
+        for (int id = StandGeometry.ID_BACKING_FIRST; id <= StandGeometry.ID_BACKING_LAST; id++) {
+            check(geometry.hasPartId(id), "asset has corner backing id " + id);
+        }
+        check(!geometry.hasPartId(StandGeometry.ID_BACKLIGHT), "backlight id has no geometry");
+        check(!geometry.hasPartId(StandGeometry.ID_RIBBON), "ribbon id is synthetic");
+        check(!geometry.hasPartId(StandGeometry.ID_TABLE), "table id is synthetic");
+        boolean signInsertFound = false;
+        boolean oldSignPanelFound = false;
+        for (StandGeometry.Part part : geometry.parts) {
+            if (part.id() == StandGeometry.ID_SIGN_FIRST && part.name().contains("вставка")) {
+                signInsertFound = true;
+            }
+            if (part.name().startsWith("sign_")) {
+                oldSignPanelFound = true;
+            }
+        }
+        check(signInsertFound, "sign id 46 is a 5 mm insert");
+        check(!oldSignPanelFound, "old 8 mm sign panels are replaced by inserts");
         float dx = geometry.boundsMax[0] - geometry.boundsMin[0];
         float dy = geometry.boundsMax[1] - geometry.boundsMin[1];
         float dz = geometry.boundsMax[2] - geometry.boundsMin[2];
@@ -677,14 +737,98 @@ public final class DataSelfTest extends TestSuite {
         check(dy > 120f && dy < 200f, "asset height sane: " + dy);
         check(geometry.ids.length >= 10_000 && geometry.ids.length <= 3_000_000,
                 "vertex count sane: " + geometry.ids.length);
+        StandLighting lighting = geometry.lighting;
+        check(!lighting.isEmpty(), "asset lighting block is present");
+        eq(StandLighting.WINDOW_COUNT * 3, lighting.windowLeds.length, "44 window LED positions");
+        eq(StandLighting.SIGN_LED_COUNT * 3, lighting.signLeds.length, "96 sign LED positions");
+        eq(StandLighting.SIGN_COUNT, lighting.signStarts.length, "4 sign groups");
+        eq(StandLighting.SIGN_COUNT, lighting.signCounts.length, "4 sign group counts");
+        int signSum = 0;
+        for (int s = 0; s < StandLighting.SIGN_COUNT; s++) {
+            check(lighting.signCounts[s] > 0, "sign group not empty: " + s);
+            check(lighting.signStarts[s] >= 0
+                            && lighting.signStarts[s] + lighting.signCounts[s] <= StandLighting.SIGN_LED_COUNT,
+                    "sign group inside 96 positions: " + s);
+            signSum += lighting.signCounts[s];
+        }
+        eq(StandLighting.SIGN_LED_COUNT, signSum, "sign groups cover 96 LEDs");
+        eq(StandLighting.RIBBON_STATION_COUNT * 3, lighting.ribbonPoints.length, "96 ribbon points");
+        eq(StandLighting.RIBBON_STATION_COUNT * 3, lighting.ribbonTangents.length, "96 ribbon tangents");
+        eq(StandLighting.RIBBON_STATION_COUNT * 3, lighting.ribbonNormals.length, "96 ribbon normals");
+        eq(StandLighting.NORMALIZED_COUNT * 3, lighting.gains.length, "48 RGB gain triples");
+        eq(StandLighting.NORMALIZED_COUNT, lighting.contrast.length, "48 K values");
+        for (int item = 0; item < StandLighting.NORMALIZED_COUNT; item++) {
+            check(Float.isFinite(lighting.contrast[item]) && lighting.contrast[item] > 0f
+                            && lighting.contrast[item] <= 2.5f,
+                    "K within K_max 2.5 at " + item + ": " + lighting.contrast[item]);
+            for (int channel = 0; channel < 3; channel++) {
+                float gain = lighting.gains[item * 3 + channel];
+                check(Float.isFinite(gain) && gain > 0f, "gain positive at " + item + " channel " + channel);
+            }
+        }
+        for (int station = 0; station < StandLighting.RIBBON_STATION_COUNT; station++) {
+            float ny = lighting.ribbonNormals[station * 3 + 1];
+            check(ny < 0f, "ribbon normal points down at station " + station + ": " + ny);
+            float tx = lighting.ribbonTangents[station * 3];
+            float tz = lighting.ribbonTangents[station * 3 + 2];
+            check(Math.abs(Math.sqrt(tx * tx + tz * tz) - 1f) < 0.02f,
+                    "ribbon tangent is horizontal unit at station " + station);
+        }
     }
 
     private static byte[] standFixture() {
+        return withCrc(standBody(1, false));
+    }
+
+    private static byte[] standV2Fixture() {
+        java.nio.ByteBuffer light = java.nio.ByteBuffer.allocate(STAND_LIGHTING_BYTES)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        light.put("LGT2".getBytes(StandardCharsets.US_ASCII));
+        light.putInt(StandLighting.WINDOW_COUNT).putInt(StandLighting.SIGN_COUNT)
+                .putInt(StandLighting.SIGN_LED_COUNT).putInt(StandLighting.RIBBON_STATION_COUNT)
+                .putInt(StandLighting.NORMALIZED_COUNT);
+        for (int i = 0; i < StandLighting.WINDOW_COUNT * 3; i++) {
+            light.putFloat(i == 0 ? 1.5f : 0f);
+        }
+        int[] starts = {0, 23, 52, 74};
+        int[] counts = {23, 29, 22, 22};
+        for (int value : starts) {
+            light.putInt(value);
+        }
+        for (int value : counts) {
+            light.putInt(value);
+        }
+        for (int i = 0; i < StandLighting.SIGN_LED_COUNT * 3; i++) {
+            light.putFloat(i == 5 ? -2.5f : 0f);
+        }
+        for (int i = 0; i < StandLighting.RIBBON_STATION_COUNT * 3; i++) {
+            light.putFloat(i == 0 ? 7.5f : 0f);
+        }
+        for (int i = 0; i < StandLighting.RIBBON_STATION_COUNT * 3; i++) {
+            light.putFloat(i == 2 ? -0.6f : 0f);
+        }
+        for (int i = 0; i < StandLighting.RIBBON_STATION_COUNT * 3; i++) {
+            light.putFloat(i == 1 ? -0.8f : 0f);
+        }
+        for (int i = 0; i < StandLighting.NORMALIZED_COUNT * 3; i++) {
+            light.putFloat(i == 1 ? 2.25f : 1f);
+        }
+        for (int i = 0; i < StandLighting.NORMALIZED_COUNT; i++) {
+            light.putFloat(i == 47 ? 1.25f : 1f);
+        }
+        byte[] body = standBody(2, true);
+        byte[] all = java.util.Arrays.copyOf(body, body.length + STAND_LIGHTING_BYTES);
+        light.flip();
+        light.get(all, body.length, STAND_LIGHTING_BYTES);
+        return withCrc(all);
+    }
+
+    private static byte[] standBody(int version, boolean thenLighting) {
         String name = "window_01";
         java.nio.ByteBuffer head = java.nio.ByteBuffer
                 .allocate(44 + 22 + name.length() + 4 * 28 + 6 * 4)
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        head.put("MCS1".getBytes(StandardCharsets.US_ASCII)).putShort((short) 1).putShort((short) 0);
+        head.put("MCS1".getBytes(StandardCharsets.US_ASCII)).putShort((short) version).putShort((short) 0);
         head.putInt(1).putInt(4).putInt(6);
         head.putFloat(0f).putFloat(0f).putFloat(0f).putFloat(20f).putFloat(10f).putFloat(20f);
         head.putShort((short) name.length()).put(name.getBytes(StandardCharsets.UTF_8));
@@ -701,9 +845,13 @@ public final class DataSelfTest extends TestSuite {
         head.flip();
         byte[] body = new byte[head.remaining()];
         head.get(body);
+        return body;
+    }
+
+    private static byte[] withCrc(byte[] payload) {
         java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-        crc.update(body);
-        byte[] all = java.util.Arrays.copyOf(body, body.length + 4);
+        crc.update(payload);
+        byte[] all = java.util.Arrays.copyOf(payload, payload.length + 4);
         java.nio.ByteBuffer.wrap(all, all.length - 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 .putInt((int) crc.getValue());
         return all;
@@ -713,6 +861,12 @@ public final class DataSelfTest extends TestSuite {
         byte[] copy = data.clone();
         change.accept(copy);
         return copy;
+    }
+
+    private static byte[] mutateWithCrc(byte[] data, java.util.function.Consumer<byte[]> change) {
+        byte[] copy = data.clone();
+        change.accept(copy);
+        return withCrc(java.util.Arrays.copyOf(copy, copy.length - 4));
     }
 
     private static void expectStandFailure(byte[] data, String text) {
