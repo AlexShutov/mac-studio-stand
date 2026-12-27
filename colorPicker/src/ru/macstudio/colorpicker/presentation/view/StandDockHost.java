@@ -135,7 +135,6 @@ public final class StandDockHost extends JPanel {
         if (docked || window == null) {
             return;
         }
-        persist();
         window.setVisible(false);
         window.remove(view);
         docked = true;
@@ -143,6 +142,7 @@ public final class StandDockHost extends JPanel {
         controls.setDocked(true);
         cards.show(this, "view");
         panel.setActive(true);
+        persist();
         revalidate();
         repaint();
     }
