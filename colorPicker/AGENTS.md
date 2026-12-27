@@ -20,6 +20,7 @@
   [`TESTING.md`](TESTING.md), [`BUILD.md`](BUILD.md), отчёт `..\_architecture_ref\ОТЧЕТ.md`,
   референс `..\ref_jylos` (MIT).
 - Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
+- Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — `tools/fetch_libs.py`; спецификация — в папке планов `*-stand-vis-*`.
 - Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` (+ исключение `domain.exception.StandGeometryException`), панели — `presentation.view.StandRenderPanel`/`StandPlaceholderPanel`, CLI-режимы — `app.StandPosterRunner`/`StandSpikeRunner`/`StandTestGeometry`.
 
 ## 1. Архитектура в одном абзаце
@@ -58,6 +59,8 @@
 - `presentation` импортирует `data.*` (конкретные репозитории создаются только в корне/app).
 - Слой `domain` или `data` вызывает `System.out`/`System.err` для бизнес-логики
   (допустимо только в CLI/точке входа и в `testing`).
+- `presentation` не вызывает `System.out`/`System.err` даже в комментариях (guard проверяет
+  текстовое вхождение); GL-вызовы и LibGDX — в `presentation.render`.
 - Пакетная сборка wildcard-импортов (`import ...*;`) запрещена; один public top-level
   класс на файл, имя файла = имени класса.
 
@@ -76,6 +79,9 @@
 | `*Repository`, `*Source`, `*Mapper`, `Json` | `data.*` | адаптер к файлам/JSON/встроенным данным |
 | `*Controller` | `presentation.controller` | обработка действий пользователя, вызов сервисов, обновление view-model; не содержит Swing-виджетов и не строит UI |
 | `*ViewModel`, `*ViewState`, `StatusMessage`, `ColorInputParser`, `RussianPlural` | `presentation.controller` | презентационная логика без Swing (тестируется headless) |
+| `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Fbo` (`StandTargets` — `*Targets`), `*Listener`, `*Logger` | `presentation.render` | рендер LibGDX/LWJGL: движок, сцена, шейдеры, меш, цели кадра, колбэки и лог движка |
+| `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` | `presentation.controller` | логика визуализации без Swing/GL: камера, тонмаппинг, команды движка, состояние вращения, кнопки и view-state |
+| `*Host`, `*Window` | `presentation.view` | хосты и отдельные окна Swing (пристыковка/отстыковка визуализации) |
 | `*View`, `*Frame`, `*Panel`, `*Card`, `*Bar`, `*Factory` | `presentation.view` | Swing-окно/панель/карточка/диалог |
 | кнопки, свотчи, плитки, layout-панели, `*Container`, `*Strategy`, `*Layout` | `presentation.view.component` | переиспользуемые визуальные элементы и политики раскладки (один public-класс на файл): `ColorGridContainer`, `ColorSequence`, `MainColorsContainer`, `SelectedColorsPanel`, `AdaptiveColorsLayout`, `ColumnStrategy`/`WidthColumnsStrategy`/`FixedColumnsStrategy`, `ColorsOrientationStrategy`/`CapacityOrientationStrategy` |
 | `*Theme`, `PaintUtils` | `presentation.theme` / `presentation.view.component` | тема, шрифты, отрисовка; адаптация домен-цвета к типам Swing |
@@ -231,3 +237,6 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 7. Изменения не затрагивают чужие файлы/папки без необходимости.
 8. Коммит (если разрешён задачей) — короткий, в стиле проекта
    (`refactor:`, `feat:`, `fix:`, `test:`, `docs:`), один смысловой шаг.
+9. Git: работа в ветке задачи от `main` (`feat/t...`), коммит и `git push origin <ветка>` на каждый
+   осмысленный шаг, после приёмки — merge `--no-ff` в `main`; каждый дефект — строка в журнале багов
+   `docs/BUGS.md`.

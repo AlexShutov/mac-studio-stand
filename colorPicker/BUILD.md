@@ -26,7 +26,7 @@
 - Если добавляете ресурсы (например, JSON-файл палитры), учтите, что скрипты копируют только
   классы (и `assets/`, если папка есть); подключение ресурсов потребует правки обоих скриптов и проверки.
 
-## Внешние зависимости
+## Внешние зависимости и ассет
 
 | Jar | Версия | Лицензия | Назначение |
 |---|---|---|---|
@@ -40,11 +40,27 @@
 | lwjgl-opengl-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | вызовы OpenGL |
 | lwjgl-openal-3.3.3.jar | 3.3.3 | BSD-3-Clause | только классы (аудио выключено), нативы не нужны |
 
-Загрузка и проверка сумм: `python tools\fetch_libs.py` (закреплено в `tools/libs.lock`).
-Сборка fat-jar с нативами: `tools/build_step.ps1` (вызывается из `build.bat`); в `build.sh` — тот же
-алгоритм. Нативы включают **Windows (x64)** и **macOS arm64** (Apple Silicon).
+Таблица совпадает с `lib/README.md`; лицензии лежат в `lib/` (`LICENSE-FlatLaf-Apache-2.0.txt`,
+`LICENSE-libGDX-Apache-2.0.txt`, `LICENSE-LWJGL-BSD-3-Clause.txt`, `NOTICE-FlatLaf.txt`), при сборке
+они копируются в fat-jar в `META-INF/` (`META-INF/LICENSE*`, `META-INF/NOTICE*`).
+
+Загрузка и проверка сумм: `python tools\fetch_libs.py` (закреплено в `tools/libs.lock`; одна команда
+скачивает и проверяет весь список jar визуализации и лицензии).
+
+Ассет геометрии `assets/stand.bin` (+ метаданные `assets/stand_meta.json`) собирается скриптом
+`python tools\build_stand_bin.py`: вход — STL деталей проекта (`thingiverse\.stl\`,
+`вырезы на боковой поверхности\`), выход — бинарный ассет формата MCS1 в `assets\stand.bin` и
+`assets\stand_meta.json` (части, вершины, треугольники, габарит, хеши исходных STL); сборка
+детерминирована по геометрии. Ассет упаковывается в fat-jar (папка `assets/`), при запуске читается
+из classpath как `/assets/stand.bin`; при отсутствии ассета панель показывает заглушку.
+
+Сборка идёт через `build.bat` → `tools/build_step.ps1` (или `build.sh` — тот же алгоритм):
+javac `--release 17 -encoding UTF-8` с `-cp lib\*`, распаковка всех jar из `lib/` в один fat-jar с
+проверкой дублей, добавление классов, лицензий и манифеста. Нативы включают **Windows (x64)** и
+**macOS arm64** (Apple Silicon) и лежат внутри jar.
 Нативы mac x64 не включаются: у LWJGL файлы разных платформ называются одинаково, в одном jar возможна только одна
-архитектура macOS. Поддерживается Apple Silicon (arm64). Точный перечень jar и лицензий — в `lib/README.md` и `lib/`.
+архитектура macOS. Intel Mac не поддерживается; поддерживается Apple Silicon (arm64). Точный перечень
+jar и лицензий — в `lib/README.md` и `lib/`.
 
 ## Обязательная проверка после изменений
 
