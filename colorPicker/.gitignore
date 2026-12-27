@@ -1,0 +1,7 @@
+runtime/
+color-picker.jar
+colors.json
+Снимок экрана*.png
+*.class
+Thumbs.db
+.DS_Store

@@ -1,0 +1,170 @@
+package ru.macstudio.colorpicker.presentation.view;
+
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.swing.BorderFactory;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+
+import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
+import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
+import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
+
+/**
+ * Карточка «Палитра проекта» и одновременно вью-пикер ({@link ColorPicker}): в колонке таблиц
+ * растягивается на всю её ширину (та же ширина, что у списка выбранных цветов), а сетка свотчей
+ * перестраивает число колонок под ширину: узкая карточка 206 px — 3 колонки, широкая ~800 px —
+ * 12–13 колонок (24 пресета в 2 ряда). Клик по пресету излучает цвет через общий контракт
+ * ColorPicker, поэтому меняется тот же текущий редактируемый слот, что и у прямоугольного/hex-
+ * пикеров; пресеты палитры неизменяемы.
+ */
+public final class PaletteCard extends CardPanel implements ColorPicker {
+
+    private static final int COLUMNS = 3;
+    private static final int SWATCH = PaletteSwatch.SIZE;
+    private static final int GAP = 6;
+    private static final int PADDING = 10;
+    private static final int SCROLLBAR_WIDTH = 12;
+    private static final int TITLE_GAP = 8;
+    private static final int FALLBACK_WIDTH = 792;
+    /** Базовая узкая ширина полосы (3 свотча в ряд) — минимальный ориентир карточки. */
+    public static final int CARD_WIDTH = PADDING * 2 + COLUMNS * SWATCH + (COLUMNS - 1) * GAP + SCROLLBAR_WIDTH;
+
+    private final List<AppColor> presets;
+    private final List<PaletteSwatch> swatches = new ArrayList<>();
+    private final JLabel title;
+    private final JPanel grid;
+    private int gridColumns = COLUMNS;
+    private Listener onChange;
+    private AppColor selectedColor;
+    private HsvColor selectedHsv;
+
+    public PaletteCard(List<AppColor> presets) {
+        super(new BorderLayout());
+        this.presets = presets == null ? List.of() : List.copyOf(presets);
+        if (!this.presets.isEmpty()) {
+            AppColor first = this.presets.get(0);
+            selectedColor = first;
+            selectedHsv = HsvColor.fromRgb(first.r, first.g, first.b);
+        }
+
+        JPanel inner = new JPanel(new BorderLayout(0, TITLE_GAP));
+        inner.setOpaque(false);
+        inner.setBorder(BorderFactory.createEmptyBorder(PADDING, PADDING, PADDING, PADDING));
+        title = new JLabel("Палитра проекта");
+        title.setFont(UiTheme.font(Font.BOLD, 15));
+        title.setForeground(UiTheme.TEXT);
+        inner.add(title, BorderLayout.NORTH);
+
+        grid = new JPanel(new GridLayout(0, COLUMNS, GAP, GAP));
+        grid.setOpaque(false);
+        for (AppColor c : this.presets) {
+            PaletteSwatch swatch = new PaletteSwatch(c, () -> pickPreset(c));
+            swatches.add(swatch);
+            grid.add(swatch);
+        }
+        JScrollPane paletteScroll = new JScrollPane(new PaletteStrip(grid),
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        paletteScroll.setBorder(BorderFactory.createEmptyBorder());
+        paletteScroll.setOpaque(false);
+        paletteScroll.getViewport().setOpaque(false);
+        paletteScroll.getVerticalScrollBar().setUnitIncrement(18);
+        paletteScroll.getVerticalScrollBar().setBlockIncrement(120);
+        inner.add(paletteScroll, BorderLayout.CENTER);
+        add(inner, BorderLayout.CENTER);
+    }
+
+    /** Число колонок сетки для заданной ширины карточки: не меньше 3, дальше по ширине. */
+    public static int columnsFor(int width) {
+        int inner = Math.max(COLUMNS * SWATCH + (COLUMNS - 1) * GAP,
+                Math.max(0, width) - PADDING * 2 - SCROLLBAR_WIDTH);
+        return Math.max(COLUMNS, (inner + GAP) / (SWATCH + GAP));
+    }
+
+    /** Ширина карточки фиксирована как ориентир, высота — по числу рядов сетки для текущей ширины. */
+    @Override
+    public Dimension getPreferredSize() {
+        int width = getWidth() > 0 ? getWidth() : FALLBACK_WIDTH;
+        int columns = columnsFor(width);
+        int count = Math.max(1, presets.size());
+        int rows = (count + columns - 1) / columns;
+        int gridHeight = rows * SWATCH + Math.max(0, rows - 1) * GAP;
+        int height = PADDING * 2 + title.getPreferredSize().height + TITLE_GAP + gridHeight;
+        return new Dimension(CARD_WIDTH, Math.max(100, height));
+    }
+
+    @Override
+    public void doLayout() {
+        applyColumns();
+        super.doLayout();
+    }
+
+    private void applyColumns() {
+        int width = getWidth() > 0 ? getWidth() : FALLBACK_WIDTH;
+        int columns = columnsFor(width);
+        if (columns != gridColumns) {
+            gridColumns = columns;
+            grid.setLayout(new GridLayout(0, columns, GAP, GAP));
+            grid.revalidate();
+        }
+    }
+
+    private void pickPreset(AppColor color) {
+        if (color == null) {
+            return;
+        }
+        HsvColor hsv = HsvColor.fromRgb(color.r, color.g, color.b);
+        selectedColor = color;
+        selectedHsv = hsv;
+        if (onChange != null) {
+            onChange.colorChanged(color, hsv);
+        }
+    }
+
+    @Override
+    public JComponent component() {
+        return this;
+    }
+
+    @Override
+    public void showColor(HsvColor hsv) {
+        if (hsv == null) {
+            return;
+        }
+        selectedHsv = hsv;
+        int[] rgb = hsv.toRgb();
+        AppColor match = null;
+        for (AppColor p : presets) {
+            if (p.r == rgb[0] && p.g == rgb[1] && p.b == rgb[2]) {
+                match = p;
+                break;
+            }
+        }
+        selectedColor = match != null ? match : AppColor.rgb(rgb[0], rgb[1], rgb[2]);
+    }
+
+    @Override
+    public void setOnColorChanged(Listener listener) {
+        this.onChange = listener;
+    }
+
+    @Override
+    public AppColor selectedColor() {
+        return selectedColor;
+    }
+
+    @Override
+    public HsvColor selectedHsv() {
+        return selectedHsv;
+    }
+}

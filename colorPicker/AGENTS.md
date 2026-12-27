@@ -1,0 +1,393 @@
+# AGENTS.md — правила для агента-разработчика (Java 17 + Swing, слоистая архитектура)
+
+Этот файл — домен-независимый контракт для автоматических агентов и людей.
+Он описывает **как** менять код, а не **что** делает приложение. Доменные правила
+и формат данных описаны в коде и [`README.md`](README.md).
+
+## 0. Проект и рабочая папка
+
+- Рабочая папка приложения: `colorPicker` (проект `C:\Users\HOME_PC\Documents\мои чертежи\мак студио подставка-фильтр\colorPicker`).
+- Пакет: `ru.macstudio.colorpicker`, точка входа `ColorPickerApp` (остаётся в корне,
+  `Main-Class` fat-jar не менять).
+- Сборка: из папки `colorPicker` — `cmd /c build.bat` (или `build.sh`); тесты —
+  `.\runtime\bin\java.exe "-Djava.awt.headless=true" -jar "color-picker.jar" --test`;
+  GUI-смоук — `.\runtime\bin\java.exe -jar "color-picker.jar" --out "<временный путь>"`.
+- Соседние папки `ref_jylos` (клон RGiskard7/jylos) и `_architecture_ref` — **только чтение**;
+  работа идёт только внутри `colorPicker`. Реальный пользовательский `colors.json` тестами
+  и смоуками не трогать (использовать `--out` во временный путь). `runtime/`, `color-picker.jar`,
+  `colors.json` не коммитить.
+- Каркас и обоснование архитектуры: [`ARCHITECTURE.md`](ARCHITECTURE.md),
+  [`TESTING.md`](TESTING.md), [`BUILD.md`](BUILD.md), отчёт `..\_architecture_ref\ОТЧЕТ.md`,
+  референс `..\ref_jylos` (MIT).
+- Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
+- Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — `tools/fetch_libs.py`; спецификация — в папке планов `*-stand-vis-*`.
+- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`, пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
+
+## 1. Архитектура в одном абзаце
+
+Приложение делится на три слоя и одну точку сборки:
+
+- `domain` — модель, бизнес-правила, use-case'ы и **порты** (интерфейсы). Не знает
+  о Swing, AWT, FlatLaf, файлах, JSON и конкретных хранилищах.
+- `data` — адаптеры к внешнему миру: реализация портов (файлы/JSON/встроенные
+  наборы данных), маппинг DTO ↔ домен. Не знает о presentation.
+- `presentation` — Swing/Java2D: окна, панели, компоненты, контроллер,
+  view-model (снимок состояния для отрисовки), тема. Не знает о `data.*`
+  и не делает файловый ввод-вывод.
+- Корневой класс запуска (`ColorPickerApp`) и пакет `app` — **composition root / CLI**:
+  единственное место, где создаются конкретные `data`-реализации и вручную связываются
+  с доменом и presentation (constructor injection, без DI-фреймворков и без синглтонов).
+
+Подробности и схема зависимостей: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+Правила тестов: [`TESTING.md`](TESTING.md). Сборка: [`BUILD.md`](BUILD.md).
+
+## 2. Направления зависимостей (проверяются guard-тестом)
+
+Разрешено:
+
+- `domain` → только JDK (`java.util`, `java.time`, `java.lang`, `java.math`…).
+- `data` → `domain` (модели и порты) + JDK I/O/JSON-утилиты внутри `data`.
+- `presentation` → `domain` + собственные классы `presentation`.
+- Корневой `ColorPickerApp` и `app` (CLI/composition) → `domain`, `data`, `presentation`, `testing`.
+- `testing` → любые слои (только тесты).
+
+Запрещено:
+
+- `domain` импортирует `javax.swing.*`, `java.awt.*`, `com.formdev.*`,
+  `java.nio.file.*`, `java.io.*`, `data.*`, `presentation.*`.
+- `data` импортирует `presentation.*`, `javax.swing.*`, `java.awt.*`, `com.formdev.*`.
+- `presentation` импортирует `data.*` (конкретные репозитории создаются только в корне/app).
+- Слой `domain` или `data` вызывает `System.out`/`System.err` для бизнес-логики
+  (допустимо только в CLI/точке входа и в `testing`).
+- `presentation` не вызывает `System.out`/`System.err` даже в комментариях (guard проверяет
+  текстовое вхождение); GL-вызовы и LibGDX — в `presentation.render`.
+- Пакетная сборка wildcard-импортов (`import ...*;`) запрещена; один public top-level
+  класс на файл, имя файла = имени класса.
+
+Если правило нарушено — исправляй архитектуру (перенеси зависимость за порт),
+а не ослабляй guard-тест (`testing.ArchitectureGuard`).
+
+## 3. Именование ролей (единый словарь)
+
+| Роль | Где лежит | Что означает |
+|------|-----------|--------------|
+| `*App`, `*Launcher` | корень | точка входа и ручная сборка зависимостей |
+| `Cli*` | `app` | разбор аргументов и CLI-режимы (`--test`, `--example`, `--help`) |
+| `*Model`, `*Value`, `*State`, `*Entry`, `*Color`, `*Role` | `domain.model` | неизменяемые значения и агрегаты состояния (`MainColorRole` — 5 основных ролей-цветов) |
+| `*Service`, `*Policy`, `*UseCase` | `domain.service` | бизнес-правила и сценарии использования |
+| `*Repository`, `*Source`, `*Port` | `domain.port` | интерфейс-порт, реализуемый в `data` |
+| `*Repository`, `*Source`, `*Mapper`, `Json` | `data.*` | адаптер к файлам/JSON/встроенным данным |
+| `*Controller` | `presentation.controller` | обработка действий пользователя, вызов сервисов, обновление view-model; не содержит Swing-виджетов и не строит UI |
+| `*ViewModel`, `*ViewState`, `StatusMessage`, `ColorInputParser`, `RussianPlural` | `presentation.controller` | презентационная логика без Swing (тестируется headless) |
+| `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Fbo` (`StandTargets` — `*Targets`), `*Listener`, `*Logger` | `presentation.render` | рендер LibGDX/LWJGL: движок, сцена, шейдеры, меш, цели кадра, колбэки и лог движка |
+| `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` | `presentation.controller` | логика визуализации без Swing/GL: камера, тонмаппинг, команды движка, состояние вращения, кнопки и view-state |
+| `*Host`, `*Window` | `presentation.view` | хосты и отдельные окна Swing (пристыковка/отстыковка визуализации) |
+| `*View`, `*Frame`, `*Panel`, `*Card`, `*Bar`, `*Factory` | `presentation.view` | Swing-окно/панель/карточка/диалог |
+| кнопки, свотчи, плитки, layout-панели, `*Container`, `*Strategy`, `*Layout` | `presentation.view.component` | переиспользуемые визуальные элементы и политики раскладки (один public-класс на файл): `ColorGridContainer`, `ColorSequence`, `MainColorsContainer`, `SelectedColorsPanel`, `AdaptiveColorsLayout`, `ColumnStrategy`/`WidthColumnsStrategy`/`FixedColumnsStrategy`, `ColorsOrientationStrategy`/`CapacityOrientationStrategy` |
+| `*Theme`, `PaintUtils` | `presentation.theme` / `presentation.view.component` | тема, шрифты, отрисовка; адаптация домен-цвета к типам Swing |
+| `*Test` / `SelfTest` / `ArchitectureGuard` | `testing` | самопроверки без GUI |
+
+Правила имён:
+
+- Один публичный top-level класс на файл; имя файла = имени класса.
+- Утилитарные классы без состояния — `final` с приватным конструктором.
+- Не плодите суффиксы без роли (`*Helper`, `*Utils`, `*Manager`) — выбирайте
+  конкретную роль из таблицы выше.
+- Исключения домена/данных — unchecked (`RuntimeException`), с осмысленным
+  сообщением и причиной (`cause`), если она есть.
+- Комментарии и Javadoc — по делу, на русском (как в проекте); не пересказывайте
+  очевидный код.
+
+## 4. SOLID и границы ответственности
+
+- **SRP.** Один класс — одна причина изменения. Если класс описывается словами
+  «и … и …», разделяйте. Окно не должно знать формат файла; компонент не должен
+  знать правила нумерации; репозиторий не должен форматировать текст статуса.
+- **OCP/LSP.** Новые варианты поведения добавляйте через порт/стратегию/новый
+  адаптер, а не через `switch` по типам в контроллере.
+- **ISP.** Порты маленькие и тематические: сохранение состояния,
+  источник справочных данных и т. п. — разные интерфейсы, а не один «бог-порт».
+- **DIP.** Сервисы и контроллер зависят от интерфейсов/моделей домена;
+  конкретные адаптеры и Swing-окно подставляет composition root.
+
+God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) разбирайте по
+разделам: построение окна → отдельные view/панели; логика действий →
+контроллер/сервис; общие визуальные примитивы → отдельные компоненты.
+
+## 5. Внедрение зависимостей и состояние
+
+- Только constructor injection. Поля `static` для сервисов/репозиториев и
+  глобальные синглтоны запрещены (кроме чистой математики/констант).
+- Compose root создаёт цепочку один раз:
+  `OutputPathResolver → JsonColorStateRepository → PaletteService → ColorSelectionService → ColorPickerController → ColorPickerFrame`.
+- Контроллер общается с окном через узкий интерфейс `ColorPickerView` (методы отрисовки),
+  окно не вызывает сервисы домена напрямую и не мутирует домен.
+- Состояние выбора живёт в домене (агрегат `ColorState` + `SwatchSelection`: `NONE`/`MAIN(role)`/
+  `SMALL`/`NEW`), а не в полях виджетов. `ColorState` хранит **5 основных цветов-ролей** `MainColorRole`
+  в фиксированном порядке (`BACKLIGHT` «Нижняя подсветка» `↓`, `INFINITY` «Бесконечность» `∞`,
+  `CLOSED_DOUBLE_INTEGRAL` «Замкнутый двойной интеграл» `∯`, `LAPLACIAN` «Лапласиан» `∇²`,
+  `PARTIAL_DERIVATIVE` «Частная производная» `∂`): `getMainColors()`/`getMainColor(role)`/
+  `setMainColor(role, color)`; совместимые `ColorState(AppColor)` и `getMainColor()`/`setMainColor(AppColor)`
+  работают с активной ролью (по умолчанию `BACKLIGHT`). Выбор `MAIN(role)` запоминает роль как активную;
+  переход в `SMALL`/`NEW` и отмена в `NONE` возвращают правку к последней выбранной роли (по умолчанию
+  `BACKLIGHT`). Единственный стейт редактируемого цвета — `editedColor`/`hsv` контроллера/домена; оба
+  пикера только отображают переданный HSV и излучают события пользователя. Выбранный слот — цель правки:
+  `NONE`/`MAIN(role)` правят цвет активной основной роли (только эту роль), `SMALL` — только элемент
+  `selectedColors[index]`, `NEW` — временный pending-цвет нового пустого слота (не сериализуется до
+  коммита; при пустом списке начальный pending берётся от цвета активной роли, при непустом — от
+  последнего элемента списка). Кнопка «Добавить в список» добавляет цвет активной основной роли.
+  Резервное назначение 44 окон при пустом списке — цвет роли `BACKLIGHT`. Виджеты лишь передают
+  роли/индексы/события; сервис `editSelectedSlot` возвращает `SlotEdit` с целью `MAIN`+`mainRole`/
+  `SELECTED`+индекс/`PENDING`.
+- Контракт вью-пикера — публичный интерфейс `presentation.view.component.ColorPicker`
+  (`component()`, `showColor(HsvColor)` без события, `setOnColorChanged(Listener)` с
+  `Listener.colorChanged(AppColor, HsvColor)`, `selectedColor()`, `selectedHsv()`). Оба пикера —
+  honeycomb `HexagonalColorPicker` (300×204: 61 цветная ячейка HSL текущего hue, hue-полоса 24
+  гексагональных ячеек 3×8 шаг 15°, серый ряд 6, превью-шестиугольник, ICE-маркеры, клик/драг) и
+  адаптивный прямоугольный `ColorPickerPanel` (минимум 230×166, растягивается по ширине, высота постоянна 166; SV 200×150 растёт по ширине, Hue 22×150) и `PaletteCard` — реализуют
+  интерфейс. `ColorPickerCard` держит оба как `ColorPicker` (WEST hex, CENTER rect, EAST поля),
+  подписывает на один колбэк контроллера и передаёт обоим один и тот же `vm.hsv()` в `showEditedColor`.
+  HSL-математика hex-сетки — чистый доменный класс `domain.model.HslColor` (без Swing/IO).
+  `PaletteCard` тоже реализует `ColorPicker` и подписана на `onPaletteColorPicked`; клик палитры
+  меняет тот же текущий выбранный слот, что и пикеры, без сброса выделения.
+- Интерфейс адаптивный: при растягивании окна по ширине растёт только прямоугольный пикер; hex
+  (300×204), EAST-превью/поля (232), HEX-поле (116×40) и кнопка (196×40) постоянны. По вертикали
+  размеры постоянны (карточки не растягиваются; hex в BoxLayout.Y-обёртке 300×204, rect 166/SV 150,
+  EAST 84/110). Минимум окна: фактические декорации фиксируются при создании после `pack()`
+  (14×38, `decorationWidth/Height`), ширина контента = max(pref `center`/`header`) = 1076, высота
+  preferred корня после `root.validate()` на этой ширине — 918 для wide-ролей → стартовое окно
+  1480×956 и `setMinimumSize(1090×956)` ДО показа окна (для 5 ролей карточка списка выросла на 86 px:
+  было тело 66 → стало 152). После показа `ComponentListener`/`render` пересчитывают минимум от
+  текущего preferred-размера корня: в wide минимальная высота 956, при переходе ролей в vertical
+  (высота ролей 260 → карточка 322) и переносах списка минимум растёт (до 1064 для 260), при очистке
+  возвращается к 956; меньше минимума окно не сжимается. Прежняя формула декораций
+  `height окна − height корня` во время динамического роста давала раздувание минимума — исправлено.
+- Слоты выбранных цветов: отрисовка и механизмы выбора одного слота (цвет, глиф роли, ICE-обводка,
+  hover, ЛКМ/клавиши/ПКМ, hit-test половин `x < width/2` и `x >= width/2`) — в одном классе `ColorSlot`
+  (`MAIN(role)` 64×44 / `SECONDARY` 64×44 / `EMPTY` 64×44; прежний большой слот 96×66 удалён).
+  Все три вида используют один общий грид-контейнер `ColorGridContainer` (Composite + Template
+  Method: wrap-grid 64×44 с шагами 8/10, высота wrap_content при resize; Strategy колонок
+  `ColumnStrategy`: `WidthColumnsStrategy` у `ColorSequence`, `FixedColumnsStrategy` у
+  `MainColorsContainer`). `MainColorsContainer`: 5 ролевых слотов, wide — 2 колонки × 3 ряда
+  (2+2+1, 136×152), vertical — 1 колонка × 5 рядов (64×260); клик по слоту — `MAIN(role)` и ICE
+  только на этой роли. `SelectedColorsCard` держит композит верхнего уровня `SelectedColorsPanel`
+  (слева основные роли, через зазор 19 px справа `ColorSequence`; высота тела max(mainH, seqH));
+  `AdaptiveColorsLayout` + `ColorsOrientationStrategy`/`CapacityOrientationStrategy`: при
+  `slots > colsWide = max(1,(contentWidth−136−19+8)/72)` роли переходят в vertical (отдают ширину
+  списку), при `slots ≤ colsWide` возвращаются в wide; порог не зависит от текущей ориентации —
+  осцилляции нет. Пустой `ColorSlot` всегда последний в `ColorSequence` (даже при пустом списке) и
+  работает в два шага: в покое серый с обводкой, клик выбирает `NEW` (начальный pending-цвет —
+  последний элемент списка, иначе цвет активной основной роли, по умолчанию `BACKLIGHT`; без
+  добавления и записи файла); в pending слот разделён вертикально — левая половина окрашена
+  pending-цветом и обновляется вживую, правая серая, ICE-обводка выделения; ЛКМ по левой половине/
+  Enter/Space коммитит pending-цвет в конец списка (дубликаты разрешены) с выделением нового слота
+  `SMALL` и немедленным сохранением; ЛКМ по правой половине/Esc отменяет (`NONE`). Pending сбрасывается
+  при клике по основному слоту любой роли/другому слоту, кнопке «Добавить в список», перемещении,
+  удалении и очистке; клик по палитре — обычный ColorPicker и меняет текущий выбранный слот (включая
+  pending), не сбрасывая выделение. `ColorSequence` переносит слоты по строкам (высота по содержимому);
+  pending-split раскладку не меняет. Паттерны GoF: Composite, Strategy, Template Method, State,
+  Adapter (`ColorPicker`), Observer (listener-колбэки) — подробно в ARCHITECTURE/README.
+- Swing-виджеты и таймеры меняются только в EDT (`SwingUtilities.invokeLater`).
+- Сохранение — немедленное, синхронное, через сервис/порт репозитория при каждом изменении
+  состояния (без кнопки сохранения, таймеров и `dirty`); ошибки ловятся на границе
+  presentation и показываются в статусе, не «глотаются» молча.
+- Назначение цветов окнам 1–44 показывается карточкой `AssignmentCard` (`SHOW_ASSIGNMENT=true`),
+  обновляется из view-model; модель/сервис назначения — в домене.
+
+## 6. Тесты (самописный SelfTest, без JUnit)
+
+- Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
+- Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
+  `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 73 проверки: 21 доменная, 13 данных —
+  включая парсер `stand.bin` на фикстуре и настоящий ассет из jar, 33 presentation — включая
+  тонмаппинг, камеру, view-state визуализации, маппинг кнопок, направление перетаскивания мышью,
+  размер кадра HiDPI/предел 5 Мп/MSAA и репозиторий дока, 6 ArchitectureGuard; PASS 73/73).
+- Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
+  контракт `ColorPicker`, клики обоих пикеров и единый стейт, pending-новый слот и его hit-test
+  половин, перенос `ColorSequence` с 30 цветами + пустым слотом, 5 ролей `MainColorRole` и
+  независимую правку ролей, JSON `main_colors` + legacy-миграцию, общий `ColorGridContainer`,
+  wide/vertical `MainColorsContainer`, порог адаптации координатора без осцилляции).
+- Проверяйте наблюдаемый результат (значение, файл на диске, итоговое состояние),
+  а не факт вызова метода. Нижние границы тоже проверяйте (`size >= 1`, а не только `size < N`).
+- Тесты изолированы: временные каталоги, не пишут в реальный `colors.json`.
+- Guard-тест (`testing.ArchitectureGuard`) проверяет запреты импортов, один public-класс
+  на файл, отсутствие wildcard-импортов и статических сервисов.
+- Подробный протокол — в [`TESTING.md`](TESTING.md).
+
+## 7. Сборка и запуск
+
+- Проект собирается скриптом `build.bat` (вызывает `tools/build_step.ps1`) / `build.sh`:
+  javac `--release 17`, UTF-8, все jar из `lib/` в classpath, fat-jar со всеми зависимостями и
+  нативами Windows + macOS arm64 и лицензиями в `META-INF/` (`Main-Class` в корневом пакете).
+  Зависимости качает `python tools\fetch_libs.py` (фактически `OK: 14 jars` + FlatLaf в `lib/`),
+  ассет собирает `python tools\build_stand_bin.py` → `assets/stand.bin` и `assets/stand_meta.json`.
+  Сеть нужна только `fetch_libs.py`; сборка и запуск — офлайн. Intel Mac не поддерживается.
+- Новые пакеты внутри `src` подхватываются автоматически — менять скрипт
+  сборки не нужно. Manifest/Main-Class не менять без необходимости.
+- Не добавляйте внешние зависимости без явной пользы; JSON-утилита и тесты
+  уже свои. Если зависимость нужна — обоснуйте и проверьте сборку и запуск.
+- После изменений обязательно: сборка → `--test` → проверка запуска GUI
+  (без регрессий внешнего вида и действий).
+- Перед завершением задачи сверяйтесь с [`ARCHITECTURE.md`](ARCHITECTURE.md)
+  и чек-листом из раздела 8.
+
+## 8. Чек-лист перед завершением задачи
+
+1. Класс лежит в правильном слое и назван по роли из таблицы.
+2. Нет запрещённых импортов (domain/data/presentation) — guard-тест зелёный.
+3. Нет новых god-классов, дублей в корне и статических сервис-локаторов.
+4. Ошибки обрабатываются на границе слоя, не молча.
+5. Тесты добавлены/обновлены; для изменённого поведения есть «красный → зелёный».
+6. `build.bat` (или аналог) проходит; `--test` возвращает PASS; GUI запускается.
+7. Изменения не затрагивают чужие файлы/папки без необходимости.
+8. Коммит (если разрешён задачей) — короткий, в стиле проекта
+   (`refactor:`, `feat:`, `fix:`, `test:`, `docs:`), один смысловой шаг.
+9. Git: работа в ветке задачи от `main` (`feat/t...`), коммит и `git push origin <ветка>` на каждый
+   осмысленный шаг, после приёмки — merge `--no-ff` в `main`; каждый дефект — строка в журнале багов
+   `docs/BUGS.md`.
+
+## 9. Визуализация подставки — итоги T0–T7 (сессия 26–27.12.2026)
+
+Спецификация выполнена полностью (T0–T7) и слита в `main`: ветки `feat/t0-libgdx-spike` …
+`feat/t6-tests-docs` слиты через `--no-ff` и запушены; T7 — коммиты `fix:` прямо в `main`
+(`dc76778` — `docked=true` после пристыковки, `BUG-T4-05`), последний коммит `fee65d8`.
+Журнал багов — `docs/BUGS.md`: 28 записей T0–T7 (P0 — 4, P1 — 12, P2 — 4, P3 — 8), 28/28
+закрыто/принято. Открыт только пункт `MAC-CHECK-T7` — прогон пользователем на Apple Silicon
+по `tools/mac_check.md` (Mac в сессии недоступен); `MAC-CHECK-T0`/`MAC-CHECK-T5` перенесены в него.
+
+Что появилось в приложении (актуальная компоновка после доработки 27.12.2026 — вкладок нет):
+- Главное окно занимает почти весь экран (1683×912 логических при экране 1707×960 @150%;
+  2524×1368 физических; минимум 900×765) и разделено пополам `GridLayout(1, 2, 14, 0)`:
+  **слева половина окна — 3D-визуализация** (`StandDockHost` + `StandRenderPanel` + полоса кнопок,
+  809×747 логических) — окно/цикл LibGDX 1.14.2, GL напрямую LWJGL 3.3.3: вращение 9°/с, кнопки
+  «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать», подпись «кадр N мс»
+  (обновляется раз в 500 мс; в остановке не меняется); **справа половина — прокручиваемая колонка
+  таблиц цветов** (`ColorTablesPanel` + `VerticalColumnLayout`): `ColorPickerCard` (809×272),
+  `SelectedColorsCard` (полная ширина ~797×208), под ним `PaletteCard` **той же ширины** (~797×163,
+  сетка свотчей перестраивает колонки: 12 колонок × 2 ряда на полной ширине, `PaletteCard.columnsFor`),
+  затем `AssignmentCard` (полная ширина, ~249, прокручивается). `StandTabsCard` и `StandPlaceholderPanel`
+  удалены.
+- Состояния `AUTO`/`STOPPED` (`StandRotationState`), команды через `StandRenderEngine.send`;
+  пристыковка через `DockStateRepository` (`PreferencesDockStateRepository`), отдельное окно
+  «Mac Studio · Визуализация» (`StandDockHost`), закрытие окна возвращает панель в левую половину
+  окна. При отстыковке заглушки/надписи в главном окне нет: `ColorPickerFrame.applyDockLayout(false)`
+  убирает хост из половины, ставит таблицы на всю ширину и сжимает окно до 860×765; при пристыковке
+  восстанавливаются прежние размер и позиция (1683×912). При свёрнутом окне кадры не рисуются, после
+  разворачивания вращение и кадры возобновляются.
+  Поток GL всегда continuous (`foregroundFPS` 60), кадр рисуется только при `rotating || dirty`
+  (без `setContinuousRendering(false)`/`glfwWaitEvents` — сворачивание не может заморозить/закрыть
+  движок, см. `BUG-T8-01`).
+- Клик по окну/знаку (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 → слот `SMALL`,
+  знаки id 46..49 → `MAIN(role)`; во вращении клик останавливает вращение. Таблица поведения —
+  в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
+  `StandRenderViewState.dragOrbit(dx, dy)` → `Orbit(−dx·0.5, dy·0.3)`: вправо тянет модель вправо
+  (yaw растёт, передняя грань +X уходит вправо на экране), влево — влево; dy — наклон камеры
+  (`BUG-T8-02`).
+- Кинематографичный конвейер: тень 2048², HDR-сцена (MSAA 4 до предела 5 Мп), bloom 1/2 и 1/4,
+  тонмаппинг, точная подстановка цвета вырезов. Эталонные кадры — `docs/render_ref/strip_yaw000.png`,
+  `strip_yaw060.png`, `strip_yaw120.png`, `window_960x640.png`. Проверка
+  `--stand-poster ... --report ...` даёт `Color check: 48/48 OK` (±6/255). Без ассета панель
+  показывает заглушку «Модель подставки не найдена (assets/stand.bin)», таблицы цветов работают.
+- HiDPI и качество кадра (`BUG-T8-03`): панель запрашивает буфер в физических пикселях экрана
+  (`StandRenderViewState.physicalSize(width, height, scaleX, scaleY)` по
+  `GraphicsConfiguration.getDefaultTransform()`: 809×747 логических → 1214×1121 при 150%) и рисует его
+  nearest-neighbor 1:1 к физическим пикселям (без растяжения ×1.5 и «шакалистости»).
+  Предел пикселей статический: `StandRenderViewState.PIXEL_LIMIT = 5_000_000`; до 5 Мп — масштаб 1.0 и
+  MSAA 4 (1080p×1.5 = 2880×1620 нативно с MSAA 4), больше — масштаб <1 без MSAA (`cappedSize`,
+  `sampleCount`); от кадра к кадру правило не меняется (мерцания нет). При совпадении render-размера
+  и сэмплов `resize` не пересоздаёт ресурсы, массивы кадра переиспользуются по ёмкости (`BUG-T5-01`).
+
+Замеры T5/T7 (исторические, старая компоновка с вкладкой 1210×250, RTX 3080 Ti, 2560×1440/150%):
+пристыкованная полоса ≈1210×250 — 60 fps, кадр 0.9–3.3 мс (avg ≈1.3–2.2); остановка — ≈1 % одного ядра,
+0 кадров, «кадр» заморожен; отстыковано 1920×1080 — масштаб 0.81, MSAA 0, кадр ≈2–7 мс; RSS без
+устойчивого роста. Новые замеры доработки 27.12.2026 — harness T8: панель 809×755 → буфер 1214×1133
+(1,38 Мп), MSAA 4, «кадр» 2.1–2.4 мс в скриншоте окна; кадр гладкий, 6227 цветов, фон тёмный (90,2 %).
+После компоновки T9: панель 809×747 → буфер 1214×1121 (1,36 Мп), MSAA 4, «кадр 2.4 мс».
+
+Ассет и чистый zip:
+- `python tools\build_stand_bin.py` → `assets/stand.bin` (`parts=91 vertices=237854 triangles=285122
+  bytes=10085969`, SHA256 `7F9D8D63…2A9BDA31`, детерминирован) + `assets/stand_meta.json`
+  (меняется только дата `created`). Вход — STL проекта; вставки окон переводятся из печатных
+  координат в координаты сборки (`BUG-T1-01`), индексы частей глобальные (`BUG-T1-02`).
+  Ассет коммитится в git и попадает в jar.
+- `python tools\fetch_libs.py` → фактически `OK: 14 jars` (13 из списка T0 + транзитивный
+  `gdx-jnigen-loader-2.5.2.jar`); ожидание «13 jars» в плане T6 — устаревшее (`BUG-T6-01`).
+- В jar: 8 `.dll`, 8 `.dylib`, лицензии в `META-INF/` (3), `module-info` нет, `assets/stand.bin` есть.
+  Проверка содержимого jar — командой PowerShell через `System.IO.Compression.ZipFile` из плана T6.2.
+- Запуск приложения: `run_colorPicker.bat` (или `.\runtime\bin\java.exe -jar "color-picker.jar"`).
+
+Уроки и грабли сессии (не повторять):
+- `presentation` не должен содержать текст `System.out`/`System.err` даже в комментариях (guard).
+- Тест нумерации окон: id = 1 + N, поэтому `describe(12)` = «Угол 1 · окно 11», не «окно 12» (`BUG-T4-01`).
+- `StandControlsBar` в `OverlayLayout` добавлять ДО панели кадра и ставить `alignmentY=1.0f`,
+  иначе полоса скрыта за непрозрачной панелью или смещена к середине (`BUG-T3-02`, `BUG-T3-03`).
+- В `StandDockHost` один `CardLayout`: `setLayout(cards)` (`BUG-T4-03`); после `remove(view)` перед
+  показом отдельного окна — `view.setVisible(true)` (`BUG-T4-04`); при пристыковке состояние
+  `docked=true` сохранять после смены состояния (`BUG-T4-05`).
+- В LWJGL 3.3.3 константа сравнения текстуры — `GL30.GL_COMPARE_REF_TO_TEXTURE`, не `GL14`
+  (`BUG-T2-01`); у камеры горизонтальный запас `fitDistance 0.65f` (`BUG-T2-03`).
+- В `StandSceneRenderer` отражения затемнены (`env * 0.16`), roughness-hash уменьшен (0.02)
+  против зернистости и выжженного металла (`BUG-T2-04/05`).
+- Визуальные проверки без просмотра PNG возможны программно: PIL/System.Drawing, `PrintWindow(...,2)`
+  с DPI-awareness, пиксельная статистика; эталонные кадры сохранять в `docs/render_ref/`.
+
+Доработка после приёмки 27.12.2026 (без git-коммитов, правки в рабочем дереве; self-test PASS 73/73;
+harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
+- Сворачивание окна (`BUG-T8-01`, P0): не переводить LibGDX в non-continuous через
+  `Gdx.graphics.setContinuousRendering(false)` — спящий `glfwWaitEvents` скрытого GLFW-окна не будится
+  `postRunnable` и теряет кадры/может закрыться; держать поток GL всегда continuous (`foregroundFPS` 60),
+  а кадр рисовать по условию `rotating || dirty` (флаг ставится в командах Step/Orbit/ResetView/SetActive(true)/
+  SetPalette/Pick/Resize). Проверка: `ICONIFIED` → active=false, yaw заморожен, GL жив; `NORMAL` → кадры и
+  вращение возобновляются.
+- Направление перетаскивания (`BUG-T8-02`): в `StandRenderPanel.mouseDragged` использовать
+  `StandRenderViewState.dragOrbit(dx, dy)` = `Orbit(−dx·0.5, dy·0.3)` (движок делает `yaw − dYaw`);
+  dragg вправо → yaw растёт, модель следует за курсором. Не менять `SetDirection`/авто-вращение.
+- HiDPI (`BUG-T8-03`): Java на Windows отдаёт `Toolkit.getScreenSize()` в физических пикселях, а
+  размеры Swing-компонентов и `frame.getWidth()` — логические (150% → Graphics2D scale 1.5). Рендер-буфер
+  делать в физических пикселях панели (`getGraphicsConfiguration().getDefaultTransform()` × логический размер)
+  и выводить nearest-neighbor 1:1; иначе кадр растягивается ×1.5 и выглядит «шакалисто». Предел пикселей
+  поднят до 5 Мп (MSAA 4 до 5 Мп; `StandRenderViewState.PIXEL_LIMIT`/`physicalSize`/`cappedSize`/`sampleCount`).
+- Компоновка (`BUG-T8-04`): вкладок нет (`StandTabsCard` удалён); окно почти на весь экран (логический
+  размер экрана = физический / масштаб, минус поля), `centerPanel` = `GridLayout(1, 2, 14, 0)`: слева
+  `StandDockHost` (половина ширины, вся высота контента), справа таблицы цветов (`ColorPickerCard`,
+  `SelectedColorsCard` + `PaletteCard` в одной строке, `AssignmentCard`); в `ColorPickerCard` EAST 212,
+  зазоры 10, вертикальные бордеры 10/10/8 — минимальная ширина карточки 792, чтобы половина окна ≈809
+  вмещала её без обрезки. Тесты размеров карточки и счётчик обновлены (71 → 73).
+
+Доработка 2 после приёмки 27.12.2026 (без git-коммитов; self-test PASS 73/73; harness T8 44/44 + T9 FAIL=0):
+- Палитра под списком той же ширины (`BUG-T9-01`): правая колонка — не GridBag, а прокручиваемая
+  `ColorTablesPanel implements Scrollable` с `VerticalColumnLayout(8)`; порядок карточек: `ColorPickerCard`,
+  `SelectedColorsCard`, `PaletteCard`, `AssignmentCard`. `PaletteCard` растягивается на всю ширину колонки;
+  сетка свотчей перестраивает колонки в `doLayout()` по `PaletteCard.columnsFor(width)`:
+  206→3, 792→12, 809→13 колонок (24 пресета → 2 ряда); высота карточки считается по числу рядов для текущей
+  ширины (на полной ширине ~163 вместо 208), `getPreferredSize().width` остаётся 206 (тест/базовый ориентир).
+  Вьюпорт: `ColorTablesPanel.getPreferredScrollableViewportSize()=(792, 600)`, трекинг ширины только если
+  вьюпорт ≥792, иначе горизонтальная прокрутка; вертикальная прокрутка при нехватке высоты. Проверено:
+  у списка и палитры ширина 797/797, палитра ниже списка (y 496 при нижней границе списка 488),
+  12 колонок, высота 163; на скриншоте реального окна палитра — сетка 12×2 под списком.
+- Уменьшение окна: зависание/серая панель (`BUG-T9-02`, P1). Причины: (1) минимум окна пересчитывался
+  в `enforceMinimumSizeFromLayout` из preferred-размера растянутого `GridBagLayout` (его columnWidths
+  кэшируются равными фактической ширине → pref рос до 1598 и окно «сопротивлялось»/прыгало при сжатии);
+  (2) живое перетаскивание границы шлёт поток `Resize`-команд — движок пересоздавал GL-таргеты на каждую.
+  Исправлено: правый столбец в `JScrollPane`, стабильные минимумы (пристыковано 900×765, отстыковано
+  860×765) считаются один раз и не зависят от растянутой раскладки; `VerticalColumnLayout` считает
+  preferred высоту суммой preferred детей (без кэша растяжения); `StandRenderEngine.frame()` применяет
+  только последнюю из подряд идущих `Resize` за кадр, `resize` ставит `dirty=true` (в остановке кадр
+  перерисовывается под новый размер). Проверено harness T9: диалог от 960×640 до 80×50 (панель 118×12) —
+  GL жив, кадр не серый, вращение идёт; в остановке resize 177→429 px даёт новый кадр; главное окно
+  1683×912→1400×850→1100×800→900×765 — везде кадр и вращение; запрос меньше минимума прижимается к
+  900×765 без цикла; 40 быстрых ресайзов — без зависания; реальный jar: сжатие до 1400×800 логических
+  (2100×1200 физических) — процесс жив, два снимка различаются (вращение), восстановление 2524×1368.
+- Отстыкованное окно без заглушки (`BUG-T9-03`): `StandDockHost` — простой `BorderLayout` без `CardLayout`
+  и `StandPlaceholderPanel` (удалён); при отстыковке `view` переносится в `JDialog`, хост убирается из
+  `centerPanel`, главное окно сжимается до компактной колонки таблиц 860×765, надписи нет; при клике
+  «Пристыковать»/закрытии диалога `view` возвращается в хост, `ColorPickerFrame.applyDockLayout(true)`
+  восстанавливает `dockedWindowBounds` (1683×912) и прежнюю позицию. Проверено harness T9: undock →
+  frame 860×765, host снят, надписи нет, карточка «Цвет» 798 внутри окна; dock → 1683×912, панель снова
+  в левой половине 809×747.
+- Грабли: не использовать `GridBagLayout` для вычисления минимума окна, если он растягивается по ширине
+  (кэширует фактические columnWidths); для прокручиваемого столбца `JScrollPane` берёт preferred-высоту
+  из `Scrollable.getPreferredScrollableViewportSize()` — фиксированные 600 px делают минимум окна
+  стабильным; `setMinimumSize` менять ДО `setSize` при смене режима окна (иначе нативный peer прижимает
+  к старому минимуму).

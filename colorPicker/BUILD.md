@@ -1,0 +1,81 @@
+# BUILD.md — сборка и запуск без Maven/Gradle
+
+Проект не требует изменения системы сборки. Используются существующие скрипты
+`build.bat` / `build.sh` и локальный runtime (`runtime\bin\javac.exe`, `jar.exe`,
+`java.exe`) или `JAVA_HOME`/PATH с JDK 17+.
+
+## Как собирается проект
+
+- Компиляция: `javac --release 17 -encoding UTF-8 -cp "lib\*" -d <temp>\classes`
+  по списку всех `src/**/*.java` (рекурсивно).
+- Упаковка (на Windows — `tools\build_step.ps1`, на macOS/Linux — цикл в `build.sh`): распаковка
+  всех jar из `lib/` во временную папку с проверкой дублей (файлы `META-INF/*` разносятся по
+  `META-INF/<имя-jar>/`, служебные `MANIFEST.MF`, `module-info.class`, подписи пропускаются),
+  добавление скомпилированных классов, лицензий (`LICENSE-*`/`NOTICE-*` в `META-INF`) и манифеста
+  с `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`, `Multi-Release: true`; результат —
+  `color-picker.jar` в корне приложения (один fat-jar с нативами Windows и macOS arm64).
+- Временная папка сборки — `%TEMP%\color_picker_build` (удаляется при успехе).
+
+Следствия для рефакторинга:
+
+- Новые пакеты и классы внутри `src` компилируются автоматически — **менять
+  `build.bat`/`build.sh` под новую структуру пакетов не нужно**.
+- Корневой класс запуска остаётся `ru.macstudio.colorpicker.ColorPickerApp` (единственный
+  класс в корневом пакете).
+- Внешние зависимости — FlatLaf и стек визуализации LibGDX + LWJGL в `lib/` (см. раздел ниже).
+- Если добавляете ресурсы (например, JSON-файл палитры), учтите, что скрипты копируют только
+  классы (и `assets/`, если папка есть); подключение ресурсов потребует правки обоих скриптов и проверки.
+
+## Внешние зависимости и ассет
+
+| Jar | Версия | Лицензия | Назначение |
+|---|---|---|---|
+| flatlaf-3.8.jar | 3.8 | Apache-2.0 | тема Swing |
+| gdx-1.14.2.jar | 1.14.2 | Apache-2.0 | LibGDX: окно, GL-контекст, цикл |
+| gdx-jnigen-loader-2.5.2.jar | 2.5.2 | Apache-2.0 | загрузчик натив libGDX (транзитивная зависимость gdx) |
+| gdx-backend-lwjgl3-1.14.2.jar | 1.14.2 | Apache-2.0 | LWJGL3-бэкенд LibGDX |
+| gdx-platform-1.14.2-natives-desktop.jar | 1.14.2 | Apache-2.0 | нативная libgdx |
+| lwjgl-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | ядро LWJGL |
+| lwjgl-glfw-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | GLFW (окно/контекст) |
+| lwjgl-opengl-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | вызовы OpenGL |
+| lwjgl-openal-3.3.3.jar | 3.3.3 | BSD-3-Clause | только классы (аудио выключено), нативы не нужны |
+
+Таблица совпадает с `lib/README.md`; лицензии лежат в `lib/` (`LICENSE-FlatLaf-Apache-2.0.txt`,
+`LICENSE-libGDX-Apache-2.0.txt`, `LICENSE-LWJGL-BSD-3-Clause.txt`, `NOTICE-FlatLaf.txt`), при сборке
+они копируются в fat-jar в `META-INF/` (`META-INF/LICENSE*`, `META-INF/NOTICE*`).
+
+Загрузка и проверка сумм: `python tools\fetch_libs.py` (закреплено в `tools/libs.lock`; одна команда
+скачивает и проверяет весь список jar визуализации и лицензии).
+
+Ассет геометрии `assets/stand.bin` (+ метаданные `assets/stand_meta.json`) собирается скриптом
+`python tools\build_stand_bin.py`: вход — STL деталей проекта (`thingiverse\.stl\`,
+`вырезы на боковой поверхности\`), выход — бинарный ассет формата MCS1 в `assets\stand.bin` и
+`assets\stand_meta.json` (части, вершины, треугольники, габарит, хеши исходных STL); сборка
+детерминирована по геометрии. Ассет упаковывается в fat-jar (папка `assets/`), при запуске читается
+из classpath как `/assets/stand.bin`; при отсутствии ассета панель показывает заглушку.
+
+Сборка идёт через `build.bat` → `tools/build_step.ps1` (или `build.sh` — тот же алгоритм):
+javac `--release 17 -encoding UTF-8` с `-cp lib\*`, распаковка всех jar из `lib/` в один fat-jar с
+проверкой дублей, добавление классов, лицензий и манифеста. Нативы включают **Windows (x64)** и
+**macOS arm64** (Apple Silicon) и лежат внутри jar.
+Нативы mac x64 не включаются: у LWJGL файлы разных платформ называются одинаково, в одном jar возможна только одна
+архитектура macOS. Intel Mac не поддерживается; поддерживается Apple Silicon (arm64). Точный перечень
+jar и лицензий — в `lib/README.md` и `lib/`.
+
+## Обязательная проверка после изменений
+
+```powershell
+cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио подставка-фильтр\colorPicker"
+cmd /c build.bat
+.\runtime\bin\java.exe "-Djava.awt.headless=true" -jar "color-picker.jar" --test
+.\runtime\bin\java.exe -jar "color-picker.jar" --out "$env:TEMP\kilo\cp_smoke\smoke.json"
+```
+
+Ожидается: сборка без ошибок, `SELF-TEST RESULT: PASS (N/N tests)`, запуск окна без
+визуальных и поведенческих регрессий, отсутствие исключений в stderr. Тестовый процесс
+закрывается после проверки.
+
+## Замечание про Maven/Gradle
+
+В среде нет Maven/Gradle в PATH; переход на них не требуется и не проверялся.
+Референс (`jylos`) использует Maven, но из него перенесён только архитектурный каркас и правила.
