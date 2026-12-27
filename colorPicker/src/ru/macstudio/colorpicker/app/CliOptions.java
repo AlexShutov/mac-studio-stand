@@ -5,9 +5,9 @@ import java.util.List;
 
 /** Разбор аргументов: --test/--selftest, --example, --out, --stand-poster, --stand-spike, --test-geometry, --help. */
 public record CliOptions(boolean test, boolean example, boolean help, boolean standSpike, boolean testGeometry,
-                         String outArg, String posterPath, String posterSize, String posterColors, String posterYaw,
-                         String posterPitch, String posterRoll, String posterZoom, String posterReport,
-                         List<String> errors) {
+                         boolean posterNoBloom, String outArg, String posterPath, String posterSize,
+                         String posterColors, String posterYaw, String posterPitch, String posterRoll,
+                         String posterZoom, String posterReport, List<String> errors) {
 
     public CliOptions {
         outArg = orNull(outArg);
@@ -32,6 +32,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         boolean help = false;
         boolean standSpike = false;
         boolean testGeometry = false;
+        boolean posterNoBloom = false;
         String outArg = null;
         String posterPath = null;
         String posterSize = null;
@@ -60,6 +61,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                     case "--roll" -> posterRoll = value(args, ++i, "--roll", errors);
                     case "--zoom" -> posterZoom = value(args, ++i, "--zoom", errors);
                     case "--report" -> posterReport = value(args, ++i, "--report", errors);
+                    case "--no-bloom" -> posterNoBloom = true;
                     default -> {
                         if (a.startsWith("--out=")) {
                             outArg = a.substring("--out=".length());
@@ -80,8 +82,8 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                 }
             }
         }
-        return new CliOptions(test, example, help, standSpike, testGeometry, outArg, posterPath, posterSize,
-                posterColors, posterYaw, posterPitch, posterRoll, posterZoom, posterReport, errors);
+        return new CliOptions(test, example, help, standSpike, testGeometry, posterNoBloom, outArg, posterPath,
+                posterSize, posterColors, posterYaw, posterPitch, posterRoll, posterZoom, posterReport, errors);
     }
 
     private static String value(String[] args, int index, String option, List<String> errors) {

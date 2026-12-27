@@ -46,6 +46,7 @@ public final class StandRenderEngine {
     private int viewWidth;
     private int viewHeight;
     private int targetSamples = -1;
+    private volatile boolean bloomEnabled = true;
     private int[] palette = new int[StandGeometry.ID_COUNT];
     private int[] frameA = new int[0];
     private int[] frameB = new int[0];
@@ -98,6 +99,11 @@ public final class StandRenderEngine {
         return frameTimeMs;
     }
 
+    /** Включает или выключает bloom (до старта потока GL; для отчёта о цвете). */
+    public void setBloomEnabled(boolean enabled) {
+        bloomEnabled = enabled;
+    }
+
     private static boolean isMac() {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
     }
@@ -129,6 +135,7 @@ public final class StandRenderEngine {
             Gdx.app.setApplicationLogger(new StandEngineLogger(listener));
             GL11.glDisable(GL11.GL_CULL_FACE);
             renderer = new StandSceneRenderer(geometry);
+            renderer.setBloomEnabled(bloomEnabled);
             glReady.set(true);
             publishState();
         }

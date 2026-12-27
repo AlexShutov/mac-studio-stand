@@ -49,8 +49,12 @@ Z_WINDOW_MM = 4.0
 Z_SIGN_MM = 2.1
 SAMPLE_AREA_MM2 = 0.25
 RIBBON_PLANE_DESIGN_Z = -82.5
-RIBBON_Y_RENDER = 8.75
-RIBBON_INWARD_MM = 2.5
+# Лента нижней подсветки — внутри корпуса по периметру, слегка выше прорези забора воздуха:
+# глубина 10 мм от наружной кожи (смещение 5 мм внутрь от внутренней кожи 140 мм → r=135 на flats),
+# высота 20 мм над плоскостью дна (прорезь занимает y=0…10, низ стенки y=10).
+RIBBON_Y_RENDER = 20.0
+RIBBON_INWARD_MM = 5.0
+RIBBON_OUTER_DEPTH_MM = 10.0
 RIBBON_THICKNESS_MM = 2.0
 LIGHTING_TAG = b"LGT2"
 SIGN_LED_RULES = {
@@ -390,8 +394,31 @@ def sample_triangles(vertices, normals, faces, selector):
     """Детерминированная сетка точек по выбранным треугольникам (без ГСЧ), площадь на точку ~SAMPLE_AREA_MM2."""
     pts = []
     nrm = []
+    face_indices = np.nonzero(selector)[0]
+    for face_idx in face_indices:
+        fi = faces[face_idx]
+        tri = vertices[fi]
+        area = 0.5 * float(np.linalg.norm(np.cross(tri[1] - tri[0], tri[2] - tri[0])))
+        k = max(1, int(math.ceil(area / SAMPLE_AREA_MM2)))
+        base = int(face_idx) % 7
+        for j in range(k):
+            u = (0.5 + (j + base) * 0.6180339887498949) % 1.0
+            v = (0.5 + (j * 3 + base) * 0.4142135623730951) % 1.0
+            if u + v > 1.0:
+                u, v = 1.0 - u, 1.0 - v
+            w = 1.0 - u - v
+            pts.append(u * tri[0] + v * tri[1] + w * tri[2])
+            nrm.append(normals[face_idx])
+    return np.asarray(pts, float), np.asarray(nrm, float)
+
+
+def sample_triangles_interpolated(vertices, corner_normals, faces, selector):
+    """То же, но нормаль точки интерполируется по угловым сглаженным нормальам (как в шейдере рендера)."""
+    pts = []
+    nrm = []
     for fi in faces[selector]:
         tri = vertices[fi]
+        tri_n = corner_normals[fi]
         area = 0.5 * float(np.linalg.norm(np.cross(tri[1] - tri[0], tri[2] - tri[0])))
         k = max(1, int(math.ceil(area / SAMPLE_AREA_MM2)))
         base = int(fi[0]) % 7
@@ -402,7 +429,9 @@ def sample_triangles(vertices, normals, faces, selector):
                 u, v = 1.0 - u, 1.0 - v
             w = 1.0 - u - v
             pts.append(u * tri[0] + v * tri[1] + w * tri[2])
-            nrm.append(normals[fi[0]])
+            n = u * tri_n[0] + v * tri_n[1] + w * tri_n[2]
+            length = float(np.linalg.norm(n))
+            nrm.append(n / length if length > 1e-9 else tri_n[0])
     return np.asarray(pts, float), np.asarray(nrm, float)
 
 
@@ -537,17 +566,23 @@ def build_lighting_info():
         normals[k] = normal
     wall_gaps = [float(inner_poly.exterior.distance(Point(float(p[0]), float(p[1])))) for p in resampled]
     wall_gap_min = min(wall_gaps)
-    if wall_gap_min < 1.5 or not all(inner_poly.contains(Point(float(p[0]), float(p[1]))) for p in resampled):
-        raise SystemExit("Станции ленты задевают стенку или вышли за кромку: минимальный зазор %.3f мм"
+    if wall_gap_min < 4.0 or not all(inner_poly.contains(Point(float(p[0]), float(p[1]))) for p in resampled):
+        raise SystemExit("Станции ленты задевают стенку или вышли за внутренний контур: зазор %.3f мм"
                          % wall_gap_min)
     wall_bottom_y = float(apply_matrix(MAIN, whole.vertices)[:, 1].min())
-    if RIBBON_Y_RENDER >= wall_bottom_y:
-        raise SystemExit("Лента не под кромкой стенки: y=%.2f, низ стенки y=%.2f" % (RIBBON_Y_RENDER, wall_bottom_y))
+    if not (wall_bottom_y < RIBBON_Y_RENDER < 120.0):
+        raise SystemExit("Лента не внутри корпуса выше прорези: y=%.2f, низ стенки y=%.2f"
+                         % (RIBBON_Y_RENDER, wall_bottom_y))
+    base_src = trimesh.load(os.path.join(STL, "bottom_base.stl"), process=True, force="mesh")
+    base_render = trimesh.Trimesh(vertices=apply_matrix(BASE, base_src.vertices),
+                                  faces=base_src.faces.copy(), process=False)
+    _, base_dist_arr, _ = trimesh.proximity.closest_point(base_render, points)
+    base_dist = float(np.min(base_dist_arr))
     spacers_dist = mesh_group_distance(os.path.join(STL, "stepped_spacer.stl"), SPACERS, points)
     columns_dist = mesh_group_distance(os.path.join(STL, "magnetic_column.stl"), COLUMNS, points)
-    if spacers_dist < 6.0 or columns_dist < 6.0:
-        raise SystemExit("Лента задевает проставки/столбики: проставки %.2f мм, столбики %.2f мм"
-                         % (spacers_dist, columns_dist))
+    if base_dist < 6.0 or spacers_dist < 6.0 or columns_dist < 6.0:
+        raise SystemExit("Лента задевает основание/проставки/столбики: основание %.2f мм, "
+                         "проставки %.2f мм, столбики %.2f мм" % (base_dist, spacers_dist, columns_dist))
 
     norm_by_name = {}
     gains = []
@@ -571,7 +606,8 @@ def build_lighting_info():
                 sel = dots < -0.7
             if not sel.any():
                 raise SystemExit("Окно %d угла %d: не найдена наружная кожа вставки" % (window, corner))
-            pts, nrm = sample_triangles(verts, fn, tm.faces, sel)
+            sp_pos, sp_nrm, sp_faces = split_normals(tm)
+            pts, nrm = sample_triangles_interpolated(sp_pos, sp_nrm, sp_faces, sel)
             field = field_sum(pts, nrm, [window_leds[idx]], A_NARROW, SIGMA_WIDE_MM, Z_WINDOW_MM)
             median = float(np.median(field))
             peak = float(np.max(field))
@@ -653,14 +689,18 @@ def build_lighting_info():
         "ribbon_contour": [[round(float(points[k, 0]), 3), round(float(points[k, 2]), 3)] for k in range(96)],
         "ribbon": {
             "y_render_mm": RIBBON_Y_RENDER,
-            "flat_radial_range_mm": [136.5, 138.5],
+            "flat_radial_range_mm": [134.0, 136.0],
             "thickness_mm": RIBBON_THICKNESS_MM,
             "plane_design_z_mm": RIBBON_PLANE_DESIGN_Z,
             "inward_mm": RIBBON_INWARD_MM,
+            "outer_depth_mm": RIBBON_OUTER_DEPTH_MM,
+            "placement": "по периметру внутри корпуса выше прорези забора воздуха",
             "wall_min_gap_mm": round(wall_gap_min, 3),
+            "base_min_gap_mm": round(base_dist, 3),
             "columns_min_gap_mm": round(columns_dist, 3),
             "spacers_min_gap_mm": round(spacers_dist, 3),
             "wall_bottom_y_mm": round(wall_bottom_y, 3),
+            "slit_y_render_mm": [0.0, 10.0],
         },
         "normalization": {
             "a_narrow": A_NARROW,
@@ -830,9 +870,10 @@ def main():
     print("lighting: window_leds=%d sign_leds=%d ribbon=%d K_max=%.2f (limit %.2f)"
           % (meta["window_leds"], meta["sign_leds"], meta["ribbon_stations"],
              meta["normalization"]["k_max_actual"], meta["normalization"]["k_max"]))
-    print("ribbon gaps mm: wall=%.2f columns=%.2f spacers=%.2f"
-          % (meta["ribbon"]["wall_min_gap_mm"], meta["ribbon"]["columns_min_gap_mm"],
-             meta["ribbon"]["spacers_min_gap_mm"]))
+    print("ribbon gaps mm: wall=%.2f base=%.2f columns=%.2f spacers=%.2f (y=%.2f)"
+          % (meta["ribbon"]["wall_min_gap_mm"], meta["ribbon"]["base_min_gap_mm"],
+             meta["ribbon"]["columns_min_gap_mm"], meta["ribbon"]["spacers_min_gap_mm"],
+             meta["ribbon"]["y_render_mm"]))
 
 
 if __name__ == "__main__":

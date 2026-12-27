@@ -31,7 +31,10 @@ public final class StandRenderViewState {
         return -1;
     }
 
-    /** 50 цветов ARGB по id части (0 = не светится): [2..45] окна, [46..49] знаки. */
+    /**
+     * 64 цвета ARGB по id части (0 = нет своего цвета): [2..45] окна, [46..49] знаки,
+     * [60] цвет нижней подсветки (роль BACKLIGHT).
+     */
     public static int[] palette(ColorPickerViewModel vm) {
         int[] colors = new int[StandGeometry.ID_COUNT];
         if (vm == null) {
@@ -47,6 +50,10 @@ public final class StandRenderViewState {
             if (id > 0 && view != null) {
                 colors[id] = argb(view.color());
             }
+        }
+        ColorPickerViewModel.MainColorView backlight = vm.mainView(MainColorRole.BACKLIGHT);
+        if (backlight != null) {
+            colors[StandGeometry.ID_BACKLIGHT] = argb(backlight.color());
         }
         return colors;
     }

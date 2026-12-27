@@ -41,6 +41,10 @@ public final class StandProgram {
         GL20.glUniform3f(uniform(name), first, second, third);
     }
 
+    public void set(String name, float first, float second, float third, float fourth) {
+        GL20.glUniform4f(uniform(name), first, second, third, fourth);
+    }
+
     public void set(String name, int value) {
         GL20.glUniform1i(uniform(name), value);
     }
