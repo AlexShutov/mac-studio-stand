@@ -13,6 +13,7 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseMotionAdapter;
+import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.awt.image.DirectColorModel;
@@ -42,7 +43,8 @@ public final class StandRenderPanel extends JPanel {
     private static final DirectColorModel MODEL =
             new DirectColorModel(32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
     private static final int[] MASKS = {0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000};
-    private static final String HINT = "Клик по окну/знаку — выбрать его цвет · мышь вращает только в остановке";
+    private static final String HINT =
+            "Клик по окну/знаку — выбрать цвет · мышь в остановке: вращение, Shift — панорама, колесо — зум";
 
     private final Consumer<Pick> onPick;
     private final StandRenderEngine engine;
@@ -134,9 +136,21 @@ public final class StandRenderPanel extends JPanel {
                     return;
                 }
                 dragged = true;
-                engine.send(StandRenderViewState.dragOrbit(dx, dy));
+                if (e.isShiftDown()) {
+                    engine.send(new StandCommand.Manipulate(0f, 0f, 0f, -dx, dy, 0f));
+                } else {
+                    engine.send(StandRenderViewState.dragOrbit(dx, dy));
+                }
                 lastX = e.getX();
                 lastY = e.getY();
+            }
+        });
+        addMouseWheelListener(new MouseAdapter() {
+            @Override
+            public void mouseWheelMoved(MouseWheelEvent e) {
+                if (engine != null && !rotationState.rotating()) {
+                    engine.send(new StandCommand.Manipulate(0f, 0f, 0f, 0f, 0f, e.getWheelRotation() * 0.15f));
+                }
             }
         });
     }

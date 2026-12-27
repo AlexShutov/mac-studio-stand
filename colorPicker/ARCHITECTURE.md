@@ -406,10 +406,10 @@ ColorPickerFrame.render(vm)
   в `StandDockHost` → `StandRenderPanel.update`; палитра 50 цветов ARGB по id частей (2..45 окна, 46..49 знаки)
   считается `StandRenderViewState.palette(vm)` (пустой список → цвет роли `BACKLIGHT` через `Assignment`).
   Обновление цвета приходит в кадр не позднее следующего кадра.
-- Команды движку (`Stop`, `Resume`, `SetDirection`, `Step`, `Orbit`, `ResetView`, `Resize`, `SetActive`,
-  `SetPalette`, `Pick`, `Snapshot`) потокобезопасно кладутся в очередь `StandRenderEngine.send` и исполняются в
-  потоке GL (`ApplicationListener.render`), где `StandSceneRenderer` рисует кадр; готовый кадр возвращается в
-  Swing-панель через `SwingUtilities.invokeLater`.
+- Команды движку (`Stop`, `Resume`, `SetDirection`, `Step`, `Orbit`, `Manipulate`, `ResetView`, `Resize`,
+  `SetActive`, `SetPalette`, `Pick`, `Snapshot`) потокобезопасно кладутся в очередь `StandRenderEngine.send` и
+  исполняются в потоке GL (`ApplicationListener.render`), где `StandSceneRenderer` рисует кадр; готовый кадр
+  возвращается в Swing-панель через `SwingUtilities.invokeLater`.
 - Кнопки полосы `StandControlsBar` («Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать»)
   превращаются в команды чистой логикой `StandRenderViewState.commandFor(button, StandRotationState)`:
   во время вращения «Влево/Вправо» задают направление (`SetDirection`), в остановке — шаг 5° (`Step`);
@@ -432,9 +432,22 @@ ColorPickerFrame.render(vm)
   возврат фокуса не могут заморозить или закрыть движок. Состояние публикуется слушателям панели и отображается
   подписью кнопки переключателя. При свёрнутом окне `StandCommand.SetActive(false)` останавливает кадры;
   после разворачивания кадры и вращение возобновляются.
-- Перетаскивание мышью: `StandRenderViewState.dragOrbit(dx, dy)` даёт `Orbit(−dx·0.5, dy·0.3)` — при
-  движении вправо `dYaw` отрицателен, а движок считает `yaw − dYaw`, поэтому yaw растёт и модель следует за
-  курсором (передняя грань +X уходит вправо на экране).
+- Поза камеры — неизменяемый `StandOrbitPose` (ортонормированный базис `right`/`up`/`back`, цель с панорамой
+  до ±80 мм и логарифмический зум-множитель дистанции 0,45…2,5); ограничения по широте нет, вращение возможно
+  через полюс, вид снизу и переворот. `orbitScreen` вращает вокруг осей экрана, `roll` — вокруг взгляда,
+  `yawWorld` — авто-вращение вокруг мировой оси Y, `reset` возвращает канонический вид (yaw 0°, pitch 15°,
+  roll 0, зум 1, панорама 0). `StandCamera.fitDistance` считается по описанной сфере габарита и не зависит от
+  ракурса (модель не «дышит»); `eye`/`viewProj` берут «вверх» из позы. `StandRotationState` остаётся
+  приблизительной сводкой (`rotating`, `clockwise`, yaw, pitch) для кнопок и статуса.
+- Перетаскивание мышью: `StandRenderViewState.dragOrbit(dx, dy)` даёт `Orbit(−dx·0.5, dy·0.3)`, движок
+  применяет его как `orbitScreen(dYawDeg, dPitchDeg)`: при движении вправо модель следует за курсором
+  (передняя грань +X уходит вправо на экране), вертикаль поднимает/опускает камеру без ограничения широты.
+  В остановке `Shift`+перетаскивание шлёт `Manipulate` с панорамой, колесо — логарифмический зум; двойной клик
+  шлёт `ResetView` (полный сброс позы, зума и панорамы). `Manipulate(orbitRight, orbitUp, roll, panRight,
+  panUp, zoomLog)` при ненулевом вводе применяет все оси к позе и останавливает авто-вращение (его использует
+  SpaceMouse в T5). `StandSceneRenderer.render` принимает позу: тень и студийный свет считаются от её базиса.
+- Постер `--stand-poster` принимает `--yaw`, `--pitch`, `--roll`, `--zoom` и шлёт `Snapshot(pose)`;
+  для крупных планов дистанция задаётся явно зумом.
 - Пристыковка: `StandDockHost` держит панель в левой половине главного окна либо переносит её в отдельное окно
   `JDialog` «Mac Studio · Визуализация»; состояние (`DockState`: docked, позиция, размер окна) сохраняется и
   читается через порт `domain.port.DockStateRepository` адаптером `data.storage.PreferencesDockStateRepository`
@@ -446,7 +459,8 @@ ColorPickerFrame.render(vm)
   `dirty=true`, поэтому в остановке кадр перерисовывается под новый размер (без зависания/серой панели).
 - Слои: `presentation.render` — `StandRenderEngine`, `StandSceneRenderer`, `StandProgram`, `StandShaders`,
   `StandGpuMesh`, `StandTargets`, `StandEngineListener`, `StandEngineLogger`; `presentation.controller` —
-  `StandCamera`, `StandTonemap`, `StandCommand`, `StandRotationState`, `StandControlButton`, `StandRenderViewState`;
+  `StandCamera`, `StandOrbitPose`, `StandTonemap`, `StandCommand`, `StandRotationState`, `StandControlButton`,
+  `StandRenderViewState`;
   `presentation.view` — `StandRenderPanel`, `StandControlsBar`, `StandDockHost`, `ColorTablesPanel`
   (`StandTabsCard` удалён вместе с вкладками); `presentation.view.component` — `VerticalColumnLayout`;
   состав зависимостей и загрузка ассета — в composition root `ColorPickerApp`

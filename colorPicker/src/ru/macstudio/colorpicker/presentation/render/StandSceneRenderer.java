@@ -10,7 +10,7 @@ import org.lwjgl.opengl.GL30;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
-import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
+import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 
 /** Один кадр: тень → HDR-сцена → bloom → композит; ID-проход для кликов. Все методы — только в потоке GL. */
@@ -55,22 +55,25 @@ public final class StandSceneRenderer {
         }
     }
 
-    public void render(StandRotationState state, int[] paletteArgb) {
+    public void render(StandOrbitPose pose, int[] paletteArgb) {
         int w = targets.width;
         int h = targets.height;
         updateEmissive(paletteArgb);
         float aspect = (float) w / (float) h;
-        float distance = StandCamera.fitDistance(boundsMin, boundsMax, state.pitchDeg(), FOV_DEG, aspect);
-        float[] eye = StandCamera.eye(center, distance, state.yawDeg(), state.pitchDeg());
-        float[] viewProj = StandCamera.viewProj(eye, center, FOV_DEG, aspect);
+        float sphere = StandCamera.radius(boundsMin, boundsMax);
+        float baseDistance = StandCamera.fitDistance(boundsMin, boundsMax, FOV_DEG, aspect);
+        float distance = Math.max(baseDistance * pose.zoomFactor(), sphere * 1.05f);
+        float[] eye = StandCamera.eye(pose, center, distance);
+        float[] target = StandCamera.target(center, pose);
+        float[] viewProj = StandCamera.viewProj(pose, center, distance, FOV_DEG, aspect);
         idViewProj = viewProj.clone();
         flipY(idViewProj);
-        float[] forward = StandCamera.normalize(StandCamera.subtract(center, eye));
-        float[] right = StandCamera.normalize(StandCamera.cross(forward, StandCamera.UP));
-        float[] up = StandCamera.cross(right, forward);
+        float[] forward = StandCamera.normalize(StandCamera.subtract(target, eye));
+        float[] right = pose.right();
+        float[] up = pose.up();
         float[] lightDir = StandCamera.normalize(StandCamera.add(StandCamera.add(
                 StandCamera.scale(forward, -0.80f), StandCamera.scale(right, 0.40f)), StandCamera.scale(up, 0.45f)));
-        float[] lightUp = Math.abs(lightDir[1]) > 0.9f ? new float[] {1f, 0f, 0f} : StandCamera.UP;
+        float[] lightUp = Math.abs(lightDir[1]) > 0.9f ? right : StandCamera.UP;
         float[] lightMat = StandCamera.multiply(
                 StandCamera.ortho(-lightRadius, lightRadius, -lightRadius, lightRadius, 1f, 2000f),
                 StandCamera.lookAt(StandCamera.add(center, StandCamera.scale(lightDir, 600f)), center, lightUp));

@@ -2,8 +2,8 @@ package ru.macstudio.colorpicker.presentation.controller;
 
 /** Команда движку визуализации (потокобезопасно передаётся через StandRenderEngine.send). */
 public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Resume, StandCommand.SetDirection,
-        StandCommand.Step, StandCommand.Orbit, StandCommand.ResetView, StandCommand.Resize, StandCommand.SetActive,
-        StandCommand.SetPalette, StandCommand.Pick, StandCommand.Snapshot {
+        StandCommand.Step, StandCommand.Orbit, StandCommand.Manipulate, StandCommand.ResetView, StandCommand.Resize,
+        StandCommand.SetActive, StandCommand.SetPalette, StandCommand.Pick, StandCommand.Snapshot {
 
     record Stop() implements StandCommand {
     }
@@ -23,7 +23,12 @@ public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Res
     record Orbit(float dYawDeg, float dPitchDeg) implements StandCommand {
     }
 
-    /** Наклон камеры обратно к 15°. */
+    /** Шесть осей устройства: орбита экрана, roll, панорама экрана (мм), логарифмический зум. */
+    record Manipulate(float orbitRightDeg, float orbitUpDeg, float rollDeg,
+                      float panRightMm, float panUpMm, float zoomLog) implements StandCommand {
+    }
+
+    /** Сброс позы к каноническому виду (yaw 0°, pitch 15°, roll 0, зум 1, панорама 0). */
     record ResetView() implements StandCommand {
     }
 
@@ -43,7 +48,7 @@ public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Res
     record Pick(int x, int y) implements StandCommand {
     }
 
-    /** Остановить, повернуть на yawDeg и выдать кадр вместе с буфером id (для --stand-poster). */
-    record Snapshot(float yawDeg) implements StandCommand {
+    /** Остановить, поставить позу и выдать кадр вместе с буфером id (для --stand-poster). */
+    record Snapshot(StandOrbitPose pose) implements StandCommand {
     }
 }

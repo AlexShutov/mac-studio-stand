@@ -34,18 +34,18 @@ public final class StandCamera {
         return length < 1e-6f ? new float[] {0f, 0f, 0f} : scale(a, 1f / length);
     }
 
-    /** Позиция камеры на орбите вокруг center: yawDeg по горизонтали (0 = камера со стороны +X), pitchDeg — подъём. */
-    public static float[] eye(float[] center, float distance, float yawDeg, float pitchDeg) {
-        double yaw = Math.toRadians(yawDeg);
-        double pitch = Math.toRadians(pitchDeg);
-        return new float[] {
-                (float) (center[0] + distance * Math.cos(pitch) * Math.cos(yaw)),
-                (float) (center[1] + distance * Math.sin(pitch)),
-                (float) (center[2] + distance * Math.cos(pitch) * Math.sin(yaw))};
-    }
-
     public static float[] center(float[] min, float[] max) {
         return new float[] {(min[0] + max[0]) * 0.5f, (min[1] + max[1]) * 0.5f, (min[2] + max[2]) * 0.5f};
+    }
+
+    /** Цель камеры по позе: центр модели плюс панорама позы. */
+    public static float[] target(float[] center, StandOrbitPose pose) {
+        return add(center, pose.pan());
+    }
+
+    /** Глаз камеры по позе: цель + направление back × дистанция; «вверх» берётся из позы. */
+    public static float[] eye(StandOrbitPose pose, float[] center, float distance) {
+        return add(target(center, pose), scale(pose.back(), distance));
     }
 
     public static float[] lookAt(float[] eye, float[] center, float[] up) {
@@ -97,38 +97,24 @@ public final class StandCamera {
         return r;
     }
 
-    /** Вид×проекция для перспективной камеры с вертикальным полем fovYDeg. */
-    public static float[] viewProj(float[] eye, float[] center, float fovYDeg, float aspect) {
-        return multiply(perspective(fovYDeg, aspect, NEAR, FAR), lookAt(eye, center, UP));
+    /** Вид×проекция по позе: «вверх» берётся из позы, цель — центр модели плюс панорама. */
+    public static float[] viewProj(StandOrbitPose pose, float[] center, float distance, float fovYDeg, float aspect) {
+        float[] target = target(center, pose);
+        return multiply(perspective(fovYDeg, aspect, NEAR, FAR),
+                lookAt(eye(pose, center, distance), target, pose.up()));
     }
 
     /**
-     * Дистанция, при которой весь габарит помещается в кадр при любом повороте (перебор yaw с шагом 5°),
-     * поэтому во время вращения модель не «дышит». Поля: сверху 12%, снизу 15% (там панель кнопок), по бокам 17.5%.
+     * Дистанция по описанной сфере габарита (R), независимая от ракурса: модель не «дышит» при вращении
+     * и проходе через полюс. Самое узкое поле кадра — снизу 15% (там панель кнопок), по бокам 17.5%.
      */
-    public static float fitDistance(float[] min, float[] max, float pitchDeg, float fovYDeg, float aspect) {
-        float[] c = center(min, max);
+    public static float fitDistance(float[] min, float[] max, float fovYDeg, float aspect) {
+        float sphere = radius(min, max);
         double tanV = Math.tan(Math.toRadians(fovYDeg) / 2.0);
-        double tanH = tanV * aspect;
-        float best = 1f;
-        for (int yaw = 0; yaw < 360; yaw += 5) {
-            float[] e = eye(c, 1000f, yaw, pitchDeg);
-            float[] f = normalize(subtract(c, e));
-            float[] s = normalize(cross(f, UP));
-            float[] u = cross(s, f);
-            for (int i = 0; i < 8; i++) {
-                float[] p = {(i & 1) == 0 ? min[0] : max[0], (i & 2) == 0 ? min[1] : max[1], (i & 4) == 0 ? min[2] : max[2]};
-                float[] d = subtract(p, c);
-                float alongForward = dot(d, f);
-                float right = dot(d, s);
-                float up = dot(d, u);
-                float need = up >= 0f ? alongForward + up / (0.76f * (float) tanV)
-                        : alongForward + (-up) / (0.70f * (float) tanV);
-                need = Math.max(need, alongForward + Math.abs(right) / (0.65f * (float) tanH));
-                best = Math.max(best, need);
-            }
-        }
-        return best;
+        double tanH = tanV * Math.max(1e-3, aspect);
+        double vertical = sphere / (0.70 * tanV);
+        double horizontal = sphere / (0.65 * tanH);
+        return (float) Math.max(sphere * 1.05f, Math.max(vertical, horizontal));
     }
 
     /** Радиус описанной сферы габарита вокруг его центра: половина диагонали коробки. */

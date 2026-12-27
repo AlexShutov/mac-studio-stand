@@ -28,6 +28,7 @@ import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.render.StandEngineListener;
@@ -57,10 +58,17 @@ public final class StandPosterRunner {
             engine.send(new StandCommand.Resize(size[0], size[1]));
             float[] yaws = options.posterYaw() == null
                     ? new float[] {0f, 90f, 180f, 270f}
-                    : new float[] {Float.parseFloat(options.posterYaw())};
+                    : new float[] {parseFloat(options.posterYaw(), 0f, "--yaw")};
+            float pitch = parseFloat(options.posterPitch(), StandOrbitPose.CANONICAL_PITCH_DEG, "--pitch");
+            float roll = parseFloat(options.posterRoll(), 0f, "--roll");
+            float zoom = parseFloat(options.posterZoom(), 1f, "--zoom");
             List<PosterFrame> frames = new ArrayList<>();
             for (float yaw : yaws) {
-                engine.send(new StandCommand.Snapshot(yaw));
+                StandOrbitPose pose = StandOrbitPose.fromYawPitchRoll(yaw, pitch, roll);
+                if (zoom != 1f) {
+                    pose = pose.zoom((float) Math.log(zoom));
+                }
+                engine.send(new StandCommand.Snapshot(pose));
                 PosterFrame frame = listener.frames.poll(30, TimeUnit.SECONDS);
                 if (frame == null) {
                     break;
@@ -205,6 +213,17 @@ public final class StandPosterRunner {
         ColorPickerController controller = new ColorPickerController(selection, paletteService,
                 new AssignmentService(), selection.loadOrDefault());
         return StandRenderViewState.palette(controller.viewModel());
+    }
+
+    private static float parseFloat(String text, float fallback, String option) {
+        if (text == null) {
+            return fallback;
+        }
+        try {
+            return Float.parseFloat(text.trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Не число для " + option + ": " + text);
+        }
     }
 
     private static int[] parseSize(String text) {
