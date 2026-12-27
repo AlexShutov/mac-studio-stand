@@ -6,7 +6,8 @@ import java.util.List;
 /** Разбор аргументов: --test/--selftest, --example, --out, --stand-poster, --stand-spike, --test-geometry, --help. */
 public record CliOptions(boolean test, boolean example, boolean help, boolean standSpike, boolean testGeometry,
                          String outArg, String posterPath, String posterSize, String posterColors, String posterYaw,
-                         String posterReport, List<String> errors) {
+                         String posterPitch, String posterRoll, String posterZoom, String posterReport,
+                         List<String> errors) {
 
     public CliOptions {
         outArg = orNull(outArg);
@@ -14,6 +15,9 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         posterSize = orNull(posterSize);
         posterColors = orNull(posterColors);
         posterYaw = orNull(posterYaw);
+        posterPitch = orNull(posterPitch);
+        posterRoll = orNull(posterRoll);
+        posterZoom = orNull(posterZoom);
         posterReport = orNull(posterReport);
         errors = errors == null ? List.of() : List.copyOf(errors);
     }
@@ -33,6 +37,9 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         String posterSize = null;
         String posterColors = null;
         String posterYaw = null;
+        String posterPitch = null;
+        String posterRoll = null;
+        String posterZoom = null;
         String posterReport = null;
         List<String> errors = new ArrayList<>();
         if (args != null) {
@@ -49,6 +56,9 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                     case "--size" -> posterSize = value(args, ++i, "--size", errors);
                     case "--colors" -> posterColors = value(args, ++i, "--colors", errors);
                     case "--yaw" -> posterYaw = value(args, ++i, "--yaw", errors);
+                    case "--pitch" -> posterPitch = value(args, ++i, "--pitch", errors);
+                    case "--roll" -> posterRoll = value(args, ++i, "--roll", errors);
+                    case "--zoom" -> posterZoom = value(args, ++i, "--zoom", errors);
                     case "--report" -> posterReport = value(args, ++i, "--report", errors);
                     default -> {
                         if (a.startsWith("--out=")) {
@@ -57,6 +67,12 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                             posterPath = a.substring("--stand-poster=".length());
                         } else if (a.startsWith("--size=")) {
                             posterSize = a.substring("--size=".length());
+                        } else if (a.startsWith("--pitch=")) {
+                            posterPitch = a.substring("--pitch=".length());
+                        } else if (a.startsWith("--roll=")) {
+                            posterRoll = a.substring("--roll=".length());
+                        } else if (a.startsWith("--zoom=")) {
+                            posterZoom = a.substring("--zoom=".length());
                         } else {
                             errors.add("Неизвестный аргумент: " + a);
                         }
@@ -65,7 +81,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
             }
         }
         return new CliOptions(test, example, help, standSpike, testGeometry, outArg, posterPath, posterSize,
-                posterColors, posterYaw, posterReport, errors);
+                posterColors, posterYaw, posterPitch, posterRoll, posterZoom, posterReport, errors);
     }
 
     private static String value(String[] args, int index, String option, List<String> errors) {

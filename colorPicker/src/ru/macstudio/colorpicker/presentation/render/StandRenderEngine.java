@@ -15,6 +15,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 
@@ -25,8 +26,6 @@ import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 public final class StandRenderEngine {
     private static final float AUTO_SPEED_DEG = 9f;
     private static final float STEP_DEG = 5f;
-    private static final float START_YAW_DEG = 0f;
-    private static final float START_PITCH_DEG = 15f;
     private static final Runnable WAKE = () -> {
     };
 
@@ -41,8 +40,7 @@ public final class StandRenderEngine {
     private StandSceneRenderer renderer;
     private boolean rotating = true;
     private boolean clockwise = true;
-    private float yawDeg = START_YAW_DEG;
-    private float pitchDeg = START_PITCH_DEG;
+    private StandOrbitPose pose = StandOrbitPose.canonical();
     private boolean active = true;
     private boolean dirty = true;
     private int viewWidth;
@@ -200,10 +198,9 @@ public final class StandRenderEngine {
         long started = System.nanoTime();
         if (rotating) {
             float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.1f);
-            yawDeg = wrap(yawDeg + (clockwise ? -AUTO_SPEED_DEG : AUTO_SPEED_DEG) * dt);
+            pose = pose.yawWorld((clockwise ? -AUTO_SPEED_DEG : AUTO_SPEED_DEG) * dt);
         }
-        StandRotationState state = new StandRotationState(rotating, clockwise, yawDeg, pitchDeg);
-        renderer.render(state, palette);
+        renderer.render(pose, palette);
         int count = viewWidth * viewHeight;
         int[] target = flip ? frameA : frameB;
         flip = !flip;
@@ -223,14 +220,26 @@ public final class StandRenderEngine {
             clockwise = direction.clockwise();
             publishState();
         } else if (command instanceof StandCommand.Step step) {
-            yawDeg = wrap(yawDeg + (step.clockwise() ? -STEP_DEG : STEP_DEG));
+            pose = pose.yawWorld(step.clockwise() ? -STEP_DEG : STEP_DEG);
             dirty = true;
         } else if (command instanceof StandCommand.Orbit orbit) {
-            yawDeg = wrap(yawDeg - orbit.dYawDeg());
-            pitchDeg = Math.max(-10f, Math.min(45f, pitchDeg + orbit.dPitchDeg()));
+            pose = pose.orbitScreen(orbit.dYawDeg(), orbit.dPitchDeg());
             dirty = true;
+        } else if (command instanceof StandCommand.Manipulate manipulate) {
+            boolean any = manipulate.orbitRightDeg() != 0f || manipulate.orbitUpDeg() != 0f
+                    || manipulate.rollDeg() != 0f || manipulate.panRightMm() != 0f
+                    || manipulate.panUpMm() != 0f || manipulate.zoomLog() != 0f;
+            if (any) {
+                pose = pose.orbitScreen(manipulate.orbitRightDeg(), manipulate.orbitUpDeg())
+                        .roll(manipulate.rollDeg())
+                        .panScreen(manipulate.panRightMm(), manipulate.panUpMm())
+                        .zoom(manipulate.zoomLog());
+                rotating = false;
+                publishState();
+                dirty = true;
+            }
         } else if (command instanceof StandCommand.ResetView) {
-            pitchDeg = START_PITCH_DEG;
+            pose = pose.reset();
             dirty = true;
         } else if (command instanceof StandCommand.Resize size) {
             resize(size.width(), size.height());
@@ -251,11 +260,11 @@ public final class StandRenderEngine {
             dirty = true;
             listener.onPick(id, pick.x(), pick.y());
         } else if (command instanceof StandCommand.Snapshot snapshot) {
+            pose = snapshot.pose() == null ? StandOrbitPose.canonical() : snapshot.pose();
             rotating = false;
-            yawDeg = wrap(snapshot.yawDeg());
             publishState();
             if (renderer != null && viewWidth > 0 && viewHeight > 0) {
-                renderer.render(new StandRotationState(false, clockwise, yawDeg, pitchDeg), palette);
+                renderer.render(pose, palette);
                 int count = viewWidth * viewHeight;
                 int[] argb = new int[count];
                 int[] ids = new int[count];
@@ -289,11 +298,6 @@ public final class StandRenderEngine {
     }
 
     private void publishState() {
-        listener.onState(new StandRotationState(rotating, clockwise, yawDeg, pitchDeg));
-    }
-
-    private static float wrap(float degrees) {
-        float value = degrees % 360f;
-        return value < 0f ? value + 360f : value;
+        listener.onState(new StandRotationState(rotating, clockwise, pose.yawDeg(), pose.pitchDeg()));
     }
 }

@@ -21,7 +21,7 @@
   референс `..\ref_jylos` (MIT).
 - Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
 - Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — `tools/fetch_libs.py`; спецификация — в папке планов `*-stand-vis-*`.
-- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`, пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
+- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`, пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
 
 ## 1. Архитектура в одном абзаце
 
@@ -199,11 +199,11 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 74 проверки: 21 доменная, 13 данных —
-  включая парсер `stand.bin` на фикстуре и настоящий ассет из jar, 34 presentation — включая
-  тонмаппинг, камеру, view-state визуализации, маппинг кнопок, направление перетаскивания мышью,
-  размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна и репозиторий дока,
-  6 ArchitectureGuard; PASS 74/74).
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 75 проверок: 21 доменная, 13 данных —
+  включая парсер `stand.bin` на фикстуре и настоящий ассет из jar, 35 presentation — включая
+  тонмаппинг, камеру, позу орбиты 360°, view-state визуализации, маппинг кнопок, направление
+  перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна
+  и репозиторий дока, 6 ArchitectureGuard; PASS 75/75).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
   контракт `ColorPicker`, клики обоих пикеров и единый стейт, pending-новый слот и его hit-test
   половин, перенос `ColorSequence` с 30 цветами + пустым слотом, 5 ролей `MainColorRole` и
@@ -286,9 +286,12 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   подсвечивает и прокручивает плитку окна в «Назначении цветов окнам 1–44» (`StandDockHost.setOnPickId`
   → `StandRenderViewState.windowNumber` → `AssignmentCard.selectWindow`); клик вне окна снимает подсветку.
   Таблица поведения — в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
-  `StandRenderViewState.dragOrbit(dx, dy)` → `Orbit(−dx·0.5, dy·0.3)`: вправо тянет модель вправо
-  (yaw растёт, передняя грань +X уходит вправо на экране), влево — влево; dy — наклон камеры
-  (`BUG-T8-02`).
+  `StandRenderViewState.dragOrbit(dx, dy)` → `Orbit(−dx·0.5, dy·0.3)` применяется как `orbitScreen` позы
+  `StandOrbitPose`: вправо тянет модель вправо (передняя грань +X уходит вправо на экране), влево — влево;
+  ограничения широты нет — модель проходит полюс, вид снизу и переворот (`BUG-T8-02`). Двойной клик сбрасывает
+  позу полностью к канонической (yaw 0°, pitch 15°, roll 0, зум 1, панорама 0); в остановке Shift+drag панорамирует
+  (±80 мм), колесо меняет зум (0,45…2,5); авто-вращение идёт через `yawWorld` вокруг мировой оси Y.
+  `StandCamera.fitDistance` считается по описанной сфере габарита (не зависит от ракурса).
 - Кинематографичный конвейер: тень 2048², HDR-сцена (MSAA 4 до предела 5 Мп), bloom 1/2 и 1/4,
   тонмаппинг, точная подстановка цвета вырезов. Эталонные кадры — `docs/render_ref/strip_yaw000.png`,
   `strip_yaw060.png`, `strip_yaw120.png`, `window_960x640.png`. Проверка

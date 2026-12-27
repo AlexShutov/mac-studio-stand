@@ -48,6 +48,7 @@ import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
+import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
@@ -117,6 +118,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
+        test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback, describe", this::testStandViewState);
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
@@ -2666,17 +2668,141 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testStandCameraFit() {
-        float[] min = {-145f, 0f, -145f};
-        float[] max = {145f, 154f, 145f};
-        float wide = StandCamera.fitDistance(min, max, 15f, 30f, 5f);
-        float narrow = StandCamera.fitDistance(min, max, 15f, 30f, 1.5f);
+        float[] min = {-145f, -7f, -145f};
+        float[] max = {145f, 147f, 145f};
+        float wide = StandCamera.fitDistance(min, max, 30f, 1.083f);
+        float poster = StandCamera.fitDistance(min, max, 30f, 1210f / 250f);
+        float narrow = StandCamera.fitDistance(min, max, 30f, 0.5f);
         check(wide > 250f, "distance is beyond the model: " + wide);
+        check(Math.abs(wide - 1168f) < 12f, "sphere distance of docked panel is about 1168 mm: " + wide);
+        check(Math.abs(wide - poster) < 1e-3f,
+                "fitDistance is view-independent (docked vs poster): " + wide + " vs " + poster);
         check(narrow > wide, "narrow aspect needs a larger distance");
         float[] center = StandCamera.center(min, max);
-        float[] eye = StandCamera.eye(center, wide, 0f, 15f);
-        float[] clip = StandCamera.transformPoint(StandCamera.viewProj(eye, center, 30f, 5f), center);
+        StandOrbitPose pose = StandOrbitPose.fromYawPitchRoll(0f, 15f, 0f);
+        float[] eye = StandCamera.eye(pose, center, wide);
+        float[] clip = StandCamera.transformPoint(StandCamera.viewProj(pose, center, wide, 30f, 5f), center);
         check(Math.abs(clip[0] / clip[3]) < 0.01f && Math.abs(clip[1] / clip[3]) < 0.01f,
                 "model center maps to screen center");
+        float sphere = StandCamera.radius(min, max);
+        float minDistance = Math.max(wide * StandOrbitPose.MIN_ZOOM, sphere * 1.05f);
+        float[] nearEye = StandCamera.eye(pose, center, minDistance);
+        check(eyeDistance(nearEye, center) > sphere,
+                "eye stays outside model sphere at min zoom: " + eyeDistance(nearEye, center) + " > " + sphere);
+    }
+
+    private void testStandOrbitPose() {
+        float[] worldY = {0f, 1f, 0f};
+        StandOrbitPose canonical = StandOrbitPose.canonical();
+        assertOrthonormal(canonical, "canonical");
+        eq(0f, canonical.yawDeg(), "canonical yaw 0");
+        check(Math.abs(canonical.pitchDeg() - 15f) < 0.01f, "canonical pitch 15: " + canonical.pitchDeg());
+        check(Math.abs(canonical.zoomFactor() - 1f) < 1e-5f, "canonical zoom 1");
+        check(canonical.panLength() < 1e-5f, "canonical pan 0");
+
+        StandOrbitPose level = StandOrbitPose.fromYawPitchRoll(0f, 0f, 0f);
+        assertOrthonormal(level, "fromYawPitchRoll level");
+        StandOrbitPose flipped = level.orbitScreen(0f, 180f);
+        assertOrthonormal(flipped, "180 vertical orbit");
+        check(poseDot(flipped.back(), level.back()) <= -0.999f,
+                "180° vertical orbit reaches opposite side: back·back0=" + poseDot(flipped.back(), level.back()));
+        check(poseDot(flipped.up(), worldY) <= -0.999f,
+                "180° vertical orbit flips image: up·Y=" + poseDot(flipped.up(), worldY));
+        StandOrbitPose fullVert = flipped.orbitScreen(0f, 180f);
+        assertSamePose(fullVert, level, "360° vertical orbit returns original pose");
+        StandOrbitPose fullHoriz = level.orbitScreen(180f, 0f).orbitScreen(180f, 0f);
+        assertSamePose(fullHoriz, level, "360° horizontal orbit returns original pose");
+
+        StandOrbitPose pole = level.orbitScreen(0f, 90f);
+        assertOrthonormal(pole, "pole view");
+        check(Math.abs(pole.pitchDeg() - 90f) < 0.05f, "top view through pole has pitch 90: " + pole.pitchDeg());
+        StandOrbitPose bottom = level.orbitScreen(0f, 270f);
+        assertOrthonormal(bottom, "bottom view");
+        check(poseDot(bottom.back(), worldY) <= -0.999f,
+                "270° vertical orbit reaches bottom view: back·Y=" + poseDot(bottom.back(), worldY));
+
+        StandOrbitPose arbitrary = StandOrbitPose.fromYawPitchRoll(123f, -42f, 37f);
+        assertOrthonormal(arbitrary, "fromYawPitchRoll arbitrary");
+        assertOrthonormal(arbitrary.orbitScreen(-50f, 15f), "orbitScreen after arbitrary");
+        assertOrthonormal(arbitrary.roll(-25f), "roll after arbitrary");
+        assertOrthonormal(arbitrary.yawWorld(40f), "yawWorld after arbitrary");
+        assertOrthonormal(arbitrary.panScreen(20f, -30f), "panScreen after arbitrary");
+        assertOrthonormal(arbitrary.zoom(0.3f), "zoom after arbitrary");
+        assertOrthonormal(StandOrbitPose.fromYawPitchRoll(10f, 90f, 20f), "pole roll");
+
+        StandOrbitPose rolled = canonical.roll(60f);
+        assertOrthonormal(rolled, "rolled 60");
+        check(Math.abs(poseDot(rolled.up(), worldY) - poseDot(canonical.up(), worldY)) > 0.3f,
+                "roll changes up·Y: " + poseDot(rolled.up(), worldY));
+        StandOrbitPose autoAfterRoll = rolled.yawWorld(40f);
+        assertOrthonormal(autoAfterRoll, "yawWorld after roll");
+        check(Math.abs(poseDot(autoAfterRoll.up(), worldY) - poseDot(rolled.up(), worldY)) < 1e-4f,
+                "world-Y auto-rotation keeps up·Y invariant after roll: "
+                        + poseDot(autoAfterRoll.up(), worldY) + " vs " + poseDot(rolled.up(), worldY));
+        check(Math.abs(poseDot(autoAfterRoll.back(), worldY) - poseDot(rolled.back(), worldY)) < 1e-4f,
+                "world-Y auto-rotation keeps back·Y invariant after roll");
+
+        StandOrbitPose zoomOut = canonical.zoom(10f);
+        check(Math.abs(zoomOut.zoomFactor() - StandOrbitPose.MAX_ZOOM) < 1e-4f,
+                "zoom clamps at MAX_ZOOM 2.5: " + zoomOut.zoomFactor());
+        StandOrbitPose zoomIn = canonical.zoom(-10f);
+        check(Math.abs(zoomIn.zoomFactor() - StandOrbitPose.MIN_ZOOM) < 1e-4f,
+                "zoom clamps at MIN_ZOOM 0.45: " + zoomIn.zoomFactor());
+        StandOrbitPose medium = canonical.zoom((float) Math.log(1.5f));
+        check(Math.abs(medium.zoomFactor() - 1.5f) < 1e-3f, "log zoom factor 1.5: " + medium.zoomFactor());
+        StandOrbitPose panned = canonical.panScreen(500f, 500f);
+        check(panned.panLength() <= StandOrbitPose.MAX_PAN_MM + 1e-3f
+                        && panned.panLength() > StandOrbitPose.MAX_PAN_MM - 1e-2f,
+                "pan clamps to 80 mm: " + panned.panLength());
+        StandOrbitPose pannedMore = panned.panScreen(10f, -10f);
+        check(pannedMore.panLength() <= StandOrbitPose.MAX_PAN_MM + 1e-3f,
+                "pan keeps limit after more input: " + pannedMore.panLength());
+        StandOrbitPose reset = panned.zoom(1f).roll(20f).reset();
+        assertSamePose(reset, canonical, "reset returns canonical view");
+        check(Math.abs(reset.zoomFactor() - 1f) < 1e-5f && reset.panLength() < 1e-4f,
+                "reset clears zoom and pan");
+    }
+
+    private static void assertOrthonormal(StandOrbitPose pose, String what) {
+        float[] r = pose.right();
+        float[] u = pose.up();
+        float[] b = pose.back();
+        check(Math.abs(poseNorm(r) - 1f) < 1e-4f && Math.abs(poseNorm(u) - 1f) < 1e-4f
+                        && Math.abs(poseNorm(b) - 1f) < 1e-4f,
+                what + ": basis vectors are unit length");
+        check(Math.abs(poseDot(r, u)) < 1e-4f && Math.abs(poseDot(r, b)) < 1e-4f
+                        && Math.abs(poseDot(u, b)) < 1e-4f,
+                what + ": basis vectors are pairwise orthogonal");
+        check(poseDot(poseCross(r, u), b) > 0.999f, what + ": basis is right-handed (r×u=b)");
+    }
+
+    private static void assertSamePose(StandOrbitPose actual, StandOrbitPose expected, String what) {
+        check(vectorNear(actual.back(), expected.back()) && vectorNear(actual.up(), expected.up())
+                        && vectorNear(actual.right(), expected.right()),
+                what + ": orientation matches");
+    }
+
+    private static boolean vectorNear(float[] a, float[] b) {
+        return Math.abs(a[0] - b[0]) < 1e-3f && Math.abs(a[1] - b[1]) < 1e-3f && Math.abs(a[2] - b[2]) < 1e-3f;
+    }
+
+    private static float[] poseCross(float[] a, float[] b) {
+        return new float[] {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    }
+
+    private static float poseDot(float[] a, float[] b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    }
+
+    private static float poseNorm(float[] a) {
+        return (float) Math.sqrt(poseDot(a, a));
+    }
+
+    private static float eyeDistance(float[] eye, float[] center) {
+        float dx = eye[0] - center[0];
+        float dy = eye[1] - center[1];
+        float dz = eye[2] - center[2];
+        return (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
     private void testStandViewState() {
@@ -2759,17 +2885,29 @@ public final class PresentationSelfTest extends TestSuite {
         check(yawAfterRightDrag > yawBefore, "right drag increases yaw: " + yawAfterRightDrag);
 
         // При росте yaw точка передней грани +X уходит вправо на экране.
-        float[] min = {-145f, 0f, -145f};
-        float[] max = {145f, 154f, 145f};
+        float[] min = {-145f, -7f, -145f};
+        float[] max = {145f, 147f, 145f};
         float[] center = StandCamera.center(min, max);
         float[] point = {145f, 77f, 0f};
+        StandOrbitPose pose0 = StandOrbitPose.fromYawPitchRoll(0f, 15f, 0f);
+        StandOrbitPose pose20 = StandOrbitPose.fromYawPitchRoll(20f, 15f, 0f);
         float[] clip0 = StandCamera.transformPoint(
-                StandCamera.viewProj(StandCamera.eye(center, 600f, 0f, 15f), center, 30f, 1.5f), point);
+                StandCamera.viewProj(pose0, center, 600f, 30f, 1.5f), point);
         float[] clip20 = StandCamera.transformPoint(
-                StandCamera.viewProj(StandCamera.eye(center, 600f, 20f, 15f), center, 30f, 1.5f), point);
+                StandCamera.viewProj(pose20, center, 600f, 30f, 1.5f), point);
         float x0 = clip0[0] / clip0[3];
         float x20 = clip20[0] / clip20[3];
         check(x20 > x0, "increasing yaw moves +X face screen-right: x0=" + x0 + " x20=" + x20);
+        // Новый движок применяет Orbit как orbitScreen: drag right (dYaw=-50) двигает камеру влево экрана.
+        StandOrbitPose dragged = pose0.orbitScreen(orbitRight.dYawDeg(), orbitRight.dPitchDeg());
+        float[] clipDrag = StandCamera.transformPoint(
+                StandCamera.viewProj(dragged, center, 600f, 30f, 1.5f), point);
+        float xDrag = clipDrag[0] / clipDrag[3];
+        check(xDrag > x0, "right drag via orbitScreen moves +X face screen-right: x0=" + x0 + " drag=" + xDrag);
+        check(poseDot(dragged.back(), new float[] {0f, 1f, 0f}) > poseDot(pose0.back(), new float[] {0f, 1f, 0f}),
+                "vertical drag raises the camera (back.y grows): "
+                        + poseDot(pose0.back(), new float[] {0f, 1f, 0f}) + " -> "
+                        + poseDot(dragged.back(), new float[] {0f, 1f, 0f}));
     }
 
     private void testStandFrameSize() {
