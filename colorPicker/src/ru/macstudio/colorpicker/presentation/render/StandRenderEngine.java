@@ -46,6 +46,7 @@ public final class StandRenderEngine {
     private boolean active = true;
     private int viewWidth;
     private int viewHeight;
+    private int targetSamples = -1;
     private int[] palette = new int[StandGeometry.ID_COUNT];
     private int[] frameA = new int[0];
     private int[] frameB = new int[0];
@@ -244,10 +245,17 @@ public final class StandRenderEngine {
         int renderWidth = Math.max(16, (int) Math.round(width * scale));
         int renderHeight = Math.max(16, (int) Math.round(height * scale));
         int samples = width * height <= PIXEL_LIMIT ? 4 : 0;
+        if (renderWidth == viewWidth && renderHeight == viewHeight && samples == targetSamples) {
+            return;
+        }
+        targetSamples = samples;
         viewWidth = renderWidth;
         viewHeight = renderHeight;
-        frameA = new int[renderWidth * renderHeight];
-        frameB = new int[renderWidth * renderHeight];
+        int count = renderWidth * renderHeight;
+        if (frameA.length < count) {
+            frameA = new int[count];
+            frameB = new int[count];
+        }
         if (renderer != null) {
             renderer.resize(renderWidth, renderHeight, samples);
         }
