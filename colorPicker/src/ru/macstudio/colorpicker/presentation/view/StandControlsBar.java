@@ -1,10 +1,11 @@
 package ru.macstudio.colorpicker.presentation.view;
 
 import java.awt.FlowLayout;
-import java.util.function.Consumer;
+import java.awt.Font;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
@@ -13,12 +14,13 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
-/** Панель кнопок поверх кадра: «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать». */
+/** Панель кнопок поверх кадра: «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать», время кадра. */
 public final class StandControlsBar extends JPanel {
     private final JButton toggle = new JButton("Остановить");
     private final JButton left = new JButton("Влево");
     private final JButton right = new JButton("Вправо");
     private final JButton dock = new JButton("Отстыковать");
+    private final JLabel stats = new JLabel("кадр — мс");
 
     public StandControlsBar(StandRenderPanel panel, Runnable onDockToggle) {
         setOpaque(true);
@@ -29,6 +31,9 @@ public final class StandControlsBar extends JPanel {
         add(left);
         add(right);
         add(dock);
+        stats.setFont(UiTheme.font(Font.PLAIN, 11));
+        stats.setForeground(UiTheme.TEXT_SOFT);
+        add(stats);
         toggle.setToolTipText("Остановить или продолжить автоматическое вращение");
         left.setToolTipText("Во время вращения — направление влево; в остановке — повернуть на 5° влево");
         right.setToolTipText("Во время вращения — направление вправо; в остановке — повернуть на 5° вправо");
@@ -38,6 +43,9 @@ public final class StandControlsBar extends JPanel {
         right.addActionListener(e -> send(panel, StandControlButton.RIGHT));
         dock.addActionListener(e -> onDockToggle.run());
         panel.addStateListener(this::applyState);
+        javax.swing.Timer timer = new javax.swing.Timer(500, e -> updateStats(panel));
+        timer.setRepeats(true);
+        timer.start();
     }
 
     public void setDocked(boolean docked) {
@@ -46,6 +54,15 @@ public final class StandControlsBar extends JPanel {
 
     private void applyState(StandRotationState state) {
         toggle.setText(state.rotating() ? "Остановить" : "Продолжить");
+    }
+
+    private void updateStats(StandRenderPanel panel) {
+        if (panel.engine() == null) {
+            stats.setText("кадр — мс");
+            return;
+        }
+        float ms = panel.engine().frameTimeMs();
+        stats.setText(ms <= 0.1f ? "кадр — мс" : String.format(java.util.Locale.ROOT, "кадр %.1f мс", ms));
     }
 
     private static void send(StandRenderPanel panel, StandControlButton button) {
