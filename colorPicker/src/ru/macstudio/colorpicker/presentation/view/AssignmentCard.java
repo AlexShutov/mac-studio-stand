@@ -33,6 +33,7 @@ public final class AssignmentCard extends CardPanel {
     private final PillLabel cyclePill;
     private final JLabel assignmentSubtitle;
     private final List<WindowTile> windowTiles = new ArrayList<>();
+    private int selectedWindow = -1;
 
     public AssignmentCard(ColorPickerViewModel vm) {
         super(new BorderLayout());
@@ -115,5 +116,29 @@ public final class AssignmentCard extends CardPanel {
             assignmentSubtitle.setText("Цвета назначаются по кругу: окно N получает цвет с индексом (N − 1) mod " + m
                     + " (порядок — как в списке)");
         }
+    }
+
+    /** Подсветка плитки окна 1..44 и прокрутка к ней; −1 (или иное значение) снимает подсветку. */
+    public void selectWindow(int window) {
+        int next = window >= 1 && window <= Assignment.WINDOW_COUNT ? window : -1;
+        selectedWindow = next;
+        WindowTile target = null;
+        for (int i = 0; i < windowTiles.size(); i++) {
+            WindowTile tile = windowTiles.get(i);
+            boolean on = i + 1 == next;
+            tile.setSelected(on);
+            if (on) {
+                target = tile;
+            }
+        }
+        if (target != null) {
+            target.scrollRectToVisible(target.getBounds());
+        }
+        repaint();
+    }
+
+    /** Номер подсвеченного окна 1..44 или −1, если подсветки нет. */
+    public int selectedWindow() {
+        return selectedWindow;
     }
 }

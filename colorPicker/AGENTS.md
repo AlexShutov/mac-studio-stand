@@ -199,10 +199,11 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 73 проверки: 21 доменная, 13 данных —
-  включая парсер `stand.bin` на фикстуре и настоящий ассет из jar, 33 presentation — включая
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 74 проверки: 21 доменная, 13 данных —
+  включая парсер `stand.bin` на фикстуре и настоящий ассет из jar, 34 presentation — включая
   тонмаппинг, камеру, view-state визуализации, маппинг кнопок, направление перетаскивания мышью,
-  размер кадра HiDPI/предел 5 Мп/MSAA и репозиторий дока, 6 ArchitectureGuard; PASS 73/73).
+  размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна и репозиторий дока,
+  6 ArchitectureGuard; PASS 74/74).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
   контракт `ColorPicker`, клики обоих пикеров и единый стейт, pending-новый слот и его hit-test
   половин, перенос `ColorSequence` с 30 цветами + пустым слотом, 5 ролей `MainColorRole` и
@@ -281,8 +282,10 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   (без `setContinuousRendering(false)`/`glfwWaitEvents` — сворачивание не может заморозить/закрыть
   движок, см. `BUG-T8-01`).
 - Клик по окну/знаку (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 → слот `SMALL`,
-  знаки id 46..49 → `MAIN(role)`; во вращении клик останавливает вращение. Таблица поведения —
-  в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
+  знаки id 46..49 → `MAIN(role)`; во вращении клик останавливает вращение. Клик по окну дополнительно
+  подсвечивает и прокручивает плитку окна в «Назначении цветов окнам 1–44» (`StandDockHost.setOnPickId`
+  → `StandRenderViewState.windowNumber` → `AssignmentCard.selectWindow`); клик вне окна снимает подсветку.
+  Таблица поведения — в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
   `StandRenderViewState.dragOrbit(dx, dy)` → `Orbit(−dx·0.5, dy·0.3)`: вправо тянет модель вправо
   (yaw растёт, передняя грань +X уходит вправо на экране), влево — влево; dy — наклон камеры
   (`BUG-T8-02`).

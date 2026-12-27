@@ -21,6 +21,7 @@ import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.DockStateRepository;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
+import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
@@ -109,6 +110,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this);
         standDockHost.setOnDockChanged(this::onDockChanged);
         tablesScroll = buildTablesScroll(controller, vm);
+        if (assignmentCard != null) {
+            standDockHost.setOnPickId(id -> assignmentCard.selectWindow(StandRenderViewState.windowNumber(id)));
+        }
         centerPanel.add(standDockHost);
         centerPanel.add(tablesScroll);
         root.add(centerPanel, BorderLayout.CENTER);
