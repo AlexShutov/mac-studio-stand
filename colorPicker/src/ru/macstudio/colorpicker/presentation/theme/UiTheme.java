@@ -13,6 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.swing.JDialog;
 import javax.swing.JFrame;
@@ -78,6 +80,8 @@ public final class UiTheme {
             "text", "textSoft", "textMuted", "pink", "coral", "cyan", "ice", "purple", "purpleDark",
             "graphite", "channelRed", "channelGreen", "channelBlue", "lavender", "cardTop", "slotNeutral",
             "onColorDark", "onColorLight", "onAccent");
+
+    private static final Pattern VARIABLE_REF = Pattern.compile("@([A-Za-z0-9_-]+)");
 
     private static final String UI_FAMILY = pickFamily("Segoe UI", "Helvetica Neue", "Tahoma", "Dialog");
     private static final String MONO_FAMILY = pickFamily("Consolas", "JetBrains Mono", "Menlo", "Courier New", "Monospaced");
@@ -154,6 +158,13 @@ public final class UiTheme {
             if (value == null || value.trim().isEmpty()) {
                 throw new ThemeException("Тема " + model.id() + ": отсутствует ключ " + key);
             }
+            validateColorValue(model, properties, key, value);
+        }
+        for (String key : STANDARD_KEYS) {
+            String value = properties.get(key);
+            if (value != null) {
+                validateColorValue(model, properties, key, value);
+            }
         }
         Properties uiProps = new Properties();
         for (Map.Entry<String, String> entry : properties.entrySet()) {
@@ -186,6 +197,44 @@ public final class UiTheme {
                 throw new ThemeException("Тема " + model.id() + ": цвет токена не разрешён: " + key);
             }
         }
+    }
+
+    /** Проверка цвета до FlatLaf.setup: переменные @name раскрываются, невалидный токен не пишет лог FlatLaf. */
+    private static void validateColorValue(ThemeModel model, Map<String, String> properties, String key, String raw) {
+        String resolved = resolveVariables(model.id(), raw.trim(), properties, new HashSet<>());
+        if (resolved.isEmpty()) {
+            throw new ThemeException("Тема " + model.id() + ": пустой цвет токена " + key);
+        }
+        try {
+            FlatLaf.parseDefaultsValue(key, resolved, Color.class);
+        } catch (IllegalArgumentException ex) {
+            throw new ThemeException("Тема " + model.id() + ": цвет токена не разрешён: " + key, ex);
+        }
+    }
+
+    private static String resolveVariables(String themeId, String value, Map<String, String> properties, Set<String> visiting) {
+        Matcher matcher = VARIABLE_REF.matcher(value);
+        if (!matcher.find()) {
+            return value;
+        }
+        StringBuilder out = new StringBuilder();
+        int last = 0;
+        do {
+            String name = matcher.group(1);
+            String variable = properties.get("@" + name);
+            if (variable == null || variable.isBlank()) {
+                throw new ThemeException("Тема " + themeId + ": переменная @" + name + " не задана");
+            }
+            if (!visiting.add(name)) {
+                throw new ThemeException("Тема " + themeId + ": циклическая переменная @" + name);
+            }
+            String resolvedVariable = resolveVariables(themeId, variable.trim(), properties, visiting);
+            visiting.remove(name);
+            out.append(value, last, matcher.start()).append(resolvedVariable);
+            last = matcher.end();
+        } while (matcher.find());
+        out.append(value, last, value.length());
+        return out.toString();
     }
 
     /** Аварийный fallback без ассетов тем: FlatDarkLaf + Wildberries-токены и стандартные ключи. */

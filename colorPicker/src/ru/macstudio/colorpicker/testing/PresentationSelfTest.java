@@ -1828,7 +1828,8 @@ public final class PresentationSelfTest extends TestSuite {
         ThemeModel dark = loadThemeResource("dark");
         ThemeModel badRender = modelWith(wb, "badrender", "Bad Render", Map.of("MacStudio.render.envHigh", "0.1,NaN,0.2"));
         ThemeModel badUi = modelWithout(wb, "badui", "Bad UI", "MacStudio.pinkColor");
-        ThemeModel badUiDark = modelWith(dark, "baduidark", "Bad UI Dark", Map.of("MacStudio.pinkColor", ""));
+        ThemeModel badUiValue = modelWith(wb, "badcolorvalue", "Bad Color Value",
+                Map.of("MacStudio.pinkColor", "#ZZZZZZ"));
         List<String> listenerLog = new ArrayList<>();
         try {
             FakeRepo repo = new FakeRepo();
@@ -1963,6 +1964,25 @@ public final class PresentationSelfTest extends TestSuite {
                 eq(savesAfterDark, switchRepo.saves, "broken UI keeps Preferences");
                 eqColor(0xF8268E, UiTheme.pink(), "broken UI restores dark LAF tokens");
                 eq(List.of("dark"), listenerLog, "broken UI notifies listeners to rebuild tree");
+
+                FakeRepo valueRepo = new FakeRepo();
+                valueRepo.stored = Optional.of("dark");
+                ThemeController valueController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badUiValue), List.of()), valueRepo);
+                valueController.applyStartup(null);
+                valueController.addListener(m -> listenerLog.add(m == null ? "<null>" : m.id()));
+                listenerLog.clear();
+                int savesBeforeValue = valueRepo.saves;
+                check(!valueController.switchTheme("badcolorvalue"), "invalid UI color value switch returns false");
+                check(valueController.currentTheme().id().equals("dark"),
+                        "invalid UI color value keeps current theme");
+                eq(SceneTheme.parse(dark), valueController.currentSceneTheme(),
+                        "invalid UI color value keeps scene theme");
+                eq(savesBeforeValue, valueRepo.saves, "invalid UI color value keeps Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "invalid UI color value restores dark LAF token");
+                check(valueController.warnings().stream().anyMatch(w -> w.contains("MacStudio.pinkColor")),
+                        "invalid UI color value warning names token: " + valueController.warnings());
+                eq(List.of("dark"), listenerLog, "invalid UI color value notifies listeners to rebuild tree");
 
                 check(!switchController.switchTheme("  "), "blank runtime switch returns false");
                 check(switchController.currentTheme().id().equals("dark"), "blank switch keeps current theme");
