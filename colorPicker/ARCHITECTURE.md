@@ -270,17 +270,27 @@ ColorPickerFrame ◀────────────── render(viewModel)
   max width не ограничен); hex 300×204 (min=pref=max), EAST-превью/поля 232, HEX-поле 116×40 и
   кнопка 196×40 постоянны. Окно стартует по полному preferred контенту **без `JScrollPane`**:
   правые таблицы (`ColorTablesPanel.MIN_WIDTH = 792`, `ColorTablesPanel` больше не `Scrollable`) кладутся
-  в `centerPanel` напрямую. Контентные размеры (`ColorPickerFrame`): пристыковано
-  `dockedContentWidth = centerLR(36) + HALF_GAP(14) + 2·max(tablesPreferredWidth, standPref)`
-  (1634 при `MIN_WIDTH=792`), высота = header + center insets +
-  `tablesHeightForWidth(ширина правой половины)` + status; компактно
-  `compactContentWidth = centerLR + tablesPreferredWidth` (828), высота аналогично для полной ширины
-  таблиц. Минимум окна = контентный размер + фактические декорации (`decorationWidth/Height`,
-  фиксируются после `pack()`); окно может только увеличиваться, `enforceMinimumSizeFromLayout`
-  пересчитывает требуемую высоту по текущей ширине контента: при переходе ролей в vertical
-  (высота ролей 260, карточка списка 322) и добавлении цветов окно автоматически подрастает, полос
-  прокрутки нет; меньше стартового контентного минимума не сжимается. Размер декораций больше не
-  вычисляется как `height окна − height корня` на каждом шаге. Границы главного окна сохраняются в
+  в `centerPanel` напрямую. Контентные размеры (`ColorPickerFrame`, константы
+  `COLUMN_SIDE_INSET_TOTAL=36`, `HALF_GAP=14`, `COLUMN_TOP_INSET=10`, `COLUMN_BOTTOM_INSET=8`):
+  пристыковано `dockedContentWidth = 36 + 14 + 2·max(tablesPreferredWidth, standPref)` (1634 при
+  `MIN_WIDTH=792`, ячейка 810), высота =
+  `dockedContentHeight(tablesHeight, headerHeight, standPreferredHeight, statusHeight, 18)` =
+  `statusHeight + 18 + max(tablesHeight, headerHeight + standPreferredHeight)` ≈ 30+18+max(925,
+  78+420)=973 (окно с декорациями ~1001); компактно `compactContentWidth = 36 + tablesPreferredWidth`
+  (828), высота = `headerHeight + 18 + tablesHeightForWidth(tablesWidth) + statusHeight` ≈ 1051
+  (окно ~1079). В пристыкованном режиме `centerPanel` — `GridLayout(1,2,14,0)` без своего Border:
+  левая `leftColumn` (NORTH `headerPanel` 78, CENTER `standPane` `EmptyBorder(10,18,8,0)` с
+  `StandDockHost` → визуализация x=18, ширина 792, верх 88), правая `tablesPane`
+  (`EmptyBorder(10,0,8,18)` → таблицы ширина 792, x=824, верх 10 px, пустой полосы над правой
+  колонкой нет); в компактном `centerPanel` — BorderLayout: NORTH `headerPanel` на всю ширину,
+  CENTER `tablesPane` `EmptyBorder(10,18,8,18)` (верх таблиц 78+10=88). Минимум окна = контентный
+  размер + фактические декорации (`decorationWidth/Height`, фиксируются после `pack()`); окно
+  может только увеличиваться, `enforceMinimumSizeFromLayout` пересчитывает требуемую высоту по
+  текущей ширине контента (docked — через `dockedContentHeight`, compact — через header+18+tables+
+  status): при переходе ролей в vertical (высота ролей 260, карточка списка 322) и добавлении
+  цветов окно автоматически подрастает, полос прокрутки нет; меньше стартового контентного
+  минимума не сжимается. Размер декораций больше не вычисляется как `height окна − height корня`
+  на каждом шаге. Границы главного окна сохраняются в
   `java.util.prefs.Preferences` (`WindowBounds`, ключи `mainWindow*`): дебаунс 350 мс в
   `componentMoved/componentResized` и запись в `windowClosed`; при старте
   `contentBoundsOnScreen(...)`/`restoreBoundsOnScreen(...)` учитывают рабочую область, insets и
@@ -395,20 +405,28 @@ ColorPickerFrame.render(vm)
   → кадр (ARGB) в панель StandRenderPanel
 ```
 
-Компоновка окна: `GridLayout(1, 2, 14, 0)` делит ширину контента пополам — слева `StandDockHost`
-с панелью рендера (заполняет половину целиком), справа колонка таблиц `ColorTablesPanel`
-(`VerticalColumnLayout`, **без `JScrollPane`**) с `ColorPickerCard`, `SelectedColorsCard`, под ним
-`PaletteCard` той же ширины (сетка свотчей перестраивает число колонок под ширину: `PaletteCard.columnsFor`,
-на полной ширине 10–11 колонок × 3 ряда), затем `AssignmentCard`; все карточки видны целиком в
-preferred-высоте окна. Минимум окна определяется полным контентом (`tablesHeightForWidth`,
-`MIN_WIDTH=792`) и фактическими декорациями; окно можно только увеличивать, таблицы не
-прокручиваются. При отстыковке `ColorPickerFrame.applyDockLayout(false)` убирает `StandDockHost`
-из левой половины (заглушки и надписи нет), ставит таблицы на всю ширину и сжимает окно до
-компактного контентного размера (`compactContentWidth`); при пристыковке возвращает прежние размер
-и позицию (`dockedWindowBounds`/`dockedDefaultBounds`). При старте сохранённые `WindowBounds`
-проверяются `restoreBoundsOnScreen`, при отсутствии/неизвестном экране —
-`contentBoundsOnScreen`/default экран. Расположение карточек и контентные размеры заданы в
-`ColorPickerFrame`.
+Компоновка окна: root `BorderLayout` (CENTER `centerPanel`, SOUTH `statusBar`), шапка не в root
+NORTH. В пристыкованном режиме `centerPanel` — `GridLayout(1, 2, 14, 0)` без своего Border: слева
+`leftColumn` (NORTH `headerPanel` высотой 78 на всю ширину ячейки 810, CENTER `standPane` с
+`EmptyBorder(10,18,8,0)` и `StandDockHost` — панель рендера x=18, ширина 792, верх 88), справа
+`tablesPane` (`EmptyBorder(10,0,8,18)` с `ColorTablesPanel` — ширина 792, x=824, верх 10 px, без
+пустой полосы над таблицами). `ColorTablesPanel` (`VerticalColumnLayout`, **без `JScrollPane`**) с
+`ColorPickerCard`, `SelectedColorsCard`, под ним `PaletteCard` той же ширины (сетка свотчей
+перестраивает число колонок под ширину: `PaletteCard.columnsFor`, на полной ширине 10–11 колонок ×
+3 ряда), затем `AssignmentCard`; все карточки видны целиком в preferred-высоте окна. Минимум окна
+определяется полным контентом (`dockedContentHeight`/`tablesHeightForWidth`, `MIN_WIDTH=792`) и
+фактическими декорациями; окно можно только увеличивать, таблицы не прокручиваются. При отстыковке
+`ColorPickerFrame.applyDockLayout(false)` убирает левую колонку (`leftColumn` не в дереве,
+заглушки и надписи нет), ставит шапку в NORTH `centerPanel` на всю ширину окна над таблицами
+(`tablesPane` с полями 10,18,8,18) и сжимает окно до компактного контентного размера
+(`compactContentWidth` 828, высота ~1051); при пристыковке возвращает прежние размер и позицию
+(`dockedWindowBounds`/`dockedDefaultBounds`). `headerFillWidth()` в пристыкованном режиме —
+`Integer.MAX_VALUE` (HeaderPanel зажимает к ширине leftColumn 810 и красит всю её ширину), в
+компактном — −1/fallback по ширине бренда; шапка переносится между `leftColumn` и `centerPanel`
+NORTH с удалением из старого родителя (`buildDockedTree`/`buildCompactTree`). При старте
+сохранённые `WindowBounds` проверяются `restoreBoundsOnScreen`, при отсутствии/неизвестном
+экране — `contentBoundsOnScreen`/default экран. Расположение карточек и контентные размеры заданы
+в `ColorPickerFrame`.
 Размер кадра: панель запрашивает у движка буфер в физических пикселях экрана
 (`StandRenderViewState.physicalSize(width, height, scaleX, scaleY)` по
 `GraphicsConfiguration.getDefaultTransform()`, HiDPI 150% → ×1.5), движок ограничивает его статическим

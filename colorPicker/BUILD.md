@@ -75,10 +75,10 @@ jar и лицензий — в `lib/README.md` и `lib/`.
 export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 java -XshowSettings:properties -version   # os.arch = aarch64
 sh build.sh                                # → Built: .../color-picker.jar
-java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (90/90 tests)
+java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (91/91 tests)
 ```
 
-`--test` на jar: `SELF-TEST RESULT: PASS (90/90 tests)` (22 Domain, 14 Data, 48 Presentation,
+`--test` на jar: `SELF-TEST RESULT: PASS (91/91 tests)` (22 Domain, 14 Data, 49 Presentation,
 6 ArchitectureGuard).
 
 Настройки окон между запусками хранятся в системном `java.util.prefs.Preferences` (macOS plist,
@@ -89,9 +89,12 @@ Windows реестр), без самодельных файлов: границ�
 полной ширине ~187–188 px) и может только увеличиваться (стандартные Swing
 `getPreferredSize`/`setMinimumSize`/`GraphicsConfiguration`); при перетаскивании угла минимум
 считается по эффективной ширине не меньше базовой и не опускается ниже контентного минимума.
-На экране 1728×1117 (рабочая область 1079 при меню-баре 38) полная высота окна равна 1079 и
-целиком помещается; шапка в пристыкованном режиме доходит до правой границы левой панели
-визуализации (в отстыкованном — по ширине бренда).
+В пристыкованном режиме шапка — NORTH левой колонки над визуализацией (ширина 810 = 18 + 792),
+правая колонка таблиц начинается с верхнего отступа 10 px (ширина 792, x=824); высота контента =
+`statusHeight + 18 + max(таблицы, шапка + визуализация)` ≈ 30+18+max(925, 78+420) = 973, окно с
+декорациями ~1001 и целиком помещается в рабочую область 1079 на экране 1728×1117. Компактная
+раскладка (визуализация отстыкована): шапка сверху на всю ширину окна над таблицами, контент
+828×~1051, окно ~1079.
 
 Сборка `.app`:
 

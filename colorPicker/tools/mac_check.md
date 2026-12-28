@@ -2,7 +2,7 @@
 
 1. `java -XshowSettings:properties -version` в Terminal должно показывать `os.arch = aarch64` (arm64, не Rosetta/x86_64).
 2. В папке colorPicker: `./build.sh` — ожидание: `Built: .../color-picker.jar`.
-3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (90/90 tests)`, код возврата 0.
+3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (91/91 tests)`, код возврата 0.
 4. `./run_colorPicker.sh --stand-poster /tmp/stand_mac.png --report /tmp/stand_mac.txt` — ожидание:
    `Poster written: ...` и в отчёте `/tmp/stand_mac.txt` строка `Color check: 48/48 OK`, код возврата 0.
 5. GUI-смоук на macOS: запустить `.app` (или `./run_colorPicker.sh --out /tmp/colors_mac.json`;
@@ -11,12 +11,15 @@
      палитру: `PaletteStrip` без `Scrollable`, внутреннего скролла нет), правая колонка таблиц
      показывает целиком карточки «Цвет», «Список выбранных цветов», «Палитра проекта» (той же
      ширины, 10–11 колонок × 3 ряда, высота ~187–188 px, `TITLE_GAP=4`, зазоры таблиц 4 px) и
-     «Назначение цветов окнам 1–44»; ширина/высота = полный контент + декорации окна (на экране
-     1728×1117 с меню-баром 38 контент 1634 px по ширине, полная высота окна 1079 помещается в
-     рабочую область 1079 без обрезки нижнего угла), нативная рамка окна (traffic lights); вкладок
-     нет, левая половина — 3D-визуализация (модель вращается, 9°/с), шапка доходит ровно до правой
-     границы левой панели визуализации (в отстыкованном окне — по ширине бренда); все карточки
-     доступны без регрессий;
+     «Назначение цветов окнам 1–44»; в пристыкованном режиме окно ~1634×1001 (контент 1634×973:
+     ширина = 2·792+14+36, высота = status 30 + 18 + max(таблицы ~925, шапка 78 + визуализация
+     ~420); на экране 1728×1117 с меню-баром 38 помещается в рабочую область 1079 без обрезки
+     нижнего угла), нативная рамка окна (traffic lights); вкладок нет, левая половина — шапка в
+     левой колонке шириной 810 (18+792) над 3D-визуализацией (модель вращается, 9°/с), правая
+     колонка таблиц начинается сверху — верх карточек ~10 px от верха окна, пустой полосы над ней
+     нет; при отстыковке окно сжимается в компактное ~828×1079 (контент 828×~1051), шапка сверху
+     на всю ширину окна над таблицами (верх таблиц 78+10=88), фон шапки в отстыкованном окне — по
+     ширине бренда; все карточки доступны без регрессий;
    - окно можно только увеличивать: сжатие меньше контентного минимума не уменьшает окно, а при
      перетаскивании угла минимум считается по эффективной ширине не меньше базовой и не прыгает;
      при добавлении цветов в список карточка и окно автоматически подрастают по высоте, полос
@@ -70,22 +73,22 @@
 
 Статус на 28.12.2026 (п.28):
 - MAC-CHECK-T0: автоматические проверки выполнены — JDK 21 LTS arm64 (`os.arch = aarch64`),
-  `sh build.sh` → `Built: .../color-picker.jar`, `--test` на jar → `SELF-TEST RESULT: PASS (90/90 tests)`
-  (22 Domain, 14 Data, 48 Presentation, 6 ArchitectureGuard), постер
+  `sh build.sh` → `Built: .../color-picker.jar`, `--test` на jar → `SELF-TEST RESULT: PASS (91/91 tests)`
+  (22 Domain, 14 Data, 49 Presentation, 6 ArchitectureGuard), постер
   `--stand-poster /tmp/p.png --report /tmp/r.txt` → `Poster written: /tmp/p.png (1210x250)`,
   `White clip check: OK (0 clipped pixels)`, `Color check: 48/48 OK`, код 0.
-- MAC-CHECK-T5: автоматические проверки выполнены (сборка, `--test` 90/90 на jar, постер 48/48);
+- MAC-CHECK-T5: автоматические проверки выполнены (сборка, `--test` 91/91 на jar, постер 48/48);
   ручные GUI-замеры (кадр ≤ 18 мс, отстыковка 1920×1080 и др.) ждут пользователя.
 - MAC-CHECK-T7: `sh mac/build-app.sh` проходит целиком (код 0): `codesign --verify --deep --strict`
   код 0; `plutil -p Info.plist`: `CFBundleIdentifier = ru.macstudio.colorpicker`,
   `LSApplicationCategoryType = public.app-category.utilities`, `NSHighResolutionCapable` = `"true"`,
   `LSMinimumSystemVersion = 10.11`; cfg содержит `java-options=-Dcolorpicker.app=true`.
-  `.app` `--test`: из `colorPicker/` → `SELF-TEST RESULT: FAIL (89/90)` (единственный FAIL
+  `.app` `--test`: из `colorPicker/` → `SELF-TEST RESULT: FAIL (90/91)` (единственный FAIL
   `output path normalization and colorPicker directory target -> default path under cwd`: в `.app`
   задано `-Dcolorpicker.app=true`, поэтому `resolveDefault` → `~/Library/Application Support/Mac Studio
-  Color Picker/colors.json`, а не `<cwd>/colors.json`); из другого cwd (`/tmp`) → `FAIL (88/90)`:
+  Color Picker/colors.json`, а не `<cwd>/colors.json`); из другого cwd (`/tmp`) → `FAIL (89/91)`:
   тот же FAIL + `architecture guard: root package contains only ColorPickerApp -> source root not
-  found: /.../src/ru/macstudio/colorpicker` — расхождение с ожиданием плана «PASS 90/90 из
+  found: /.../src/ru/macstudio/colorpicker` — расхождение с ожиданием плана «PASS 91/91 из
   colorPicker» задокументировано.
 - Ручные пункты (п.5–8: GUI, колесо/трекпад, Cmd+Q, Application Support, смешанный DPI,
   `--spacemouse-probe 10`) ждут пользователя. Windows-регрессия (п.29) и windows-обёртки (п.20) —
