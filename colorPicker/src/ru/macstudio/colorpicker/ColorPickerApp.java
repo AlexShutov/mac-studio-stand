@@ -33,6 +33,10 @@ public final class ColorPickerApp {
     }
 
     public static void main(String[] args) {
+        // macOS: Cmd+Q/выход из Dock проходят через WINDOW_CLOSING (как красная кнопка), а не System.exit
+        // напрямую; имя в строке меню. Оба свойства читаются при инициализации AWT — только до него.
+        System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
+        System.setProperty("apple.awt.application.name", "Mac Studio Color Picker");
         PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
         CliOptions options = CliOptions.parse(args);
         Integer cliExit = new CliRunner(paletteService).run(options, System.out, System.err);
