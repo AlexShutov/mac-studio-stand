@@ -30,6 +30,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Cli
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pick;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 
 /**
  * Панель визуализации в левой половине главного окна: рендер с кнопками либо (когда панель отстыкована)
@@ -54,21 +55,30 @@ public final class StandDockHost extends JPanel {
     private int lastSpaceMouseButtons;
     private boolean spaceMouseHintAvailable;
 
+    private final SceneTheme initialSceneTheme;
+
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner) {
-        this(geometry, controller, vm, repository, owner, null);
+        this(geometry, controller, vm, repository, owner, null, SceneTheme.defaults());
     }
 
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner, SpaceMouseSource spaceMouseSource) {
+        this(geometry, controller, vm, repository, owner, spaceMouseSource, SceneTheme.defaults());
+    }
+
+    public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
+                         DockStateRepository repository, Frame owner, SpaceMouseSource spaceMouseSource,
+                         SceneTheme sceneTheme) {
         super(new BorderLayout());
+        this.initialSceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
         this.controller = controller;
         this.repository = repository;
         this.owner = owner;
         this.spaceMouseSource = spaceMouseSource;
         setOpaque(false);
         String reason = geometry == null ? "Модель подставки не найдена (assets/stand.bin)" : null;
-        panel = new StandRenderPanel(geometry, reason, this::deliverPick);
+        panel = new StandRenderPanel(geometry, reason, this::deliverPick, initialSceneTheme);
         if (spaceMouseSource != null) {
             panel.setSpaceMouseWheelFilter(spaceMouseSource::consumeDriverWheelEvent);
         }
@@ -108,6 +118,15 @@ public final class StandDockHost extends JPanel {
             spaceMouseTimer.setCoalesce(true);
             spaceMouseTimer.start();
         }
+    }
+
+    /** Явное применение темы к 3D-панели (и панели кнопок) после смены темы приложения. */
+    public void applyTheme(SceneTheme theme) {
+        panel.applyTheme(theme);
+        if (controls != null) {
+            controls.applyTheme();
+        }
+        repaint();
     }
 
     /** Уведомление главного окна о смене пристыковки (после того как состояние и содержимое обновлены). */

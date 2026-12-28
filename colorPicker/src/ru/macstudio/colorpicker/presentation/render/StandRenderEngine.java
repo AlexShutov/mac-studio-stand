@@ -20,6 +20,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 
 /**
  * Движок визуализации. Потокобезопасны только send(), close(), start() и frameTimeMs();
@@ -54,10 +55,16 @@ public final class StandRenderEngine {
     private int[] frameB = new int[0];
     private boolean flip;
     private volatile long macAwtDelegate;
+    private SceneTheme theme;
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener) {
+        this(geometry, listener, SceneTheme.defaults());
+    }
+
+    public StandRenderEngine(StandGeometry geometry, StandEngineListener listener, SceneTheme theme) {
         this.geometry = Objects.requireNonNull(geometry, "geometry");
         this.listener = Objects.requireNonNull(listener, "listener");
+        this.theme = theme == null ? SceneTheme.defaults() : theme;
     }
 
     /** Запускает поток GL (демон). */
@@ -175,7 +182,7 @@ public final class StandRenderEngine {
         public void create() {
             Gdx.app.setApplicationLogger(new StandEngineLogger(listener));
             GL11.glDisable(GL11.GL_CULL_FACE);
-            renderer = new StandSceneRenderer(geometry);
+            renderer = new StandSceneRenderer(geometry, theme);
             renderer.setBloomEnabled(bloomEnabled);
             if (macAwtDelegate != 0) {
                 final long delegate = macAwtDelegate;
@@ -296,6 +303,12 @@ public final class StandRenderEngine {
             }
         } else if (command instanceof StandCommand.SetPalette set) {
             System.arraycopy(set.colors(), 0, palette, 0, Math.min(palette.length, set.colors().length));
+            dirty = true;
+        } else if (command instanceof StandCommand.SetTheme setTheme) {
+            theme = setTheme.theme() == null ? SceneTheme.defaults() : setTheme.theme();
+            if (renderer != null) {
+                renderer.setTheme(theme);
+            }
             dirty = true;
         } else if (command instanceof StandCommand.Pick pick) {
             int id = renderer == null ? 0 : renderer.pick(pick.x(), pick.y());

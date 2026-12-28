@@ -35,6 +35,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pic
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.render.StandEngineListener;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /**
@@ -66,6 +67,7 @@ public final class StandRenderPanel extends JPanel {
     private volatile String message;
     private volatile StandRotationState rotationState = new StandRotationState(true, true, 0f, 15f);
     private volatile ColorPickerViewModel viewModel;
+    private SceneTheme sceneTheme;
 
     private boolean pressed;
     private boolean dragged;
@@ -77,7 +79,13 @@ public final class StandRenderPanel extends JPanel {
     private long pressTime;
 
     public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick) {
+        this(geometry, unavailableReason, onPick, SceneTheme.defaults());
+    }
+
+    public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick,
+                            SceneTheme sceneTheme) {
         this.onPick = onPick;
+        this.sceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
         setOpaque(false);
         setPreferredSize(new Dimension(480, 420));
         setMinimumSize(new Dimension(MIN_SIDE, MIN_SIDE));
@@ -88,7 +96,7 @@ public final class StandRenderPanel extends JPanel {
             engine = null;
             message = "Визуализация недоступна без экрана";
         } else {
-            engine = new StandRenderEngine(geometry, new EdtListener());
+            engine = new StandRenderEngine(geometry, new EdtListener(), this.sceneTheme);
             message = "Загрузка визуализации…";
         }
         addComponentListener(new ComponentAdapter() {
@@ -193,6 +201,15 @@ public final class StandRenderPanel extends JPanel {
 
     public StandRotationState rotationState() {
         return rotationState;
+    }
+
+    /** Смена 3D-темы: движок получает команду SetTheme и перерисовывает кадр. */
+    public void applyTheme(SceneTheme theme) {
+        sceneTheme = theme == null ? SceneTheme.defaults() : theme;
+        if (engine != null) {
+            engine.send(new StandCommand.SetTheme(sceneTheme));
+        }
+        repaint();
     }
 
     public StandRenderEngine engine() {

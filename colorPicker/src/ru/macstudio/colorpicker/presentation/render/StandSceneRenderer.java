@@ -16,6 +16,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 
 /** Один кадр: тень → HDR-сцена → bloom → композит; ID-проход для кликов. Все методы — только в потоке GL. */
 public final class StandSceneRenderer {
@@ -54,8 +55,14 @@ public final class StandSceneRenderer {
     private float[] idViewProj;
     private boolean tableVisible = true;
     private boolean bloomEnabled = true;
+    private SceneTheme theme;
 
     public StandSceneRenderer(StandGeometry geometry) {
+        this(geometry, SceneTheme.defaults());
+    }
+
+    public StandSceneRenderer(StandGeometry geometry, SceneTheme theme) {
+        this.theme = theme == null ? SceneTheme.defaults() : theme;
         boundsMin = geometry.boundsMin;
         boundsMax = geometry.boundsMax;
         center = StandCamera.center(boundsMin, boundsMax);
@@ -78,6 +85,15 @@ public final class StandSceneRenderer {
                 signCountUniform[i] = lighting.signCounts[i];
             }
         }
+    }
+
+    /** Смена темы: uniforms читаются каждый кадр, поэтому достаточно сохранить объект. */
+    public void setTheme(SceneTheme theme) {
+        this.theme = theme == null ? SceneTheme.defaults() : theme;
+    }
+
+    private static void setVec3(StandProgram program, String name, float[] v) {
+        program.set(name, v[0], v[1], v[2]);
     }
 
     /** Текстура 96×1 RGBA32F: точка контура (x,z) и наружная горизонтальная нормаль (nx,nz). */
@@ -197,6 +213,21 @@ public final class StandSceneRenderer {
         bindTexture(1, ribbonTex);
         sceneProgram.set("uRibbonTex", 1);
         sceneProgram.set("uRibbonY", ribbonY);
+        SceneTheme scene = theme;
+        setVec3(sceneProgram, "uMetalBase", scene.metalBase());
+        setVec3(sceneProgram, "uGraphiteAlbedo", scene.graphiteAlbedo());
+        setVec3(sceneProgram, "uGraphiteF0", scene.graphiteF0());
+        setVec3(sceneProgram, "uTableAlbedo", scene.tableAlbedo());
+        setVec3(sceneProgram, "uTableF0", scene.tableF0());
+        setVec3(sceneProgram, "uKeyLightColor", scene.keyLight());
+        setVec3(sceneProgram, "uFillLightColor", scene.fillLight());
+        setVec3(sceneProgram, "uRimLightColor", scene.rimLight());
+        setVec3(sceneProgram, "uEnvLow", scene.envLow());
+        setVec3(sceneProgram, "uEnvMid", scene.envMid());
+        setVec3(sceneProgram, "uEnvHigh", scene.envHigh());
+        setVec3(sceneProgram, "uSoftboxKey", scene.softboxKey());
+        setVec3(sceneProgram, "uSoftboxFill", scene.softboxFill());
+        setVec3(sceneProgram, "uSoftboxRim", scene.softboxRim());
         mesh.draw();
         overlay.drawRibbon();
         if (tableVisible) {
@@ -240,6 +271,9 @@ public final class StandSceneRenderer {
         compositeProgram.set("uBloomB", 2);
         compositeProgram.set("uResolution", (float) w, (float) h);
         compositeProgram.set("uBloomStrength", bloomEnabled ? BLOOM_STRENGTH : 0f);
+        setVec3(compositeProgram, "uBgInner", scene.bgInner());
+        setVec3(compositeProgram, "uBgOuter", scene.bgOuter());
+        setVec3(compositeProgram, "uBgGlow", scene.bgGlow());
         renderTo(targets.finalFbo, w, h);
 
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);

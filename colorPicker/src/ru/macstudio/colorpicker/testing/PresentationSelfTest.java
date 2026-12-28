@@ -38,6 +38,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
 import ru.macstudio.colorpicker.data.json.Json;
+import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.exception.ThemeException;
 import ru.macstudio.colorpicker.domain.model.ThemeModel;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
@@ -69,10 +70,15 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
 import ru.macstudio.colorpicker.presentation.render.StandShaders;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
+import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
+import ru.macstudio.colorpicker.presentation.render.StandShaders;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
@@ -170,6 +176,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("dialog card duplicates sync color/HSV/palette/assignment from view-model", this::testDialogCardSync);
         test("layout boundaries ±1 px: modes, fallback, buttons switch once; height threshold and growth in fallback", this::testLayoutBoundariesAndGrowth);
         test("ui theme facade: WB fallback, apply/FlatLaf functions, tokens/HTML/pixels, missing key ThemeException", this::testUiThemeFacadeAndThemeApply);
+        test("SceneTheme parse defaults/dark/WB/invalid, shader uniforms replace old constants, renderer/panel/host API", this::testSceneThemeAndShaders);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1797,6 +1804,115 @@ public final class PresentationSelfTest extends TestSuite {
         check(!colorA.sameRgb(colorB), "dragged cells differ");
         dispatchDrag(hex, b.x + 1, b.y);
         eq(6, events[0], "drag inside same cell does not re-emit");
+    }
+
+    private void testSceneThemeAndShaders() throws Exception {
+        SceneTheme wbDefault = SceneTheme.defaults();
+        SceneTheme wbParsed = SceneTheme.parse(loadThemeResource("wildberries"));
+        eq(wbDefault, wbParsed, "SceneTheme.defaults equals parsed wildberries");
+        SceneTheme dark = SceneTheme.parse(loadThemeResource("dark"));
+        eqArr(new float[] {0.105f, 0.112f, 0.135f}, dark.metalBase(), "dark metalBase = old BASE");
+        eqArr(new float[] {0.052f, 0.055f, 0.064f}, dark.graphiteAlbedo(), "dark graphiteAlbedo");
+        eqArr(new float[] {0.040f, 0.043f, 0.052f}, dark.graphiteF0(), "dark graphiteF0");
+        eqArr(new float[] {0.024f, 0.026f, 0.032f}, dark.tableAlbedo(), "dark tableAlbedo");
+        eqArr(new float[] {0.04f, 0.04f, 0.04f}, dark.tableF0(), "dark tableF0");
+        eqArr(new float[] {3.0f, 2.9f, 2.8f}, dark.keyLight(), "dark keyLight");
+        eqArr(new float[] {0.35f, 0.45f, 0.70f}, dark.fillLight(), "dark fillLight");
+        eqArr(new float[] {0.0108f, 0.0042f, 0.0132f}, dark.rimLight(), "dark rimLight");
+        eqArr(new float[] {0.010f, 0.008f, 0.014f}, dark.envLow(), "dark envLow");
+        eqArr(new float[] {0.040f, 0.034f, 0.055f}, dark.envMid(), "dark envMid");
+        eqArr(new float[] {0.11f, 0.12f, 0.17f}, dark.envHigh(), "dark envHigh");
+        eqArr(new float[] {2.6f, 2.5f, 2.4f}, dark.softboxKey(), "dark softboxKey");
+        eqArr(new float[] {0.5f, 0.65f, 1.0f}, dark.softboxFill(), "dark softboxFill");
+        eqArr(new float[] {0.55f, 0.18f, 0.8f}, dark.softboxRim(), "dark softboxRim");
+        eqArr(new float[] {0.070f, 0.050f, 0.100f}, dark.bgInner(), "dark bgInner");
+        eqArr(new float[] {0.012f, 0.008f, 0.020f}, dark.bgOuter(), "dark bgOuter");
+        eqArr(new float[] {0.10f, 0.035f, 0.12f}, dark.bgGlow(), "dark bgGlow");
+        eqArr(new float[] {0.120f, 0.095f, 0.155f}, wbDefault.metalBase(), "WB metalBase");
+        eqArr(new float[] {0.55f, 0.35f, 1.0f}, wbDefault.softboxFill(), "WB softboxFill");
+        eqArr(new float[] {0.30f, 0.09f, 0.45f}, wbDefault.bgGlow(), "WB bgGlow");
+        float[] copy = wbDefault.metalBase();
+        copy[0] = 99f;
+        eqArr(new float[] {0.120f, 0.095f, 0.155f}, wbDefault.metalBase(), "SceneTheme accessor returns defensive copy");
+
+        Map<String, String> base = new LinkedHashMap<>(loadThemeResource("wildberries").properties());
+        Map<String, String> missing = new LinkedHashMap<>(base);
+        missing.remove("MacStudio.render.bgGlow");
+        assertSceneParseThrows(new ThemeModel("missing", "Missing", missing), "missing render token");
+        Map<String, String> nan = new LinkedHashMap<>(base);
+        nan.put("MacStudio.render.envHigh", "0.1,NaN,0.2");
+        assertSceneParseThrows(new ThemeModel("nan", "NaN", nan), "NaN render token");
+        Map<String, String> neg = new LinkedHashMap<>(base);
+        neg.put("MacStudio.render.keyLight", "-0.1,0.2,0.3");
+        assertSceneParseThrows(new ThemeModel("neg", "Neg", neg), "negative render token");
+        Map<String, String> two = new LinkedHashMap<>(base);
+        two.put("MacStudio.render.fillLight", "0.1,0.2");
+        assertSceneParseThrows(new ThemeModel("two", "Two", two), "two-component render token");
+        Map<String, String> text = new LinkedHashMap<>(base);
+        text.put("MacStudio.render.rimLight", "a,b,c");
+        assertSceneParseThrows(new ThemeModel("text", "Text", text), "non-numeric render token");
+
+        String scene = StandShaders.SCENE_FS;
+        List<String> sceneUniforms = List.of("uMetalBase", "uGraphiteAlbedo", "uGraphiteF0", "uTableAlbedo",
+                "uTableF0", "uKeyLightColor", "uFillLightColor", "uRimLightColor", "uEnvLow", "uEnvMid",
+                "uEnvHigh", "uSoftboxKey", "uSoftboxFill", "uSoftboxRim");
+        for (String u : sceneUniforms) {
+            check(scene.contains("uniform vec3 " + u + ";"), "SCENE_FS declares uniform " + u);
+            check(scene.indexOf(u) != scene.lastIndexOf(u), "SCENE_FS uses uniform " + u + " in shader body");
+        }
+        check(!scene.contains("const vec3 BASE") && !scene.contains("GRAPHITE_ALBEDO") && !scene.contains("GRAPHITE_F0"),
+                "SCENE_FS old color constants removed");
+        for (String oldLiteral : List.of("0.105, 0.112, 0.135", "0.052, 0.055, 0.064", "0.040, 0.043, 0.052",
+                "0.024, 0.026, 0.032", "3.0, 2.9, 2.8", "0.35, 0.45, 0.70", "0.0108, 0.0042, 0.0132",
+                "0.010, 0.008, 0.014", "0.040, 0.034, 0.055", "0.11, 0.12, 0.17", "2.6, 2.5, 2.4",
+                "0.5, 0.65, 1.0", "0.55, 0.18, 0.8")) {
+            check(!scene.contains(oldLiteral), "SCENE_FS has no old render literal " + oldLiteral);
+        }
+        String composite = StandShaders.COMPOSITE_FS;
+        for (String u : List.of("uBgInner", "uBgOuter", "uBgGlow")) {
+            check(composite.contains("uniform vec3 " + u + ";"), "COMPOSITE_FS declares uniform " + u);
+            check(composite.indexOf(u) != composite.lastIndexOf(u), "COMPOSITE_FS uses uniform " + u);
+        }
+        for (String oldLiteral : List.of("0.070, 0.050, 0.100", "0.012, 0.008, 0.020", "0.10, 0.035, 0.12")) {
+            check(!composite.contains(oldLiteral), "COMPOSITE_FS has no old bg literal " + oldLiteral);
+        }
+
+        classify(StandSceneRenderer.class);
+        StandSceneRenderer.class.getConstructor(StandGeometry.class, SceneTheme.class);
+        StandSceneRenderer.class.getConstructor(StandGeometry.class);
+        StandSceneRenderer.class.getMethod("setTheme", SceneTheme.class);
+        StandRenderPanel.class.getConstructor(StandGeometry.class, String.class, java.util.function.Consumer.class,
+                SceneTheme.class);
+        StandRenderPanel.class.getMethod("applyTheme", SceneTheme.class);
+        StandDockHost.class.getMethod("applyTheme", SceneTheme.class);
+        StandCommand.SetTheme setTheme = new StandCommand.SetTheme(dark);
+        check(setTheme instanceof StandCommand, "SetTheme implements StandCommand");
+        eq(dark, setTheme.theme(), "SetTheme carries SceneTheme");
+
+        StandRenderPanel stand = new StandRenderPanel(null, "нет модели", null, dark);
+        stand.applyTheme(wbDefault);
+        stand.applyTheme(null);
+        eq(189, stand.getMinimumSize().width, "stand panel headless applyTheme keeps MIN_SIDE");
+    }
+
+    private void classify(Class<?> type) {
+        check(type != null, "class present: " + type);
+    }
+
+    private static void eqArr(float[] expected, float[] actual, String what) {
+        check(actual != null && expected.length == actual.length && java.util.Arrays.equals(expected, actual),
+                what + ": expected " + java.util.Arrays.toString(expected) + ", got "
+                        + java.util.Arrays.toString(actual));
+    }
+
+    private void assertSceneParseThrows(ThemeModel model, String what) {
+        boolean thrown = false;
+        try {
+            SceneTheme.parse(model);
+        } catch (ThemeException ex) {
+            thrown = true;
+        }
+        check(thrown, what + " throws ThemeException");
     }
 
     private void testUiThemeFacadeAndThemeApply() throws IOException {

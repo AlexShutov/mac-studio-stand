@@ -54,10 +54,21 @@ public final class StandShaders {
             uniform float uHasLighting;
             uniform float uHasRibbon;
             uniform float uRibbonY;
+            uniform vec3 uMetalBase;
+            uniform vec3 uGraphiteAlbedo;
+            uniform vec3 uGraphiteF0;
+            uniform vec3 uTableAlbedo;
+            uniform vec3 uTableF0;
+            uniform vec3 uKeyLightColor;
+            uniform vec3 uFillLightColor;
+            uniform vec3 uRimLightColor;
+            uniform vec3 uEnvLow;
+            uniform vec3 uEnvMid;
+            uniform vec3 uEnvHigh;
+            uniform vec3 uSoftboxKey;
+            uniform vec3 uSoftboxFill;
+            uniform vec3 uSoftboxRim;
             const float PI = 3.14159265;
-            const vec3 BASE = vec3(0.105, 0.112, 0.135);
-            const vec3 GRAPHITE_ALBEDO = vec3(0.052, 0.055, 0.064);
-            const vec3 GRAPHITE_F0 = vec3(0.040, 0.043, 0.052);
             const float WINDOW_A = 0.3;
             const float WINDOW_SIGMA = 25.0;
             const float SIGN_A = 0.35;
@@ -80,12 +91,12 @@ public final class StandShaders {
                 return vec3(smoothstep(1.0 - soft, 1.0 - soft + 0.05, dot(d, dir)));
             }
             vec3 envColor(vec3 d, float rough) {
-                vec3 c = mix(vec3(0.010, 0.008, 0.014), vec3(0.040, 0.034, 0.055), smoothstep(-0.6, 0.1, d.y));
-                c = mix(c, vec3(0.11, 0.12, 0.17), smoothstep(0.1, 1.0, d.y));
+                vec3 c = mix(uEnvLow, uEnvMid, smoothstep(-0.6, 0.1, d.y));
+                c = mix(c, uEnvHigh, smoothstep(0.1, 1.0, d.y));
                 float soft = 0.10 + rough * 0.45;
-                c += softbox(d, normalize(vec3(0.55, 0.75, 0.55)), soft) * vec3(2.6, 2.5, 2.4);
-                c += softbox(d, normalize(vec3(-0.75, 0.35, -0.45)), soft) * vec3(0.5, 0.65, 1.0) * 1.3;
-                c += softbox(d, normalize(vec3(0.2, 0.25, -0.95)), soft) * vec3(0.55, 0.18, 0.8) * 1.4;
+                c += softbox(d, normalize(vec3(0.55, 0.75, 0.55)), soft) * uSoftboxKey;
+                c += softbox(d, normalize(vec3(-0.75, 0.35, -0.45)), soft) * uSoftboxFill * 1.3;
+                c += softbox(d, normalize(vec3(0.2, 0.25, -0.95)), soft) * uSoftboxRim * 1.4;
                 return c;
             }
             float dggx(float nh, float a) {
@@ -211,10 +222,10 @@ public final class StandShaders {
                     vec3 n = vec3(0.0, 1.0, 0.0);
                     vec3 l = normalize(uLightDir);
                     float sh = shadowFactor(n, l);
-                    vec3 albedo = vec3(0.024, 0.026, 0.032);
-                    vec3 base = shadePhysical(n, v, l, vec3(3.0, 2.9, 2.8), sh, albedo, vec3(0.04), 0.62);
+                    vec3 albedo = uTableAlbedo;
+                    vec3 base = shadePhysical(n, v, l, uKeyLightColor, sh, albedo, uTableF0, 0.62);
                     base += shadePhysical(n, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)),
-                            vec3(0.35, 0.45, 0.70), 1.0, albedo, vec3(0.04), 0.62);
+                            uFillLightColor, 1.0, albedo, uTableF0, 0.62);
                     vec3 ring = uHasRibbon > 0.5 ? ribbonLight(vWorld, n) * TABLE_RING : vec3(0.0);
                     fragColor = vec4(base + ring, alpha);
                     return;
@@ -278,34 +289,34 @@ public final class StandShaders {
                 float grain = hash3(floor(vWorld));
                 if (id == 50) {
                     float rough = clamp(0.36 + 0.02 * (grain - 0.5), 0.25, 0.6);
-                    vec3 color = shadePhysical(nvDir, v, l, vec3(3.0, 2.9, 2.8), shadow,
-                            BASE * 0.10, BASE, rough);
+                    vec3 color = shadePhysical(nvDir, v, l, uKeyLightColor, shadow,
+                            uMetalBase * 0.10, uMetalBase, rough);
                     color += shadePhysical(nvDir, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)),
-                            vec3(0.35, 0.45, 0.70), 1.0, BASE * 0.10, BASE, rough);
+                            uFillLightColor, 1.0, uMetalBase * 0.10, uMetalBase, rough);
                     color += shadePhysical(nvDir, v, normalize(-v + vec3(0.0, 0.25, 0.0)),
-                            vec3(0.0108, 0.0042, 0.0132), 1.0, BASE * 0.10, BASE, rough);
-                    vec3 env = envColor(reflect(-v, nvDir), rough) * fschlick(max(dot(nvDir, v), 0.0), BASE);
-                    env += envColor(nvDir, 1.0) * BASE * 0.6;
+                            uRimLightColor, 1.0, uMetalBase * 0.10, uMetalBase, rough);
+                    vec3 env = envColor(reflect(-v, nvDir), rough) * fschlick(max(dot(nvDir, v), 0.0), uMetalBase);
+                    env += envColor(nvDir, 1.0) * uMetalBase * 0.6;
                     color += env * 0.16;
                     if (uHasRibbon > 0.5 && vWorld.y > -1.0 && vWorld.y < 115.0) {
-                        color += ribbonLight(vWorld, nvDir) * BASE * RIBBON_DIFFUSE;
+                        color += ribbonLight(vWorld, nvDir) * uMetalBase * RIBBON_DIFFUSE;
                     }
                     fragColor = vec4(color, 1.0);
                     return;
                 }
                 float rough = clamp(0.48 + 0.02 * (grain - 0.5), 0.38, 0.60);
-                vec3 color = shadePhysical(nvDir, v, l, vec3(3.0, 2.9, 2.8), shadow,
-                        GRAPHITE_ALBEDO, GRAPHITE_F0, rough);
+                vec3 color = shadePhysical(nvDir, v, l, uKeyLightColor, shadow,
+                        uGraphiteAlbedo, uGraphiteF0, rough);
                 color += shadePhysical(nvDir, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)),
-                        vec3(0.35, 0.45, 0.70), 1.0, GRAPHITE_ALBEDO, GRAPHITE_F0, rough);
+                        uFillLightColor, 1.0, uGraphiteAlbedo, uGraphiteF0, rough);
                 color += shadePhysical(nvDir, v, normalize(-v + vec3(0.0, 0.25, 0.0)),
-                        vec3(0.0108, 0.0042, 0.0132), 1.0, GRAPHITE_ALBEDO, GRAPHITE_F0, rough);
-                vec3 env = envColor(reflect(-v, nvDir), rough) * fschlick(max(dot(nvDir, v), 0.0), GRAPHITE_F0);
-                env += envColor(nvDir, 1.0) * GRAPHITE_ALBEDO * 0.35;
+                        uRimLightColor, 1.0, uGraphiteAlbedo, uGraphiteF0, rough);
+                vec3 env = envColor(reflect(-v, nvDir), rough) * fschlick(max(dot(nvDir, v), 0.0), uGraphiteF0);
+                env += envColor(nvDir, 1.0) * uGraphiteAlbedo * 0.35;
                 color += env * 0.10;
                 float outward = dot(ng, radial);
                 if (uHasRibbon > 0.5 && (outward < 0.35 || ng.y < -0.5)) {
-                    color += ribbonLight(vWorld, ng) * GRAPHITE_ALBEDO * RIBBON_DIFFUSE;
+                    color += ribbonLight(vWorld, ng) * uGraphiteAlbedo * RIBBON_DIFFUSE;
                 }
                 fragColor = vec4(color, 1.0);
             }
@@ -397,6 +408,9 @@ public final class StandShaders {
             uniform sampler2D uBloomB;
             uniform vec2 uResolution;
             uniform float uBloomStrength;
+            uniform vec3 uBgInner;
+            uniform vec3 uBgOuter;
+            uniform vec3 uBgGlow;
             vec3 aces(vec3 x) {
                 return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
             }
@@ -418,8 +432,8 @@ public final class StandShaders {
                 vec2 q = vUv * 2.0 - 1.0;
                 q.x *= uResolution.x / uResolution.y;
                 float r = length(q);
-                vec3 bg = mix(vec3(0.070, 0.050, 0.100), vec3(0.012, 0.008, 0.020), smoothstep(0.0, 1.7, r));
-                bg += vec3(0.10, 0.035, 0.12) * exp(-r * r * 1.3);
+                vec3 bg = mix(uBgInner, uBgOuter, smoothstep(0.0, 1.7, r));
+                bg += uBgGlow * exp(-r * r * 1.3);
                 vec3 col = mix(bg, object, coverage);
                 col += toSrgb(aces(bloom * uBloomStrength)) * (1.0 - coverage) * 0.45;
                 col *= 1.0 - 0.32 * smoothstep(0.7, 1.9, r);
