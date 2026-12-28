@@ -1,6 +1,7 @@
 package ru.macstudio.colorpicker.presentation.view;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
@@ -15,14 +16,14 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.geom.AffineTransform;
 import java.util.List;
-import java.util.Locale;
 
 import javax.swing.BorderFactory;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
+import javax.swing.Timer;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
+import ru.macstudio.colorpicker.domain.model.WindowBounds;
 import ru.macstudio.colorpicker.domain.port.DockStateRepository;
 import ru.macstudio.colorpicker.domain.port.SpaceMouseSource;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
@@ -36,13 +37,14 @@ import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout
  * Тонкое главное окно: слева половина окна — 3D-визуализация подставки, справа половина — таблицы
  * цветов (пикер, выбранные цвета и назначение окон), вверху заголовок, внизу статус.
  * Не содержит бизнес-логики, путей и формата файла; действия делегирует контроллеру.
+ * Окно стартует по полному preferred контенту без полос прокрутки, может только увеличиваться;
+ * размеры и позиция сохраняются в системном Preferences.
  */
 public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = true;
     private static final int HALF_GAP = 14;
-    private static final int MIN_DOCKED_WIDTH = 900;
-    private static final int CENTER_BORDER_LR = 36;
-    private static final int SCROLLBAR_ALLOWANCE = 18;
+    private static final int TABLES_GAP = 8;
+    private static final int BOUNDS_SAVE_DELAY_MS = 350;
 
     private ColorPickerCard colorPickerCard;
     private PaletteCard paletteCard;
@@ -50,24 +52,25 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private AssignmentCard assignmentCard;
     private StandDockHost standDockHost;
     private ColorTablesPanel tablesPanel;
-    private JScrollPane tablesScroll;
     private final StatusBarPanel statusBar;
     private final DockStateRepository dockRepository;
+    private final Timer boundsSaveTimer;
     private String lastScreenId;
     private JPanel rootPanel;
     private JPanel headerPanel;
     private JPanel centerPanel;
     private boolean enforcingMinimum;
     private boolean switchingLayout;
-    private int minimumWindowWidth;
-    private int minimumWindowHeight;
+    private boolean startupPhase = true;
     private int decorationWidth;
     private int decorationHeight;
-    private int dockedMinimumWidth;
-    private int compactMinimumWidth;
-    private int dockedDefaultWidth;
-    private int dockedDefaultHeight;
+    private int dockedContentWidth;
+    private int dockedContentHeight;
+    private int compactContentWidth;
+    private int compactContentHeight;
     private Rectangle dockedWindowBounds;
+    private Rectangle dockedDefaultBounds;
+    private WindowBounds startupSavedBounds;
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository, Runnable onClosed) {
         this(controller, geometry, dockRepository, onClosed, null);
@@ -80,6 +83,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             throw new IllegalArgumentException("Контроллер не задан");
         }
         this.dockRepository = dockRepository;
+        boundsSaveTimer = new Timer(BOUNDS_SAVE_DELAY_MS, e -> persistWindowBounds());
+        boundsSaveTimer.setRepeats(false);
+        boundsSaveTimer.setCoalesce(true);
         ColorPickerViewModel vm = controller.viewModel();
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -87,6 +93,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             @Override
             public void windowClosed(WindowEvent e) {
                 persistScreenId();
+                boundsSaveTimer.stop();
+                persistWindowBounds();
                 if (standDockHost != null) {
                     standDockHost.dispose();
                 }
@@ -125,12 +133,12 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         centerPanel.setBorder(BorderFactory.createEmptyBorder(10, 18, 8, 18));
         standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this, spaceMouseSource);
         standDockHost.setOnDockChanged(this::onDockChanged);
-        tablesScroll = buildTablesScroll(controller, vm);
+        tablesPanel = buildTablesPanel(controller, vm);
         if (assignmentCard != null) {
             standDockHost.setOnPickId(id -> assignmentCard.selectWindow(StandRenderViewState.windowNumber(id)));
         }
         centerPanel.add(standDockHost);
-        centerPanel.add(tablesScroll);
+        centerPanel.add(tablesPanel);
         root.add(centerPanel, BorderLayout.CENTER);
 
         statusBar = new StatusBarPanel();
@@ -149,26 +157,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         }
         decorationWidth = decoW;
         decorationHeight = decoH;
-        int contentPrefW = Math.max(centerPanel.getPreferredSize().width, headerPanel.getPreferredSize().width);
-        root.setSize(contentPrefW, Math.max(root.getHeight(), root.getPreferredSize().height));
-        root.validate();
-        int contentMinH = root.getPreferredSize().height;
-        minimumWindowHeight = contentMinH + decoH;
-        int tablesPrefH = tablesPanel == null ? 0 : tablesPanel.getPreferredSize().height;
-        if (tablesPanel != null) {
-            int cardsH = colorPickerCard.getPreferredSize().height + selectedColorsCard.getPreferredSize().height
-                    + paletteCard.getPreferredSize().height
-                    + (assignmentCard == null ? 0 : assignmentCard.getPreferredSize().height);
-            int gaps = assignmentCard == null ? 2 * 8 : 3 * 8;
-            tablesPrefH = Math.max(tablesPrefH, cardsH + gaps);
-        }
-        int fullContentH = headerPanel.getPreferredSize().height + centerPanel.getInsets().top
-                + centerPanel.getInsets().bottom + tablesPrefH + statusBar.getPreferredSize().height;
-        int fullWindowHeight = fullContentH + decoH;
-        dockedMinimumWidth = Math.max(MIN_DOCKED_WIDTH, CENTER_BORDER_LR + 2 * 280 + HALF_GAP + decoW);
-        compactMinimumWidth = ColorTablesPanel.MIN_WIDTH + CENTER_BORDER_LR + SCROLLBAR_ALLOWANCE + decoW;
-        minimumWindowWidth = dockedMinimumWidth;
-        setMinimumSize(new Dimension(dockedMinimumWidth, minimumWindowHeight));
+        computeContentSizes();
+        rootPanel.setSize(dockedContentWidth, dockedContentHeight);
+        rootPanel.validate();
 
         GraphicsConfiguration config = startupConfiguration();
         String chosenScreenId = config.getDevice() == null ? null : config.getDevice().getIDstring();
@@ -176,54 +167,40 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             dockRepository.saveScreenId(chosenScreenId);
         }
         lastScreenId = chosenScreenId;
-        if (isMacOs()) {
-            // macOS: экран уже в логических точках, рамка окна системная — берём рабочую область без меню-бара.
-            Rectangle startup = startupBoundsMacOs(config.getBounds(),
-                    Toolkit.getDefaultToolkit().getScreenInsets(config), minimumWindowWidth,
-                    Math.max(minimumWindowHeight, fullWindowHeight));
-            setBounds(startup);
-            dockedDefaultWidth = startup.width;
-            dockedDefaultHeight = startup.height;
+        Rectangle screenRect = logicalScreenBounds(config);
+        Insets insets = screenInsets(config);
+        WindowBounds savedMain = dockRepository == null ? null : dockRepository.loadWindowBounds().orElse(null);
+        startupSavedBounds = savedMain;
+        int dockedWindowWidth = dockedContentWidth + decoW;
+        int dockedWindowHeight = dockedContentHeight + decoH;
+        Rectangle bounds;
+        if (savedMain != null) {
+            bounds = restoreBoundsOnScreen(new Rectangle(savedMain.x(), savedMain.y(),
+                    savedMain.width(), savedMain.height()), screenRect, dockedWindowWidth, dockedWindowHeight);
         } else {
-            // Окно занимает почти весь экран: экран в физических пикселях делится на масштаб HiDPI.
-            Rectangle screenBounds = config.getBounds();
-            double sx = 1.0;
-            double sy = 1.0;
-            AffineTransform transform = config.getDefaultTransform();
-            if (transform != null) {
-                sx = Math.max(0.1, transform.getScaleX());
-                sy = Math.max(0.1, transform.getScaleY());
-            }
-            int screenLogicalW = Math.max(1, (int) Math.round(screenBounds.width / sx));
-            int screenLogicalH = Math.max(1, (int) Math.round(screenBounds.height / sy));
-            int w = Math.max(minimumWindowWidth, screenLogicalW - 24);
-            int h = Math.max(minimumWindowHeight, screenLogicalH - 48);
-            setSize(w, h);
-            int x = Math.max(0, (screenLogicalW - w) / 2);
-            int y = Math.max(0, Math.min(6, screenLogicalH - h));
-            setLocation(screenBounds.x + x, screenBounds.y + y);
-            dockedDefaultWidth = w;
-            dockedDefaultHeight = h;
+            bounds = contentBoundsOnScreen(screenRect, insets, dockedWindowWidth, dockedWindowHeight);
         }
+        dockedDefaultBounds = bounds;
+        setMinimumSize(new Dimension(dockedWindowWidth, dockedWindowHeight));
+        setBounds(bounds);
 
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
                 enforceMinimumSizeFromLayout();
+                scheduleBoundsSave();
             }
 
             @Override
             public void componentMoved(ComponentEvent e) {
                 persistScreenId();
+                scheduleBoundsSave();
             }
         });
         if (!standDockHost.isDocked()) {
             applyDockLayout(false);
         }
-    }
-
-    private static boolean isMacOs() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
+        startupPhase = false;
     }
 
     /** Индекс сохранённого экрана в списке экранов; иначе индекс экрана по умолчанию (0 для пустого списка). */
@@ -287,20 +264,47 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         }
     }
 
+    private void scheduleBoundsSave() {
+        if (startupPhase || switchingLayout || boundsSaveTimer == null) {
+            return;
+        }
+        boundsSaveTimer.restart();
+    }
+
+    private void persistWindowBounds() {
+        if (dockRepository == null) {
+            return;
+        }
+        Rectangle bounds = getBounds();
+        dockRepository.saveWindowBounds(new WindowBounds(bounds.x, bounds.y, bounds.width, bounds.height));
+    }
+
     /**
-     * Стартовые границы окна на macOS (логические точки): почти вся рабочая область экрана
-     * (экран без меню-бара) с теми же полями 24/48, что и на Windows; меньше минимума окно не сжимается.
+     * Стартовые границы окна по полному контенту: окно центрируется по рабочей области экрана
+     * (без меню-бара/панели задач), по высоте прижимается к верху с небольшим полем; размер
+     * не урезается, если контент больше рабочей области.
      */
-    public static Rectangle startupBoundsMacOs(Rectangle screen, Insets insets, int minWidth, int minHeight) {
-        int left = screen.x + insets.left;
-        int top = screen.y + insets.top;
-        int usableWidth = screen.width - insets.left - insets.right;
-        int usableHeight = screen.height - insets.top - insets.bottom;
-        int w = Math.max(minWidth, usableWidth - 24);
-        int h = Math.max(minHeight, usableHeight - 48);
-        int x = left + Math.max(0, (usableWidth - w) / 2);
-        int y = top + Math.max(0, Math.min(6, usableHeight - h));
-        return new Rectangle(x, y, w, h);
+    public static Rectangle contentBoundsOnScreen(Rectangle screen, Insets insets, int width, int height) {
+        Insets in = insets == null ? new Insets(0, 0, 0, 0) : insets;
+        int left = screen.x + in.left;
+        int top = screen.y + in.top;
+        int usableWidth = screen.width - in.left - in.right;
+        int usableHeight = screen.height - in.top - in.bottom;
+        int x = left + Math.max(0, (usableWidth - width) / 2);
+        int y = top + Math.max(0, Math.min(6, usableHeight - height));
+        return new Rectangle(x, y, width, height);
+    }
+
+    /**
+     * Восстановленные границы окна: не меньше контентного минимума и прижаты к экрану,
+     * если сохранённая позиция вне него или окно больше экрана.
+     */
+    public static Rectangle restoreBoundsOnScreen(Rectangle saved, Rectangle screen, int minWidth, int minHeight) {
+        int width = Math.max(saved.width, minWidth);
+        int height = Math.max(saved.height, minHeight);
+        int x = screen.x + Math.max(0, Math.min(saved.x - screen.x, screen.width - width));
+        int y = screen.y + Math.max(0, Math.min(saved.y - screen.y, screen.height - height));
+        return new Rectangle(x, y, width, height);
     }
 
     private void onDockChanged() {
@@ -313,39 +317,158 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
      * (без заглушки и надписи), а при обратной пристыковке восстанавливает прежние размер и позицию.
      */
     private void applyDockLayout(boolean docked) {
-        if (switchingLayout || centerPanel == null || tablesScroll == null) {
+        if (switchingLayout || centerPanel == null || tablesPanel == null) {
             return;
         }
         switchingLayout = true;
         try {
+            int dockedWidth = dockedContentWidth + decorationWidth;
+            int dockedHeight = dockedContentHeight + decorationHeight;
+            int compactWidth = compactContentWidth + decorationWidth;
+            int compactHeight = compactContentHeight + decorationHeight;
             if (docked) {
                 centerPanel.removeAll();
                 centerPanel.setLayout(new GridLayout(1, 2, HALF_GAP, 0));
                 centerPanel.add(standDockHost);
-                centerPanel.add(tablesScroll);
+                centerPanel.add(tablesPanel);
                 centerPanel.revalidate();
                 centerPanel.repaint();
-                setMinimumSize(new Dimension(dockedMinimumWidth, minimumWindowHeight));
+                setMinimumSize(new Dimension(dockedWidth, dockedHeight));
                 if (dockedWindowBounds != null) {
                     setBounds(dockedWindowBounds);
-                } else {
-                    setSize(dockedDefaultWidth, dockedDefaultHeight);
+                } else if (dockedDefaultBounds != null) {
+                    setBounds(dockedDefaultBounds);
                 }
+                syncRootToWindowWidth(dockedContentWidth);
             } else {
-                dockedWindowBounds = getBounds();
+                if (!startupPhase) {
+                    dockedWindowBounds = getBounds();
+                }
                 centerPanel.removeAll();
                 centerPanel.setLayout(new BorderLayout());
-                centerPanel.add(tablesScroll, BorderLayout.CENTER);
+                centerPanel.add(tablesPanel, BorderLayout.CENTER);
                 centerPanel.revalidate();
                 centerPanel.repaint();
-                setMinimumSize(new Dimension(compactMinimumWidth, minimumWindowHeight));
-                setSize(compactMinimumWidth, minimumWindowHeight);
+                setMinimumSize(new Dimension(compactWidth, compactHeight));
+                Rectangle screen = currentScreenBounds();
+                if (startupPhase && startupSavedBounds != null) {
+                    Rectangle saved = new Rectangle(startupSavedBounds.x(), startupSavedBounds.y(),
+                            startupSavedBounds.width(), startupSavedBounds.height());
+                    setBounds(restoreBoundsOnScreen(saved, screen, compactWidth, compactHeight));
+                } else {
+                    Rectangle current = new Rectangle(getX(), getY(), compactWidth, compactHeight);
+                    setBounds(restoreBoundsOnScreen(current, screen, compactWidth, compactHeight));
+                }
+                syncRootToWindowWidth(compactContentWidth);
             }
             rootPanel.revalidate();
             rootPanel.repaint();
             enforceMinimumSizeFromLayout();
         } finally {
             switchingLayout = false;
+        }
+    }
+
+    private void syncRootToWindowWidth(int baseContentWidth) {
+        int contentWidth = Math.max(baseContentWidth, getWidth() - decorationWidth);
+        rootPanel.setSize(contentWidth, Math.max(1, rootPanel.getHeight()));
+        rootPanel.validate();
+    }
+
+    private void computeContentSizes() {
+        int centerLR = centerInsetsLR();
+        int centerTB = centerInsetsTB();
+        int tablesWidth = tablesPreferredWidth();
+        int standWidth = standDockHost == null ? 0 : standDockHost.getPreferredSize().width;
+        int halfWidth = Math.max(tablesWidth, standWidth);
+        dockedContentWidth = centerLR + HALF_GAP + 2 * halfWidth;
+        dockedContentHeight = headerHeight() + centerTB + tablesHeightForWidth(halfWidth) + statusHeight();
+        compactContentWidth = centerLR + tablesWidth;
+        compactContentHeight = headerHeight() + centerTB + tablesHeightForWidth(tablesWidth) + statusHeight();
+    }
+
+    private int centerInsetsLR() {
+        if (centerPanel == null) {
+            return 0;
+        }
+        Insets in = centerPanel.getInsets();
+        return in.left + in.right;
+    }
+
+    private int centerInsetsTB() {
+        if (centerPanel == null) {
+            return 0;
+        }
+        Insets in = centerPanel.getInsets();
+        return in.top + in.bottom;
+    }
+
+    private int headerHeight() {
+        return headerPanel == null ? 0 : headerPanel.getPreferredSize().height;
+    }
+
+    private int statusHeight() {
+        return statusBar == null ? 0 : statusBar.getPreferredSize().height;
+    }
+
+    /** Полная высота колонки таблиц при заданной ширине: preferred-высоты карточек + зазоры 8 px. */
+    private int tablesHeightForWidth(int tablesWidth) {
+        if (tablesPanel == null) {
+            return 0;
+        }
+        int width = Math.max(1, tablesWidth);
+        tablesPanel.setSize(width, Math.max(1, tablesPanel.getHeight()));
+        tablesPanel.invalidate();
+        tablesPanel.validate();
+        int height = 0;
+        int count = 0;
+        for (Component child : tablesPanel.getComponents()) {
+            if (!child.isVisible()) {
+                continue;
+            }
+            height += child.getPreferredSize().height;
+            count++;
+        }
+        height += TABLES_GAP * Math.max(0, count - 1);
+        return Math.max(height, tablesPanel.getPreferredSize().height);
+    }
+
+    private int tablesPreferredWidth() {
+        return Math.max(ColorTablesPanel.MIN_WIDTH, tablesPanel.getPreferredSize().width);
+    }
+
+    private static Rectangle logicalScreenBounds(GraphicsConfiguration config) {
+        Rectangle bounds = config.getBounds();
+        double scaleX = 1.0;
+        double scaleY = 1.0;
+        AffineTransform transform = config.getDefaultTransform();
+        if (transform != null) {
+            scaleX = Math.max(0.1, transform.getScaleX());
+            scaleY = Math.max(0.1, transform.getScaleY());
+        }
+        int width = Math.max(1, (int) Math.round(bounds.width / scaleX));
+        int height = Math.max(1, (int) Math.round(bounds.height / scaleY));
+        return new Rectangle(bounds.x, bounds.y, width, height);
+    }
+
+    private static Insets screenInsets(GraphicsConfiguration config) {
+        try {
+            return Toolkit.getDefaultToolkit().getScreenInsets(config);
+        } catch (RuntimeException ex) {
+            return new Insets(0, 0, 0, 0);
+        }
+    }
+
+    private Rectangle currentScreenBounds() {
+        GraphicsConfiguration config = getGraphicsConfiguration();
+        if (config != null) {
+            return logicalScreenBounds(config);
+        }
+        try {
+            return logicalScreenBounds(GraphicsEnvironment.getLocalGraphicsEnvironment()
+                    .getDefaultScreenDevice().getDefaultConfiguration());
+        } catch (RuntimeException ex) {
+            return new Rectangle(0, 0, 1, 1);
         }
     }
 
@@ -358,11 +481,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     }
 
     /**
-     * Не даёт окну сжиматься ниже стабильного минимума: пристыковано — половина окна
-     * должна оставаться читаемой (900 px), отстыковано — ширина таблиц цветов (842 px);
-     * высота — preferred-высота корня с компактным вьюпортом прокрутки + фактические
-     * декорации. Минимум не зависит от текущей растянутой раскладки и не «прыгает»
-     * при изменении размеров окна.
+     * Не даёт окну сжиматься ниже контентного минимума: ширина фиксирована стартовым контентом
+     * текущего режима, высота считается по фактической ширине окна и растёт при росте контента
+     * (например, при добавлении цветов в список); окно может только увеличиваться.
      */
     private void enforceMinimumSizeFromLayout() {
         if (rootPanel == null || enforcingMinimum) {
@@ -374,14 +495,22 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 return;
             }
             boolean docked = standDockHost == null || standDockHost.isDocked();
-            int minW = docked ? dockedMinimumWidth : compactMinimumWidth;
-            int minH = minimumWindowHeight;
-            Dimension min = new Dimension(minW, minH);
+            int contentWidth = rootPanel.getWidth();
+            int centerLR = centerInsetsLR();
+            int tablesWidth = docked ? Math.max(1, (contentWidth - centerLR - HALF_GAP) / 2)
+                    : Math.max(1, contentWidth - centerLR);
+            int requiredTablesHeight = tablesHeightForWidth(tablesWidth);
+            int requiredContentHeight = headerHeight() + centerInsetsTB() + requiredTablesHeight + statusHeight();
+            int baseContentWidth = docked ? dockedContentWidth : compactContentWidth;
+            int baseContentHeight = docked ? dockedContentHeight : compactContentHeight;
+            int minWidth = baseContentWidth + decorationWidth;
+            int minHeight = Math.max(baseContentHeight, requiredContentHeight) + decorationHeight;
+            Dimension min = new Dimension(minWidth, minHeight);
             if (!min.equals(getMinimumSize())) {
                 setMinimumSize(min);
             }
-            if (getWidth() < minW || getHeight() < minH) {
-                setSize(Math.max(getWidth(), minW), Math.max(getHeight(), minH));
+            if (getWidth() < minWidth || getHeight() < minHeight) {
+                setSize(Math.max(getWidth(), minWidth), Math.max(getHeight(), minHeight));
             }
         } finally {
             enforcingMinimum = false;
@@ -389,12 +518,12 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     }
 
     /**
-     * Правая половина окна — прокручиваемая колонка таблиц цветов в порядке:
-     * «Цвет», «Список выбранных цветов», «Палитра проекта» (под списком, той же ширины),
-     * «Назначение цветов окнам 1–44».
+     * Правая половина окна — колонка таблиц цветов в порядке: «Цвет», «Список выбранных цветов»,
+     * «Палитра проекта» (под списком, той же ширины), «Назначение цветов окнам 1–44».
+     * Без внешнего JScrollPane: высота карточек следует ширине окна, окно растёт по контенту.
      */
-    private JScrollPane buildTablesScroll(ColorPickerController controller, ColorPickerViewModel vm) {
-        ColorTablesPanel col = new ColorTablesPanel(new VerticalColumnLayout(8));
+    private ColorTablesPanel buildTablesPanel(ColorPickerController controller, ColorPickerViewModel vm) {
+        ColorTablesPanel col = new ColorTablesPanel(new VerticalColumnLayout(TABLES_GAP));
         colorPickerCard = new ColorPickerCard(controller);
         col.add(colorPickerCard);
         selectedColorsCard = new SelectedColorsCard(controller);
@@ -407,16 +536,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             col.add(assignmentCard);
         }
         tablesPanel = col;
-        JScrollPane scroll = new JScrollPane(col, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
-                JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setOpaque(true);
-        scroll.setBackground(UiTheme.BG_DEEP);
-        scroll.getViewport().setOpaque(true);
-        scroll.getViewport().setBackground(UiTheme.BG_DEEP);
-        scroll.getVerticalScrollBar().setUnitIncrement(18);
-        scroll.getHorizontalScrollBar().setUnitIncrement(18);
-        return scroll;
+        return col;
     }
 
     @Override
