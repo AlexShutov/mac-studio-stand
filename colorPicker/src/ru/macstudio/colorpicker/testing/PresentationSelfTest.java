@@ -5,9 +5,11 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -21,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import javax.swing.JComponent;
+import javax.swing.KeyStroke;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.JViewport;
@@ -61,6 +64,7 @@ import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
+import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
@@ -123,6 +127,10 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback, describe", this::testStandViewState);
+        test("stand view state: wheel zoom keeps Windows notch step and precise trackpad fractions", this::testWheelZoom);
+        test("ColorSlot keyboard: Backspace and Delete both remove a secondary slot, main slot has no remove", this::testSecondarySlotBackspaceRemove);
+        test("ColorPickerFrame: macOS startup bounds cover usable screen minus margins and respect minimum", this::testStartupBoundsMacOs);
+        test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
@@ -685,6 +693,52 @@ public final class PresentationSelfTest extends TestSuite {
         }
     }
 
+    private void testWheelZoom() {
+        eq(0.15f, StandRenderViewState.wheelZoom(1).zoomLog(), "one notch up zooms in by 0.15");
+        eq(-0.3f, StandRenderViewState.wheelZoom(-2).zoomLog(), "two notches down zoom out");
+        check(!StandRenderEngine.hasMotion(StandRenderViewState.wheelZoom(0)), "zero rotation gives no motion");
+        check(Math.abs(StandRenderViewState.wheelZoom(0.25).zoomLog() - 0.0375f) < 1e-6f,
+                "precise trackpad rotation keeps fraction");
+    }
+
+    private void testSecondarySlotBackspaceRemove() {
+        int[] removed = {0};
+        ColorSlot slot = ColorSlot.secondary(0, 2, AppColor.rgb(10, 20, 30), () -> { }, () -> { }, () -> { },
+                () -> removed[0]++);
+        eq("remove", slot.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0)),
+                "Backspace is bound to remove on a secondary slot");
+        eq("remove", slot.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0)),
+                "Delete stays bound to remove on a secondary slot");
+        javax.swing.Action remove = slot.getActionMap().get("remove");
+        check(remove != null, "remove action exists");
+        remove.actionPerformed(null);
+        eq(1, removed[0], "remove action removes the secondary slot");
+        ColorSlot main = ColorSlot.main(MainColorRole.BACKLIGHT, AppColor.rgb(1, 2, 3), () -> { });
+        eq(null, main.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0)),
+                "main slot has no Backspace binding");
+        ColorSlot empty = ColorSlot.empty(() -> { }, () -> { }, () -> { });
+        eq(null, empty.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0)),
+                "empty slot has no Backspace binding");
+    }
+
+    private void testStartupBoundsMacOs() {
+        Insets menuBar = new Insets(38, 0, 0, 0);
+        eq(new Rectangle(12, 44, 1704, 1031),
+                ColorPickerFrame.startupBoundsMacOs(new Rectangle(0, 0, 1728, 1117), menuBar, 900, 754),
+                "macOS Retina 1728x1117: window is usable screen minus 24/48 margins, below menu bar");
+        eq(new Rectangle(1728, 38, 900, 754),
+                ColorPickerFrame.startupBoundsMacOs(new Rectangle(1728, 0, 800, 600), menuBar, 900, 754),
+                "small screen: window is not smaller than minimum");
+    }
+
+    private void testDockWindowVisible() {
+        Rectangle[] screens = {new Rectangle(0, 38, 1728, 1079), new Rectangle(1728, 0, 2560, 1440)};
+        check(StandDockHost.visibleOnScreens(200, 200, screens), "position on main screen kept");
+        check(StandDockHost.visibleOnScreens(2000, 100, screens), "position on second screen kept");
+        check(!StandDockHost.visibleOnScreens(-1900, 200, screens), "position of disconnected monitor rejected");
+        check(!StandDockHost.visibleOnScreens(5000, 5000, screens), "far off-screen position rejected");
+    }
+
     private void testAssignmentWindowSelection() throws IOException {
         Harness h = fresh();
         try {
@@ -771,14 +825,15 @@ public final class PresentationSelfTest extends TestSuite {
             layoutTree(scroll);
             JViewport viewport = scroll.getViewport();
             WindowTile tile17 = tiles.get(16);
-            Rectangle beforeRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport);
+            Rectangle beforeRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport.getView());
             check(!viewport.getViewRect().contains(beforeRect),
                     "window 17 tile starts outside visible viewport: tile=" + beforeRect + " view=" + viewport.getViewRect());
             int savesScroll = h.repo.saves;
             card.selectWindow(17);
-            Rectangle afterRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport);
+            Rectangle afterRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport.getView());
             check(viewport.getViewRect().contains(afterRect),
                     "selectWindow(17) scrolls tile into viewport: tile=" + afterRect + " view=" + viewport.getViewRect());
+            eq(0, viewport.getViewPosition().x, "selectWindow does not scroll horizontally");
             eq(17, card.selectedWindow(), "selectWindow stores window 17");
             check(tile17.isSelected(), "window 17 highlighted after selectWindow");
             int selectedCount = 0;
