@@ -66,6 +66,68 @@ javac `--release 17 -encoding UTF-8` с `-cp lib\*`, распаковка все
 архитектура macOS. Intel Mac не поддерживается; поддерживается Apple Silicon (arm64). Точный перечень
 jar и лицензий — в `lib/README.md` и `lib/`.
 
+## Сборка и запуск на macOS (Apple Silicon)
+
+Поддерживается только Apple Silicon (arm64); Intel Mac не поддерживается (нативы LWJGL/GLFW
+собраны под arm64). Проверено на JDK 21 LTS:
+
+```sh
+export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+java -XshowSettings:properties -version   # os.arch = aarch64
+sh build.sh                                # → Built: .../color-picker.jar
+java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (82/82 tests)
+```
+
+`--test` на jar: `SELF-TEST RESULT: PASS (82/82 tests)` (22 Domain, 14 Data, 40 Presentation,
+6 ArchitectureGuard).
+
+Сборка `.app`:
+
+```sh
+sh mac/build-app.sh
+```
+
+Скрипт требует macOS и arm64, находит JDK (`JDK_HOME`, `JAVA_HOME`, `/usr/libexec/java_home -v 21`,
+затем 17), проверяет `os.arch = aarch64`, вызывает `build.sh`, собирает иконку через
+`mac/make-icon.sh` + `mac/tools/RenderIcon.java` (10 PNG 16..1024, плитка `round(size*824/1024)`
+по центру, `iconutil -c icns` → `mac/build/AppIcon.icns`), затем `jpackage` в режиме `app-image`
+кладёт `mac/dist/Mac Studio Color Picker.app`. Состав `mac/`: `build-app.sh`, `make-icon.sh`,
+`tools/RenderIcon.java`, а также создаваемые `build/` и `dist/`. jpackage сам делает ad-hoc подпись;
+для JDK major ≥ 24 скрипт добавляет `--java-options=--enable-native-access=ALL-UNNAMED`.
+
+Проверки в конце `build-app.sh` (скрипт проходит целиком, код 0):
+- `codesign --verify --deep --strict` — код 0;
+- `plutil -p Info.plist`: `CFBundleIdentifier = ru.macstudio.colorpicker`,
+  `LSApplicationCategoryType = public.app-category.utilities`,
+  `NSHighResolutionCapable` = `"true"` (строка — так выводит `plutil`), `LSMinimumSystemVersion = 10.11`;
+- `Contents/app/Mac Studio Color Picker.cfg` содержит `java-options=-Dcolorpicker.app=true`.
+
+Запуск:
+- из `.app`: `open "mac/dist/Mac Studio Color Picker.app"` или напрямую
+  `"mac/dist/Mac Studio Color Picker.app/Contents/MacOS/Mac Studio Color Picker"`;
+- из `run_colorPicker.sh`: ищет `./mac/runtime/bin/java`, затем `./runtime/bin/java` (затем
+  `./runtime/bin/java.exe` и системную Java).
+
+Gatekeeper macOS 15: при отказе запустить ad-hoc приложение — «System Settings → Open Anyway»
+либо снять карантин: `xattr -dr com.apple.quarantine "mac/dist/Mac Studio Color Picker.app"`.
+
+`colors.json` в `.app` (решение 1 плана): `~/Library/Application Support/Mac Studio Color Picker/colors.json`.
+Свойство `colorpicker.app=true` задаёт только `.app`; jar вне `.app` пишет в `<user.dir>/colors.json`
+как раньше, миграции нет. Приоритеты: `--out` → `COLOR_PICKER_OUT` → app-режим → `<user.dir>/colors.json`.
+
+Постер на macOS запускать **без** `-Djava.awt.headless=true`:
+
+```sh
+java -jar color-picker.jar --stand-poster /tmp/p.png --report /tmp/r.txt
+```
+
+Ожидается `Poster written: /tmp/p.png (1210x250)`, `White clip check: OK (0 clipped pixels)`,
+`Color check: 48/48 OK`, код 0. С `-Djava.awt.headless=true` на macOS постер пишет
+«Рендер не выдал кадр», код 1.
+
+Windows-часть: `windows/build-dist.bat` и `windows/run.bat` созданы как тонкие обёртки и на Windows
+ещё не запускались (п.20); Windows-регрессия (п.29) — pending до Windows-машины.
+
 ## Обязательная проверка после изменений
 
 ```powershell
