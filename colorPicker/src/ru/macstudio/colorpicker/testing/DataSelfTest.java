@@ -1,6 +1,8 @@
 package ru.macstudio.colorpicker.testing;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,8 +21,11 @@ import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
 import ru.macstudio.colorpicker.data.storage.PreferencesDockStateRepository;
+import ru.macstudio.colorpicker.data.storage.PreferencesThemeRepository;
+import ru.macstudio.colorpicker.data.theme.PropertiesThemeSource;
 import ru.macstudio.colorpicker.domain.exception.StandGeometryException;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
+import ru.macstudio.colorpicker.domain.exception.ThemeException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
@@ -28,6 +33,8 @@ import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.StandLighting;
+import ru.macstudio.colorpicker.domain.model.ThemeCatalogModel;
+import ru.macstudio.colorpicker.domain.model.ThemeModel;
 import ru.macstudio.colorpicker.domain.model.WindowBounds;
 import ru.macstudio.colorpicker.data.input.SpaceMouseReportParser;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
@@ -58,6 +65,8 @@ public final class DataSelfTest extends TestSuite {
         test("dock state repository: empty, save, round-trip", this::testDockStateRepository);
         test("spacemouse reports: 13/7-byte fixtures, signs, scale 350, clamps, buttons edges, short/foreign reports",
                 this::testSpaceMouseReportParser);
+        test("theme resources and adapters: catalog wildberries/dark, required keys, bad files warnings, repository round-trip",
+                this::testThemeResourcesAndRepository);
     }
 
     private JsonColorStateRepository repository(Path path) {
@@ -927,6 +936,175 @@ public final class DataSelfTest extends TestSuite {
         } finally {
             node.removeNode();
         }
+    }
+
+    private void testThemeResourcesAndRepository() throws Exception {
+        PropertiesThemeSource source = new PropertiesThemeSource();
+        ThemeCatalogModel catalog = source.loadCatalog();
+        check(catalog.warnings().isEmpty(), "built-in catalog has no warnings: " + catalog.warnings());
+        eq(2, catalog.themes().size(), "built-in catalog has two themes");
+        eq(List.of("wildberries", "dark"),
+                catalog.themes().stream().map(ThemeModel::id).toList(), "catalog order wildberries, dark");
+        ThemeModel wb = catalog.find("wildberries").orElseThrow();
+        ThemeModel dark = catalog.find("dark").orElseThrow();
+        eq("Wildberries", wb.displayName(), "wildberries display name");
+        eq("Dark", dark.displayName(), "dark display name");
+        eq("dark", wb.property("@baseTheme"), "wildberries baseTheme dark");
+        eq("dark", dark.property("@baseTheme"), "dark baseTheme dark");
+        eq("#0F0618", wb.property("@bgDeep"), "WB bgDeep variable");
+        eq("#07040D", dark.property("@bgDeep"), "dark bgDeep variable");
+        eq("@bgDeep", wb.property("MacStudio.bgDeepColor"), "WB UI color key references variable");
+        eq("#07040D", dark.property("@bgDeep"), "dark UI color key references variable");
+        eq("0.120,0.095,0.155", wb.property("MacStudio.render.metalBase"), "WB render metalBase");
+        eq("0.105,0.112,0.135", dark.property("MacStudio.render.metalBase"), "dark render metalBase");
+        eq("/assets/app_icon_wb.png", wb.property("MacStudio.iconResource"), "WB icon resource");
+        eq("/assets/app_icon.png", dark.property("MacStudio.iconResource"), "dark icon resource");
+        eq(wb.properties().keySet(), dark.properties().keySet(), "both themes declare the same key set");
+
+        List<String> standard = List.of("Panel.background", "Viewport.background", "ScrollPane.background",
+                "Label.foreground", "Label.disabledForeground", "TextField.background", "TextField.foreground",
+                "TextField.caretForeground", "TextField.selectionBackground", "TextField.selectionForeground",
+                "TextField.borderColor", "TextField.focusedBorderColor", "Component.focusColor",
+                "Component.focusedBorderColor", "Button.background", "Button.foreground", "Button.hoverBackground",
+                "Button.pressedBackground", "Button.disabledText", "Button.focusedBorderColor", "ScrollBar.track",
+                "ScrollBar.thumb", "ScrollBar.hoverThumb", "ScrollBar.pressedThumb", "ToolTip.background",
+                "ToolTip.foreground", "ToolTip.borderColor", "OptionPane.background",
+                "OptionPane.messageForeground", "Separator.foreground");
+        List<String> colors = List.of("bgDeep", "bg", "surface", "surfaceRaised", "surfaceHover", "fieldBg",
+                "border", "borderLight", "text", "textSoft", "textMuted", "pink", "coral", "cyan", "ice", "purple",
+                "purpleDark", "graphite", "channelRed", "channelGreen", "channelBlue", "lavender", "cardTop",
+                "slotNeutral", "onColorDark", "onColorLight", "onAccent");
+        List<String> render = List.of("metalBase", "graphiteAlbedo", "graphiteF0", "tableAlbedo", "tableF0",
+                "keyLight", "fillLight", "rimLight", "envLow", "envMid", "envHigh", "softboxKey", "softboxFill",
+                "softboxRim", "bgInner", "bgOuter", "bgGlow");
+        for (ThemeModel theme : List.of(wb, dark)) {
+            for (String key : standard) {
+                check(theme.property(key) != null && !theme.property(key).isBlank(),
+                        theme.id() + " has standard key " + key);
+            }
+            for (String token : colors) {
+                check(theme.property("MacStudio." + token + "Color") != null, theme.id() + " has color " + token);
+            }
+            for (String token : render) {
+                String value = theme.property("MacStudio.render." + token);
+                check(value != null, theme.id() + " has render " + token);
+                String[] parts = value.split(",", -1);
+                eq(3, parts.length, theme.id() + " render " + token + " has 3 components");
+                for (String part : parts) {
+                    double v = Double.parseDouble(part.trim());
+                    check(Double.isFinite(v) && v >= 0.0, theme.id() + " render " + token + " non-negative finite");
+                }
+            }
+        }
+
+        LinkedHashMap<String, String> ordered = new LinkedHashMap<>();
+        ordered.put("b", "1");
+        ordered.put("a", "2");
+        ThemeModel model = new ThemeModel("x", "", ordered);
+        eq("x", model.displayName(), "blank display name falls back to id");
+        eq(List.of("b", "a"), new ArrayList<>(model.properties().keySet()), "ThemeModel preserves map order");
+        boolean immutable = false;
+        try {
+            model.properties().put("c", "3");
+        } catch (UnsupportedOperationException ex) {
+            immutable = true;
+        }
+        check(immutable, "ThemeModel properties immutable");
+        boolean catalogImmutable = false;
+        try {
+            catalog.themes().add(model);
+        } catch (UnsupportedOperationException ex) {
+            catalogImmutable = true;
+        }
+        check(catalogImmutable, "ThemeCatalogModel themes immutable");
+
+        byte[] template;
+        try (InputStream in = getClass().getClassLoader().getResourceAsStream("assets/themes/wildberries.properties")) {
+            check(in != null, "test template resource available");
+            template = in.readAllBytes();
+        }
+        String templateText = new String(template, StandardCharsets.UTF_8);
+        String badKeys = removeLine(templateText, "MacStudio.render.metalBase");
+        String badNumber = templateText.replace("MacStudio.render.metalBase = 0.120,0.095,0.155",
+                "MacStudio.render.metalBase = 0.1,NaN,0.3");
+        String badColor = removeLine(templateText, "MacStudio.pinkColor");
+        Map<String, byte[]> resources = new LinkedHashMap<>();
+        resources.put("assets/themes/catalog.txt", ("# comment\n\nwildberries\nmissing\nbroken\nbadkeys\n"
+                + "badnumber\nbadcolor\nBad Id\nwildberries\n").getBytes(StandardCharsets.UTF_8));
+        resources.put("assets/themes/wildberries.properties", template);
+        resources.put("assets/themes/broken.properties", "x=\\uZZZZ\n".getBytes(StandardCharsets.UTF_8));
+        resources.put("assets/themes/badkeys.properties", badKeys.getBytes(StandardCharsets.UTF_8));
+        resources.put("assets/themes/badnumber.properties", badNumber.getBytes(StandardCharsets.UTF_8));
+        resources.put("assets/themes/badcolor.properties", badColor.getBytes(StandardCharsets.UTF_8));
+        ClassLoader inMemory = new ClassLoader() {
+            @Override
+            public InputStream getResourceAsStream(String name) {
+                byte[] data = resources.get(name);
+                return data == null ? null : new ByteArrayInputStream(data);
+            }
+        };
+        ThemeCatalogModel brokenCatalog = new PropertiesThemeSource(inMemory).loadCatalog();
+        eq(1, brokenCatalog.themes().size(), "only valid wildberries survives broken catalog entries");
+        eq("wildberries", brokenCatalog.themes().get(0).id(), "surviving theme is wildberries");
+        eq(7, brokenCatalog.warnings().size(), "seven warnings for invalid id, duplicate, missing, broken, bad keys/number/color");
+        boolean hasMissing = false;
+        boolean hasInvalidId = false;
+        boolean hasRenderWarning = false;
+        for (String warning : brokenCatalog.warnings()) {
+            if (warning.contains("missing")) {
+                hasMissing = true;
+            }
+            if (warning.contains("Bad Id")) {
+                hasInvalidId = true;
+            }
+            if (warning.contains("невалидный render-токен")) {
+                hasRenderWarning = true;
+            }
+        }
+        check(hasMissing && hasInvalidId && hasRenderWarning, "warnings describe skipped entries: " + brokenCatalog.warnings());
+
+        ClassLoader emptyLoader = new ClassLoader() {
+            @Override
+            public InputStream getResourceAsStream(String name) {
+                return null;
+            }
+        };
+        ThemeCatalogModel unavailable = new PropertiesThemeSource(emptyLoader).loadCatalog();
+        check(unavailable.themes().isEmpty(), "unavailable catalog returns empty themes");
+        eq(1, unavailable.warnings().size(), "unavailable catalog returns one warning");
+        check(new ThemeException("x") instanceof RuntimeException, "ThemeException is unchecked");
+
+        java.util.prefs.Preferences node = java.util.prefs.Preferences.userRoot()
+                .node("macstudio/colorpicker/selftest-theme-" + System.nanoTime());
+        try {
+            PreferencesThemeRepository repository = new PreferencesThemeRepository(node);
+            check(repository.loadThemeId().isEmpty(), "theme repository starts empty");
+            repository.saveThemeId("wildberries");
+            eq(Optional.of("wildberries"), repository.loadThemeId(), "theme id round-trip");
+            repository.saveThemeId("dark");
+            eq(Optional.of("dark"), repository.loadThemeId(), "theme id overwritten");
+            repository.saveThemeId("   ");
+            eq(Optional.of("dark"), repository.loadThemeId(), "blank theme id does not erase saved value");
+        } finally {
+            node.removeNode();
+        }
+        java.util.prefs.Preferences removed = java.util.prefs.Preferences.userRoot()
+                .node("macstudio/colorpicker/selftest-theme-removed-" + System.nanoTime());
+        removed.removeNode();
+        PreferencesThemeRepository brokenRepo = new PreferencesThemeRepository(removed);
+        check(brokenRepo.loadThemeId().isEmpty(), "removed Preferences node load ignored");
+        brokenRepo.saveThemeId("dark");
+        check(brokenRepo.loadThemeId().isEmpty(), "removed Preferences node save ignored without exception");
+    }
+
+    private static String removeLine(String text, String keyPrefix) {
+        StringBuilder out = new StringBuilder();
+        for (String line : text.split("\n", -1)) {
+            if (!line.startsWith(keyPrefix)) {
+                out.append(line).append("\n");
+            }
+        }
+        return out.toString();
     }
 
     private void testSpaceMouseReportParser() {
