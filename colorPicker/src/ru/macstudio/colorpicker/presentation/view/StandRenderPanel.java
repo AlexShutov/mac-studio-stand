@@ -43,7 +43,8 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * Потокобезопасность: колбэки движка приходят в потоке GL и переключаются на EDT; команды движку — через send().
  */
 public final class StandRenderPanel extends JPanel {
-    public static final int MIN_SIDE = ColorPickerLayoutState.VIEW_MIN;
+    public static final int MIN_WIDTH = ColorPickerLayoutState.VIEW_MIN_WIDTH;
+    public static final int MIN_HEIGHT = ColorPickerLayoutState.VIEW_MIN_HEIGHT;
     private static final DirectColorModel MODEL =
             new DirectColorModel(32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
     private static final int[] MASKS = {0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000};
@@ -88,7 +89,7 @@ public final class StandRenderPanel extends JPanel {
         this.sceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
         setOpaque(false);
         setPreferredSize(new Dimension(480, 420));
-        setMinimumSize(new Dimension(MIN_SIDE, MIN_SIDE));
+        setMinimumSize(new Dimension(MIN_WIDTH, MIN_HEIGHT));
         if (geometry == null) {
             engine = null;
             message = unavailableReason == null ? "Визуализация недоступна" : unavailableReason;
