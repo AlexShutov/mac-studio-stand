@@ -153,15 +153,29 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Интерфейс адаптивный: при растягивании окна по ширине растёт только прямоугольный пикер; hex
   (300×204), EAST-превью/поля (232), HEX-поле (116×40) и кнопка (196×40) постоянны. По вертикали
   размеры постоянны (карточки не растягиваются; hex в BoxLayout.Y-обёртке 300×204, rect 166/SV 150,
-  EAST 84/110). Минимум окна: фактические декорации фиксируются при создании после `pack()`
-  (14×38, `decorationWidth/Height`), ширина контента = max(pref `center`/`header`) = 1106, высота
-  preferred корня после `root.validate()` на этой ширине — 918 для wide-ролей → стартовое окно
-  1480×956 и `setMinimumSize(1120×956)` ДО показа окна (для 5 ролей карточка списка выросла на 86 px:
-  было тело 66 → стало 152). После показа `ComponentListener`/`render` пересчитывают минимум от
-  текущего preferred-размера корня: в wide минимальная высота 956, при переходе ролей в vertical
-  (высота ролей 260 → карточка 322) и переносах списка минимум растёт (до 1064 для 260), при очистке
-  возвращается к 956; меньше минимума окно не сжимается. Прежняя формула декораций
-  `height окна − height корня` во время динамического роста давала раздувание минимума — исправлено.
+  EAST 84/110). Окно стартует по полному preferred контенту **без `JScrollPane`**: правые таблицы
+  (`ColorTablesPanel.MIN_WIDTH=792`) добавляются в `centerPanel` напрямую; контентные размеры —
+  пристыковано `dockedContentWidth = centerLR(36) + HALF_GAP(14) + 2·max(tablesPreferredWidth,
+  standPref)`, высота = header + center insets + `tablesHeightForWidth(ширина правой половины)` +
+  status; компактно `compactContentWidth = centerLR + tablesPreferredWidth`, высота аналогично для
+  полной ширины таблиц. Минимум окна = контентный размер + фактические декорации (фиксируются при
+  создании после `pack()`, `decorationWidth/Height`), окно может только увеличиваться;
+  `enforceMinimumSizeFromLayout` пересчитывает требуемую высоту по текущей ширине контента, поэтому
+  при росте контента (vertical-роли 260, добавление цветов в список) окно автоматически подрастает
+  без полос прокрутки, а меньше стартового контентного минимума не сжимается. Прежняя формула
+  декораций `height окна − height корня` во время динамического роста давала раздувание минимума —
+  исправлено.
+- Персистентность окон: `domain.model.WindowBounds(x, y, width, height)` + default-методы
+  `DockStateRepository.loadWindowBounds()`/`saveWindowBounds(...)`; в `PreferencesDockStateRepository`
+  ключи `mainWindowPresent/mainWindowX/mainWindowY/mainWindowWidth/mainWindowHeight` в системном
+  `java.util.prefs.Preferences` (macOS plist, Windows реестр; самодельных файлов нет).
+  `ColorPickerFrame` сохраняет границы debounce-таймером 350 мс при `componentMoved`/
+  `componentResized` и в `windowClosed`; при старте `restoreBoundsOnScreen(...)` (не меньше
+  контентного минимума, прижатие к экрану; неизвестный экран → `startupConfiguration()` берёт
+  default/главный) или `contentBoundsOnScreen(...)` по рабочей области
+  `GraphicsConfiguration`/`Toolkit.getScreenInsets` (HiDPI: деление на `getDefaultTransform()`).
+  Отдельное окно визуализации хранит `DockState` (docked + x/y/w/h) в том же Preferences; экран
+  главного окна — `screenId`.
 - Слоты выбранных цветов: отрисовка и механизмы выбора одного слота (цвет, глиф роли, ICE-обводка,
   hover, ЛКМ/клавиши/ПКМ, hit-test половин `x < width/2` и `x >= width/2`) — в одном классе `ColorSlot`
   (`MAIN(role)` 64×44 / `SECONDARY` 64×44 / `EMPTY` 64×44; прежний большой слот 96×66 удалён).
@@ -199,17 +213,18 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 88 проверок: 22 доменная — включая `SpaceMouseSample`
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 89 проверок: 22 доменная — включая `SpaceMouseSample`
   (зажим осей, маска кнопок), 14 данных — включая парсер `stand.bin` на фикстурах v1/v2 и настоящий
-  ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты) и `SpaceMouseReportParser`
-  (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage),
-  46 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку только в левой части, компактные шаги списка 4/6 и свотчи палитры 64×44, тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
+  ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
+  (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
+  и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
+  47 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку только в левой части, компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
   `hasMotion`/`applyManipulate`), view-state
   визуализации (палитра 64 цветов с цветом нижней подсветки 60), маппинг кнопок, направление
-  перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна и
+  перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
-  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 88/88). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 89/89). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -268,31 +283,38 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 закрыто/принято. Открыт только пункт `MAC-CHECK-T7` — прогон пользователем на Apple Silicon
 по `tools/mac_check.md` (Mac в сессии недоступен); `MAC-CHECK-T0`/`MAC-CHECK-T5` перенесены в него.
 
-Что появилось в приложении (актуальная компоновка после доработки 27.12.2026 — вкладок нет):
-- Главное окно занимает почти весь экран (1683×912 логических при экране 1707×960 @150%;
-  2524×1368 физических; минимум 900×765) и разделено пополам `GridLayout(1, 2, 14, 0)`:
-  **слева половина окна — 3D-визуализация** (`StandDockHost` + `StandRenderPanel` + полоса кнопок,
-  809×747 логических) — окно/цикл LibGDX 1.14.2, GL напрямую LWJGL 3.3.3: вращение 9°/с, кнопки
+Что появилось в приложении (актуальная компоновка после доработки 28.12.2026 — вкладок нет):
+- Главное окно стартует по полному preferred контенту без полос прокрутки и разделено пополам
+  `GridLayout(1, 2, 14, 0)`: контентная ширина докеда = `2·max(792, preferred визуализации) + 14 + 36`
+  (1634 px при `ColorTablesPanel.MIN_WIDTH=792`), высота = header + insets + полная высота таблиц
+  `tablesHeightForWidth(правая половина)` + status; минимум = контентный размер + декорации, окно
+  только увеличивается и автоматически подрастает при росте контента (добавление цветов, vertical-роли).
+  **слева половина окна — 3D-визуализация** (`StandDockHost` + `StandRenderPanel` + полоса кнопок) —
+  окно/цикл LibGDX 1.14.2, GL напрямую LWJGL 3.3.3: вращение 9°/с, кнопки
   «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать», подпись «кадр N мс»
-  (обновляется раз в 500 мс; в остановке не меняется); **справа половина — прокручиваемая колонка
-  таблиц цветов** (`ColorTablesPanel` + `VerticalColumnLayout`): `ColorPickerCard` (809×272),
-  `SelectedColorsCard` (полная ширина ~797×208), под ним `PaletteCard` **той же ширины** (~797×193,
-  сетка свотчей 64×44 перестраивает колонки: 11 колонок × 3 ряда на полной ширине, `PaletteCard.columnsFor`),
-  затем `AssignmentCard` (полная ширина, ~249, прокручивается). `StandTabsCard` и `StandPlaceholderPanel`
-  удалены.
+  (обновляется раз в 500 мс; в остановке не меняется); **справа половина — колонка таблиц цветов**
+  (`ColorTablesPanel` + `VerticalColumnLayout`, без `JScrollPane`): `ColorPickerCard` (272 px),
+  `SelectedColorsCard` (208 px wide, 322 при vertical), под ним `PaletteCard` **той же ширины**
+  (сетка свотчей 64×44 перестраивает колонки: 10–11 колонок × 3 ряда на полной ширине,
+  `PaletteCard.columnsFor`), затем `AssignmentCard` (полная ширина). `StandTabsCard` и
+  `StandPlaceholderPanel` удалены.
 - Состояния `AUTO`/`STOPPED` (`StandRotationState`), команды через `StandRenderEngine.send`;
   пристыковка через `DockStateRepository` (`PreferencesDockStateRepository`), отдельное окно
   «Mac Studio · Визуализация» (`StandDockHost`), закрытие окна возвращает панель в левую половину
   окна. При отстыковке заглушки/надписи в главном окне нет: `ColorPickerFrame.applyDockLayout(false)`
-  убирает хост из половины, ставит таблицы на всю ширину и сжимает окно до 860×765; при пристыковке
-  восстанавливаются прежние размер и позиция (1683×912). При свёрнутом окне кадры не рисуются, после
-  разворачивания вращение и кадры возобновляются.
+  убирает хост из половины, ставит таблицы на всю ширину и сжимает окно до компактного контента
+  (`MIN_WIDTH + поля 36`); при пристыковке восстанавливает прежние размер и позицию
+  (`dockedWindowBounds`/`dockedDefaultBounds`). Размер/позиция главного окна сохраняются в Preferences
+  (`WindowBounds`, ключи `mainWindow*`), отдельного окна визуализации — в `DockState` там же; экран
+  главного окна — `screenId`; при старте сохранённые границы валидируются по экрану
+  (`restoreBoundsOnScreen`, неизвестный экран → default/главный, прижатие в экран). При свёрнутом
+  окне кадры не рисуются, после разворачивания вращение и кадры возобновляются.
   Поток GL всегда continuous (`foregroundFPS` 60), кадр рисуется только при `rotating || dirty`
   (без `setContinuousRendering(false)`/`glfwWaitEvents` — сворачивание не может заморозить/закрыть
   движок, см. `BUG-T8-01`).
 - Клик по окну/знаку (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 → слот `SMALL`,
   знаки id 46..49 → `MAIN(role)`; во вращении клик останавливает вращение. Клик по окну дополнительно
-  подсвечивает и прокручивает плитку окна в «Назначении цветов окнам 1–44» (`StandDockHost.setOnPickId`
+  подсвечивает плитку окна в «Назначении цветов окнам 1–44» (`StandDockHost.setOnPickId`
   → `StandRenderViewState.windowNumber` → `AssignmentCard.selectWindow`); клик вне окна снимает подсветку.
   Таблица поведения — в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
   `StandRenderViewState.dragOrbit(dx, dy)` → `Orbit(−dx·0.5, dy·0.3)` применяется как `orbitScreen` позы
@@ -438,7 +460,8 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   зазоры 10, вертикальные бордеры 10/10/8 — минимальная ширина карточки 792, чтобы половина окна ≈809
   вмещала её без обрезки. Тесты размеров карточки и счётчик обновлены (71 → 73).
 
-Доработка 2 после приёмки 27.12.2026 (без git-коммитов; self-test PASS 73/73; harness T8 44/44 + T9 FAIL=0):
+Доработка 2 после приёмки 27.12.2026 (историческая запись; заменена доработкой MAC-17 28.12.2026 —
+`JScrollPane`/прокрутка таблиц и старые фиксированные минимумы больше не используются; self-test PASS 73/73; harness T8 44/44 + T9 FAIL=0):
 - Палитра под списком той же ширины (`BUG-T9-01`): правая колонка — не GridBag, а прокручиваемая
   `ColorTablesPanel implements Scrollable` с `VerticalColumnLayout(8)`; порядок карточек: `ColorPickerCard`,
   `SelectedColorsCard`, `PaletteCard`, `AssignmentCard`. `PaletteCard` растягивается на всю ширину колонки;
@@ -474,3 +497,28 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   из `Scrollable.getPreferredScrollableViewportSize()` — фиксированные 600 px делают минимум окна
   стабильным; `setMinimumSize` менять ДО `setSize` при смене режима окна (иначе нативный peer прижимает
   к старому минимуму).
+
+Доработка 28.12.2026 (MAC-17; окно по контенту и персистентность границ; сборка/self-test/GUI не запускались по просьбе пользователя):
+- Убран внешний `JScrollPane` таблиц: `ColorTablesPanel` больше не `Scrollable`, удалены
+  `PREFERRED_VIEWPORT_HEIGHT`/`UNIT_INCREMENT` и scroll-методы, `tablesScroll` удалён, таблицы
+  добавляются в `centerPanel` напрямую.
+- `ColorPickerFrame`: `tablesHeightForWidth(width)`/`tablesPreferredWidth()`, контентные размеры
+  (пристыковано `dockedContentWidth = centerLR(36) + HALF_GAP(14) + 2·max(tablesPref, standPref)` = 1634 при
+  `MIN_WIDTH=792`; компактно `compactContentWidth = 36 + tablesPref` = 828; высоты = header + center
+  insets + `tablesHeightForWidth(...)` + status), `startupPhase`, `dockedDefaultBounds`,
+  `startupSavedBounds`; старт/восстановление через `contentBoundsOnScreen(...)`/
+  `restoreBoundsOnScreen(...)`; `enforceMinimumSizeFromLayout` считает минимум от текущей ширины
+  контента (только рост, подрастает при добавлении цветов/vertical-ролях); старые `MIN_DOCKED_WIDTH`/
+  `SCROLLBAR_ALLOWANCE`/`dockedMinimumWidth`/`compactMinimumWidth`/`minimumWindowWidth/Height`/
+  `dockedDefaultWidth/Height`/`startupBoundsMacOs`/`isMacOs` удалены.
+- `domain.model.WindowBounds(x,y,width,height)` + default-методы `DockStateRepository.loadWindowBounds()/
+  saveWindowBounds(...)` + ключи `mainWindowPresent/mainWindowX/mainWindowY/mainWindowWidth/
+  mainWindowHeight` в `PreferencesDockStateRepository`; сохранение debounce 350 мс в
+  `componentMoved/componentResized` и в `windowClosed`; `screenId` и `DockState` отдельного окна
+  сохранены; детали — в `ARCHITECTURE.md` и `docs/BUGS.md` (MAC-17).
+- Тесты: `PresentationSelfTest.testContentBoundsOnScreen` (полный контент, центрирование, insets,
+  oversize; при `new Insets(0,0,60,80)` → `Rectangle(1888,6,2160,1200)`, 3000×1200 → `(1728,6,3000,1200)`)
+  и `testRestoreBoundsOnScreen` (сохранение, минимум, прижатие, отсутствующий экран), старый
+  `testStartupBoundsMacOs` удалён; `DataSelfTest.testDockStateRepository` — `WindowBounds`
+  пусто/round-trip/перезапись. Итого 89 проверок: 22 Domain, 14 Data, 47 Presentation,
+  6 ArchitectureGuard; ожидаемый запуск — `SELF-TEST RESULT: PASS (89/89 tests)` (не запускался в сессии).

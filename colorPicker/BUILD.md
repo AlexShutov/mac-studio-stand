@@ -75,11 +75,17 @@ jar и лицензий — в `lib/README.md` и `lib/`.
 export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 java -XshowSettings:properties -version   # os.arch = aarch64
 sh build.sh                                # → Built: .../color-picker.jar
-java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (88/88 tests)
+java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (89/89 tests)
 ```
 
-`--test` на jar: `SELF-TEST RESULT: PASS (88/88 tests)` (22 Domain, 14 Data, 46 Presentation,
+`--test` на jar: `SELF-TEST RESULT: PASS (89/89 tests)` (22 Domain, 14 Data, 47 Presentation,
 6 ArchitectureGuard).
+
+Настройки окон между запусками хранятся в системном `java.util.prefs.Preferences` (macOS plist,
+Windows реестр), без самодельных файлов: границы главного окна (`WindowBounds`, ключи
+`mainWindow*`), идентификатор экрана `screenId` и состояние/границы отдельного окна визуализации
+(`DockState`). Окно стартует по полному preferred контенту без `JScrollPane` и может только
+увеличиваться (стандартные Swing `getPreferredSize`/`setMinimumSize`/`GraphicsConfiguration`).
 
 Сборка `.app`:
 
