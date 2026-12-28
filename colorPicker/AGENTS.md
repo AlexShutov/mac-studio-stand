@@ -199,7 +199,7 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 78 проверок: 22 доменная — включая `SpaceMouseSample`
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 82 проверки: 22 доменная — включая `SpaceMouseSample`
   (зажим осей, маска кнопок), 14 данных — включая парсер `stand.bin` на фикстурах v1/v2 и настоящий
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты) и `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage),
@@ -208,7 +208,7 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   `hasMotion`/`applyManipulate`), view-state
   визуализации (палитра 64 цветов с цветом нижней подсветки 60), маппинг кнопок, направление
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна и
-  репозиторий дока, 6 ArchitectureGuard; PASS 78/78). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  репозиторий дока, 6 ArchitectureGuard; PASS 82/82). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,

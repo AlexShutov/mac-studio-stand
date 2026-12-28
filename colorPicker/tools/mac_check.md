@@ -1,8 +1,8 @@
 # Проверка на macOS (Apple Silicon) — финальный чек-лист
 
-1. `java -version` в Terminal должно показывать **arm64** (не Rosetta/x86_64).
+1. `java -XshowSettings:properties -version` в Terminal должно показывать `os.arch = aarch64` (arm64, не Rosetta/x86_64).
 2. В папке colorPicker: `./build.sh` — ожидание: `Built: .../color-picker.jar`.
-3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (78/78 tests)`, код возврата 0.
+3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (82/82 tests)`, код возврата 0.
 4. `./run_colorPicker.sh --stand-poster /tmp/stand_mac.png --report /tmp/stand_mac.txt` — ожидание:
    `Poster written: ...` и в отчёте `/tmp/stand_mac.txt` строка `Color check: 48/48 OK`, код возврата 0.
 5. GUI-смоук: `./run_colorPicker.sh --out /tmp/colors_mac.json` (временный файл, не трогать реальный
