@@ -75,10 +75,10 @@ jar и лицензий — в `lib/README.md` и `lib/`.
 export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 java -XshowSettings:properties -version   # os.arch = aarch64
 sh build.sh                                # → Built: .../color-picker.jar
-java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (89/89 tests)
+java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (90/90 tests)
 ```
 
-`--test` на jar: `SELF-TEST RESULT: PASS (89/89 tests)` (22 Domain, 14 Data, 47 Presentation,
+`--test` на jar: `SELF-TEST RESULT: PASS (90/90 tests)` (22 Domain, 14 Data, 48 Presentation,
 6 ArchitectureGuard).
 
 Настройки окон между запусками хранятся в системном `java.util.prefs.Preferences` (macOS plist,

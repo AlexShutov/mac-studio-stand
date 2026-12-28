@@ -428,7 +428,8 @@ preferred-высоте окна. Минимум окна определяетс�
   сумма своих 22–29 LED с нормалью плоскости знака (z=2,1 мм), плюс дымка цвета свечения, рассеяние и Fresnel при
   скользящем угле (белой константы нет — только RGB-LED); id 52..55 — диффузор суммы 11 LED своего угла; id 60 — цвет ленты и света внутренних
   поверхностей; 62 и 63 — синтетические лента и стол, рисуются `StandOverlayMesh` после основного меша с
-  depth test и не участвуют в тени/ID-проходе. `StandCamera`/поза дают eye; стол скрывается, если eye ниже
+  depth test, в тени не участвуют, а в ID-проходе участвуют для кликов (лента id 62, стол id 63 при
+  `tableVisible`). `StandCamera`/поза дают eye; стол скрывается, если eye ниже
   плоскости стола y=−7,2. Bloom в `PREFILTER_FS`/`COMPOSITE_FS` — по яркости HDR с коленом smoothstep(1,0;
   1,8), слабый (0,015), альфа сцены — покрытие (модель/стекло 1, край стола 0..1, фон 0), без вычитания из
   вырезов; `setBloomEnabled(false)`/`--no-bloom` отключает bloom для отладочных проверок.
@@ -443,17 +444,22 @@ preferred-высоте окна. Минимум окна определяетс�
   превращаются в команды чистой логикой `StandRenderViewState.commandFor(button, StandRotationState)`:
   во время вращения «Влево/Вправо» задают направление (`SetDirection`), в остановке — шаг 5° (`Step`);
   `DOCK` движку не отправляется (обрабатывает `StandDockHost`).
-- Клик по вырезу: панель шлёт `StandCommand.Pick(x, y)` → в потоке GL `StandSceneRenderer.pick` читает id части из
-  буфера идентификаторов → `StandRenderPanel` передаёт наружу `StandRenderViewState.Pick(id, clickTarget(id, vm))`
-  для любого id (включая фон 0 и корпус 1) → `StandDockHost.deliverPick` сначала делает прежний выбор цвета
-  `ColorPickerController.onMainSwatchClicked(role)` (знаки и окна резервного цикла) или
-  `ColorPickerController.onSelectedSwatchClicked(colorIndex)` (окна цикла) — цвет становится выбранным слотом для
-  правки, — затем сообщает исходный id подписчику `setOnPickId`. В `ColorPickerFrame` подписка оформляется после
-  построения колонки таблиц: `id → assignmentCard.selectWindow(StandRenderViewState.windowNumber(id))` (окно 2..45 →
-  плитка 1..44, иначе −1). `AssignmentCard.selectWindow` обновляет флаги плиток и прокручивает
-  `tile.scrollRectToVisible(tile.getBounds())` к выбранной; выбор хранится по номеру окна в `AssignmentCard` и
-  переживает смену цикла и цветов. Клик по фону/корпусу (`id` вне диапазона) ничего не выделяет и снимает подсветку
-  плитки; клик при вращении останавливает вращение.
+- Клик по вырезу: панель шлёт `StandCommand.Pick(x, y)` → в потоке GL `StandSceneRenderer.pick` читает регион
+  буфера идентификаторов радиусом `StandRenderViewState.signPickRadius(w, h)` (8..24 px, ~min(w,h)/50) и выбирает
+  `StandRenderViewState.nearbySignId`: окна 2..45 и центральный знак 46..49 имеют приоритет, иначе ближайший знак
+  46..49 в радиусе (заполняет внутренние дыры глифа и даёт небольшой запас вокруг; при равном расстоянии — меньший id);
+  ID-проход включает оверлей ленты/стола (id 62/63). `StandRenderPanel` передаёт наружу
+  `StandRenderViewState.Pick(id, clickTarget(id, vm))` для любого id (включая фон 0 и корпус 1) →
+  `StandDockHost.deliverPick` сначала делает выбор цвета: `ColorPickerController.onMainSwatchClicked(role)` для
+  знаков 46..49, свечения/щели/корпуса/металла/подложек/ленты/стола (id 1/50/52..55/60/62/63 → `MAIN(BACKLIGHT)`)
+  и окон резервного цикла, или `ColorPickerController.onSelectedSwatchClicked(colorIndex)` (окна цикла) — цвет
+  становится выбранным слотом для правки, — затем сообщает исходный id подписчику `setOnPickId`. В `ColorPickerFrame`
+  подписка оформляется после построения колонки таблиц:
+  `id → assignmentCard.selectWindow(StandRenderViewState.windowNumber(id))` (окно 2..45 → плитка 1..44, иначе −1).
+  `AssignmentCard.selectWindow` обновляет флаги плиток и прокручивает `tile.scrollRectToVisible(tile.getBounds())`
+  к выбранной; выбор хранится по номеру окна в `AssignmentCard` и переживает смену цикла и цветов. Фон (id 0) —
+  `NONE`: выбор цвета не меняет и снимает подсветку плитки; клик по свечению/щели/корпусу/металлу/подложкам/ленте/столу
+  выбирает `MAIN(BACKLIGHT)`. Клик при вращении останавливает вращение.
 - Состояния вращения: `AUTO` (авто-вращение 9°/с, `StandRotationState.rotating=true`, направление `clockwise`)
   и `STOPPED` (остановка, `rotating=false`: кадр рисуется только по флагу `dirty` — шаг кнопкой, правка цвета,
   клик, resize, возврат активности). Поток GL всегда идёт с частотой `foregroundFPS` без перевода LibGDX в

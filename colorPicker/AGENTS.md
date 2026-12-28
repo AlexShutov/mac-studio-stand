@@ -223,18 +223,19 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 89 проверок: 22 доменная — включая `SpaceMouseSample`
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 90 проверок: 22 доменная — включая `SpaceMouseSample`
   (зажим осей, маска кнопок), 14 данных — включая парсер `stand.bin` на фикстурах v1/v2 и настоящий
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  47 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда и фиксированная ширина через `IntSupplier`), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
+  48 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда и фиксированная ширина через `IntSupplier`), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
   `hasMotion`/`applyManipulate`), view-state
-  визуализации (палитра 64 цветов с цветом нижней подсветки 60), маппинг кнопок, направление
+  визуализации (палитра 64 цветов с цветом нижней подсветки 60, цели клика свечение/щель → MAIN BACKLIGHT,
+  hit-test знаков `nearbySignId`/`signPickRadius`), маппинг кнопок, направление
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
-  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 89/89). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 90/90). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -327,8 +328,14 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   Поток GL всегда continuous (`foregroundFPS` 60), кадр рисуется только при `rotating || dirty`
   (без `setContinuousRendering(false)`/`glfwWaitEvents` — сворачивание не может заморозить/закрыть
   движок, см. `BUG-T8-01`).
-- Клик по окну/знаку (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 → слот `SMALL`,
-  знаки id 46..49 → `MAIN(role)`; во вращении клик останавливает вращение. Клик по окну дополнительно
+- Клик по 3D (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 → слот `SMALL` (в резервном
+  цикле — `MAIN(BACKLIGHT)`), знаки id 46..49 → `MAIN(role)`; свечение нижней подсветки/щель/корпус/металл/
+  подложки/лента/стол (id 1, 50, 52..55, 60, 62, 63) → `MAIN(BACKLIGHT)` (основной цвет справа); фон
+  (id 0) и неизвестные id → `NONE` (фон снимает подсветку плитки без изменения выбора); во вращении клик
+  останавливает вращение. `StandSceneRenderer.pick` читает регион буфера id радиусом
+  `StandRenderViewState.signPickRadius(w, h)` (8..24 px, ~min(w,h)/50) и вызывает `nearbySignId`: окна 2..45
+  и центральный знак 46..49 приоритетны, иначе ближайший знак 46..49 в радиусе (заполняет дыры глифа и даёт
+  запас вокруг символа; при равном расстоянии — меньший id). Клик по окну дополнительно
   подсвечивает плитку окна в «Назначении цветов окнам 1–44» (`StandDockHost.setOnPickId`
   → `StandRenderViewState.windowNumber` → `AssignmentCard.selectWindow`); клик вне окна снимает подсветку.
   Таблица поведения — в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
@@ -352,7 +359,7 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   Нижняя подсветка (роль `↓`, id 60): лента внутри корпуса по периметру выше прорези забора воздуха —
   глубина 10 мм от наружной кожи (смещение 5 мм внутрь от внутренней кожи r=140, на flats r≈135),
   высота y=20 при прорези y=0..10; синтетические лента id 62 и стол id 63 (`StandOverlayMesh`, вне
-  тени и ID-прохода): стол — тёмный матовый диск r=360 мм на y=−7,2 с мягким краем, цветным кольцом
+  тени, но в ID-проходе для кликов): стол — тёмный матовый диск r=360 мм на y=−7,2 с мягким краем, цветным кольцом
   от ленты — модель по схеме пользователя `photo_2026-12-28_03-05-45.jpg` (`BUG-T3-07`, `BUG-T3-08`):
   светодиодная лента на круговом креплении со скосом 45° внутри на r≈135, y=13 (глубина 1 см от наружной
   кожи, высота 2 см от низа основания y=−7) светит вниз-наружу под 45° в щель; свет считается непрерывно
@@ -535,8 +542,8 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   oversize; при `new Insets(0,0,60,80)` → `Rectangle(1888,6,2160,1200)`, 3000×1200 → `(1728,6,3000,1200)`)
   и `testRestoreBoundsOnScreen` (сохранение, минимум, прижатие, отсутствующий экран), старый
   `testStartupBoundsMacOs` удалён; `DataSelfTest.testDockStateRepository` — `WindowBounds`
-  пусто/round-trip/перезапись. Итого 89 проверок: 22 Domain, 14 Data, 47 Presentation,
-  6 ArchitectureGuard; ожидаемый запуск — `SELF-TEST RESULT: PASS (89/89 tests)` (не запускался в сессии).
+  пусто/round-trip/перезапись. Итого 90 проверок: 22 Domain, 14 Data, 48 Presentation,
+  6 ArchitectureGuard; ожидаемый запуск — `SELF-TEST RESULT: PASS (90/90 tests)` (не запускался в сессии).
 
 Доработка 28.12.2026 (MAC-18/MAC-19; сборка/self-test/GUI не запускались по просьбе пользователя):
 - Убран внутренний скролл палитры: `PaletteCard` добавляет `new PaletteStrip(grid)` в CENTER без
@@ -557,6 +564,6 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   в `applyDockLayout`.
 - Тесты: `PresentationSelfTest.testHeaderPanelLeftWidth` дополнен режимом supplier (500 px:
   alpha 499>0, 500==0 на фоне и акцентной линии, правый край прозрачен); проверки палитры
-  (CARD_WIDTH 236, колонки, диапазон 170..220, narrow>360) остаются валидными. Итого 89 проверок
-  (22 Domain, 14 Data, 47 Presentation, 6 Guard). Документы: `AGENTS.md`, `README.md`, `BUILD.md`,
+  (CARD_WIDTH 236, колонки, диапазон 170..220, narrow>360) остаются валидными. Итого 90 проверок
+  (22 Domain, 14 Data, 48 Presentation, 6 Guard). Документы: `AGENTS.md`, `README.md`, `BUILD.md`,
   `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md` (MAC-18/MAC-19).
