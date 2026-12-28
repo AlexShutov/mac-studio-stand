@@ -116,17 +116,14 @@ public final class StandRenderPanel extends JPanel {
                     return;
                 }
                 pressed = false;
-                if (engine != null && !dragged
+                boolean click = engine != null && !dragged
                         && StandRenderViewState.isClick(e.getX() - pressX, e.getY() - pressY,
-                        System.currentTimeMillis() - pressTime)) {
+                        System.currentTimeMillis() - pressTime);
+                if (click) {
                     engine.send(new StandCommand.Pick(bufferX(e.getX()), bufferY(e.getY())));
-                }
-            }
-
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (engine != null && e.getClickCount() == 2 && !rotationState.rotating()) {
-                    engine.send(new StandCommand.ResetView());
+                    if (e.getClickCount() == 2 && !rotationState.rotating()) {
+                        engine.send(new StandCommand.ResetView());
+                    }
                 }
             }
         });

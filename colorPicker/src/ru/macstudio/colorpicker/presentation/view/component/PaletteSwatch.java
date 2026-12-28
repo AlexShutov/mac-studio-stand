@@ -19,6 +19,7 @@ public final class PaletteSwatch extends JComponent {
     private final AppColor color;
     private final Runnable onClick;
     private boolean hover;
+    private final ClickGesture click = new ClickGesture();
 
     public PaletteSwatch(AppColor color, Runnable onClick) {
         this.color = color;
@@ -44,8 +45,13 @@ public final class PaletteSwatch extends JComponent {
             }
 
             @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getButton() == MouseEvent.BUTTON1) {
+            public void mousePressed(MouseEvent e) {
+                click.pressed(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (click.released(e)) {
                     requestFocusInWindow();
                     if (PaletteSwatch.this.onClick != null) {
                         PaletteSwatch.this.onClick.run();

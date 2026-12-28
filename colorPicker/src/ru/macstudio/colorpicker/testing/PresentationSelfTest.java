@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import javax.swing.JComponent;
+import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
@@ -72,6 +73,7 @@ import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
 import ru.macstudio.colorpicker.presentation.view.StandDockHost;
 import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
 import ru.macstudio.colorpicker.presentation.view.component.CapacityOrientationStrategy;
+import ru.macstudio.colorpicker.presentation.view.component.ClickGesture;
 import ru.macstudio.colorpicker.presentation.view.component.ColorGridContainer;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
@@ -130,6 +132,9 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand view state: palette, click targets incl. fallback, describe", this::testStandViewState);
         test("stand view state: wheel zoom keeps Windows notch step and precise trackpad fractions", this::testWheelZoom);
         test("ColorSlot keyboard: Backspace and Delete both remove a secondary slot, main slot has no remove", this::testSecondarySlotBackspaceRemove);
+        test("ClickGesture: trackpad jitter within 4 px still clicks, larger move/outside/right button do not", this::testClickGesture);
+        test("ColorSlot/PaletteSwatch click works with press/release jitter (macOS mouseClicked not needed)",
+                this::testClickJitterSlots);
         test("ColorPickerFrame: macOS startup bounds cover usable screen minus margins and respect minimum", this::testStartupBoundsMacOs);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
@@ -725,6 +730,69 @@ public final class PresentationSelfTest extends TestSuite {
                 "empty slot has no Backspace binding");
     }
 
+    private void testClickGesture() {
+        JPanel component = new JPanel();
+        component.setSize(100, 100);
+        ClickGesture gesture = new ClickGesture();
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+        eq(10, gesture.pressX(), "pressX remembers press point");
+        eq(10, gesture.pressY(), "pressY remembers press point");
+        check(gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 13, 12,
+                MouseEvent.BUTTON1, 0)), "trackpad jitter 3x2 px within 4 px still clicks");
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+        check(!gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 15, 10,
+                MouseEvent.BUTTON1, 0)), "5 px move is not a click");
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON3, MouseEvent.BUTTON3_DOWN_MASK));
+        check(!gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 10, 10,
+                MouseEvent.BUTTON3, 0)), "right button press/release is not a left click");
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+        check(gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 10, 10,
+                MouseEvent.BUTTON1, 0)), "release inside component at press point clicks");
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+        check(!gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 150, 150,
+                MouseEvent.BUTTON1, 0)), "release outside component does not click");
+        check(!gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 10, 10,
+                MouseEvent.BUTTON1, 0)), "release after failed release without new press does not click");
+    }
+
+    private void testClickJitterSlots() {
+        int[] selected = {0};
+        ColorSlot slot = ColorSlot.secondary(0, 1, PALETTE_SERVICE.all().get(0), () -> selected[0]++,
+                () -> { }, () -> { }, () -> { });
+        slot.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+        dispatchPressRelease(slot, 32, 22, 35, 23);
+        eq(1, selected[0], "secondary ColorSlot jitter 3x1 px selects");
+        dispatchPressRelease(slot, 32, 22, 45, 22);
+        eq(1, selected[0], "secondary ColorSlot 13 px move does not select");
+
+        int[] swatchClicks = {0};
+        PaletteSwatch swatch = new PaletteSwatch(PALETTE_SERVICE.all().get(0), () -> swatchClicks[0]++);
+        swatch.setSize(PaletteSwatch.SIZE, PaletteSwatch.SIZE);
+        dispatchPressRelease(swatch, 20, 20, 22, 21);
+        eq(1, swatchClicks[0], "PaletteSwatch jitter 2x1 px clicks");
+        dispatchPressRelease(swatch, 20, 20, 20, 30);
+        eq(1, swatchClicks[0], "PaletteSwatch 10 px move does not click");
+
+        int[] commits = {0};
+        int[] cancels = {0};
+        ColorSlot pending = ColorSlot.empty(() -> { }, () -> commits[0]++, () -> cancels[0]++);
+        pending.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+        pending.setPending(true, PALETTE_SERVICE.all().get(0));
+        dispatchPressRelease(pending, 31, 22, 34, 22);
+        eq(1, commits[0], "pending slot activates by press point (left half at x=31)");
+        eq(0, cancels[0], "pending slot uses pressX, not release x=34 of right half");
+    }
+
     private void testStartupBoundsMacOs() {
         Insets menuBar = new Insets(38, 0, 0, 0);
         eq(new Rectangle(12, 44, 1704, 1031),
@@ -1131,9 +1199,21 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private static void dispatchClick(JComponent c, int x, int y) {
-        MouseEvent ev = new MouseEvent(c, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
-                MouseEvent.BUTTON1_DOWN_MASK, x, y, 1, false, MouseEvent.BUTTON1);
-        c.dispatchEvent(ev);
+        dispatchPressRelease(c, x, y, x, y);
+    }
+
+    private static void dispatchPressRelease(JComponent c, int pressX, int pressY, int releaseX, int releaseY) {
+        long when = System.currentTimeMillis();
+        MouseEvent press = new MouseEvent(c, MouseEvent.MOUSE_PRESSED, when,
+                MouseEvent.BUTTON1_DOWN_MASK, pressX, pressY, 1, false, MouseEvent.BUTTON1);
+        c.dispatchEvent(press);
+        MouseEvent release = new MouseEvent(c, MouseEvent.MOUSE_RELEASED, when,
+                0, releaseX, releaseY, 1, false, MouseEvent.BUTTON1);
+        c.dispatchEvent(release);
+    }
+
+    private static MouseEvent mouseEvent(JComponent c, int id, int x, int y, int button, int modifiers) {
+        return new MouseEvent(c, id, System.currentTimeMillis(), modifiers, x, y, 1, false, button);
     }
 
     private static void fireAction(JComponent c, String key) {

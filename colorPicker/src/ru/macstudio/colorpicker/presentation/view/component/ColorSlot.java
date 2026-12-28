@@ -56,6 +56,7 @@ public final class ColorSlot extends JComponent {
     private boolean selected;
     private boolean pending;
     private boolean hover;
+    private final ClickGesture click = new ClickGesture();
 
     private ColorSlot(Kind kind, MainColorRole mainRole, int index, int total, AppColor color, Runnable onClick,
                       Runnable onCommit, Runnable onCancel,
@@ -92,9 +93,14 @@ public final class ColorSlot extends JComponent {
             }
 
             @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getButton() == MouseEvent.BUTTON1) {
-                    activate(e.getX());
+            public void mousePressed(MouseEvent e) {
+                click.pressed(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (click.released(e)) {
+                    activate(click.pressX());
                 }
             }
         };
