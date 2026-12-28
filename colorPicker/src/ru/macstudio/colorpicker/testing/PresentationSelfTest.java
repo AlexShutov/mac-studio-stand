@@ -68,6 +68,7 @@ import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
+import ru.macstudio.colorpicker.presentation.view.HeaderPanel;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
 import ru.macstudio.colorpicker.presentation.view.StandDockHost;
@@ -103,6 +104,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("MainColorsContainer: wide 2 cols x 3 rows 136x152, vertical 1 col x 5 rows 64x260, role slots/glyphs/clicks", this::testMainColorsContainerOrientations);
         test("environment: adaptive coordinator wide<->vertical threshold, no oscillation, bounds, wrap height", this::testCoordinatorAdaptiveOrientation);
         test("SelectedColorsCard: hosts 5 role slots + sequence with 19 px gap, adaptive orientation, wrap height", this::testSelectedColorsCardIntegration);
+        test("HeaderPanel: background, glows and accent line only in left brand width, right side transparent", this::testHeaderPanelLeftWidth);
         test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
@@ -599,6 +601,35 @@ public final class PresentationSelfTest extends TestSuite {
         } finally {
             deleteTree(tmpDir(h));
         }
+    }
+
+    private void testHeaderPanelLeftWidth() {
+        HeaderPanel header = new HeaderPanel();
+        header.setSize(1200, 78);
+        BufferedImage img = new BufferedImage(1200, 78, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            header.paint(g);
+        } finally {
+            g.dispose();
+        }
+        check(alphaAt(img, 10, 40) > 0, "header paints background at left x=10");
+        check(alphaAt(img, 1190, 40) == 0, "header right side stays transparent at x=1190");
+        check(alphaAt(img, 10, 76) > 0, "accent line painted at left h-2");
+        check(alphaAt(img, 1190, 76) == 0, "accent line not painted at right h-2");
+        int rightmostPainted = -1;
+        for (int x = 1199; x >= 0; x--) {
+            if (alphaAt(img, x, 40) > 0) {
+                rightmostPainted = x;
+                break;
+            }
+        }
+        check(rightmostPainted > 0 && rightmostPainted < 900,
+                "header painted only in left brand width: " + rightmostPainted);
+    }
+
+    private static int alphaAt(BufferedImage img, int x, int y) {
+        return (img.getRGB(x, y) >>> 24) & 0xFF;
     }
 
     private static <T> T findComponent(Container root, Class<T> type) {

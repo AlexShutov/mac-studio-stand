@@ -22,13 +22,15 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 /** Шапка окна: градиентный фон с акцентной линией, логотип и заголовок приложения. */
 public final class HeaderPanel extends JPanel {
 
+    private final JPanel brand;
+
     public HeaderPanel() {
         super(new BorderLayout());
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(10, 22, 10, 20));
         setPreferredSize(new Dimension(100, 78));
 
-        JPanel brand = new JPanel(new BorderLayout(14, 0));
+        brand = new JPanel(new BorderLayout(14, 0));
         brand.setOpaque(false);
         brand.add(new BrandMark(), BorderLayout.WEST);
 
@@ -58,21 +60,26 @@ public final class HeaderPanel extends JPanel {
         UiTheme.aa(g2);
         int w = getWidth();
         int h = getHeight();
-        g2.setPaint(new GradientPaint(0, 0, UiTheme.BG_DEEP, w, h, UiTheme.mix(UiTheme.BG_DEEP, UiTheme.BG, 0.85)));
-        g2.fillRect(0, 0, w, h);
+        int leftW = Math.max(0, Math.min(w, brand.getPreferredSize().width + getInsets().left + getInsets().right));
+        if (leftW <= 0) {
+            leftW = w;
+        }
+        g2.setPaint(new GradientPaint(0, 0, UiTheme.BG_DEEP, leftW, h, UiTheme.mix(UiTheme.BG_DEEP, UiTheme.BG, 0.85)));
+        g2.fillRect(0, 0, leftW, h);
         float[] fr = {0f, 1f};
-        g2.setPaint(new RadialGradientPaint(new Point2D.Float(w - 150f, h / 2f), Math.max(180f, h * 3.2f),
-                fr, new Color[]{UiTheme.alpha(UiTheme.PINK, 42), UiTheme.alpha(UiTheme.PINK, 0)}));
-        g2.fillRect(0, 0, w, h);
-        g2.setPaint(new RadialGradientPaint(new Point2D.Float(w * 0.38f, h / 2f), 240f,
+        g2.setPaint(new RadialGradientPaint(new Point2D.Float(Math.max(0f, leftW - 150f), h / 2f),
+                Math.max(180f, h * 3.2f), fr,
+                new Color[]{UiTheme.alpha(UiTheme.PINK, 42), UiTheme.alpha(UiTheme.PINK, 0)}));
+        g2.fillRect(0, 0, leftW, h);
+        g2.setPaint(new RadialGradientPaint(new Point2D.Float(leftW * 0.38f, h / 2f), 240f,
                 fr, new Color[]{UiTheme.alpha(UiTheme.CYAN, 20), UiTheme.alpha(UiTheme.CYAN, 0)}));
-        g2.fillRect(0, 0, w, h);
-        g2.setPaint(new GradientPaint(0, h - 2, UiTheme.PINK, w / 2f, h - 2, UiTheme.PURPLE));
-        g2.fillRect(0, h - 2, w / 2, 2);
-        g2.setPaint(new GradientPaint(w / 2f, h - 2, UiTheme.PURPLE, w, h - 2, UiTheme.CYAN));
-        g2.fillRect(w / 2, h - 2, w - w / 2, 2);
+        g2.fillRect(0, 0, leftW, h);
+        g2.setPaint(new GradientPaint(0, h - 2, UiTheme.PINK, leftW / 2f, h - 2, UiTheme.PURPLE));
+        g2.fillRect(0, h - 2, leftW / 2, 2);
+        g2.setPaint(new GradientPaint(leftW / 2f, h - 2, UiTheme.PURPLE, leftW, h - 2, UiTheme.CYAN));
+        g2.fillRect(leftW / 2, h - 2, leftW - leftW / 2, 2);
         g2.setColor(UiTheme.alpha(Color.BLACK, 120));
-        g2.fillRect(0, h - 3, w, 1);
+        g2.fillRect(0, h - 3, leftW, 1);
         g2.dispose();
     }
 }
