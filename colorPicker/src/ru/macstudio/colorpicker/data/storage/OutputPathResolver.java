@@ -11,6 +11,9 @@ import java.util.Locale;
  */
 public final class OutputPathResolver {
 
+    /** Каталог данных app-режима (bundle .app на macOS): ~/Library/Application Support/<имя>. */
+    public static final String APP_DIR_NAME = "Mac Studio Color Picker";
+
     private OutputPathResolver() {
     }
 
@@ -25,14 +28,25 @@ public final class OutputPathResolver {
     /**
      * Путь по умолчанию:
      * 1) COLOR_PICKER_OUT (полный путь к .json-файлу либо к папке — тогда внутри colors.json);
-     * 2) <рабочая папка запуска>/colors.json.
+     * 2) в app-режиме (свойство colorpicker.app=true, его задаёт только bundle .app) —
+     *    ~/Library/Application Support/Mac Studio Color Picker/colors.json;
+     * 3) <рабочая папка запуска>/colors.json.
      */
     public static Path resolveDefault() {
         String env = System.getenv("COLOR_PICKER_OUT");
         if (env != null && !env.isBlank()) {
             return normalizeTarget(Paths.get(env.trim()));
         }
+        if (Boolean.getBoolean("colorpicker.app")) {
+            return appDataPath(Paths.get(System.getProperty("user.home")));
+        }
         return Paths.get(System.getProperty("user.dir"), "colors.json").toAbsolutePath().normalize();
+    }
+
+    /** Путь colors.json в app-режиме для заданного домашнего каталога. */
+    public static Path appDataPath(Path home) {
+        return home.resolve("Library").resolve("Application Support").resolve(APP_DIR_NAME).resolve("colors.json")
+                .toAbsolutePath().normalize();
     }
 
     /** Если путь заканчивается на .json — это файл; иначе это папка, в которой создаётся colors.json. */

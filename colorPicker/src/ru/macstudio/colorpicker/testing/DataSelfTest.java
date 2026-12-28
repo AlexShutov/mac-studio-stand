@@ -372,6 +372,25 @@ public final class DataSelfTest extends TestSuite {
         eq("colorPicker", p2.getParent().getFileName().toString(), "directory kept as parent");
         Path target = OutputPathResolver.resolve("my.json");
         eq("my.json", target.getFileName().toString(), "--out file target");
+        Path fakeHome = Path.of("fake-home").toAbsolutePath();
+        eq(fakeHome.resolve("Library").resolve("Application Support").resolve("Mac Studio Color Picker").resolve("colors.json"),
+                OutputPathResolver.appDataPath(fakeHome), "app mode path under Application Support");
+        if (System.getenv("COLOR_PICKER_OUT") == null) {
+            String before = System.getProperty("colorpicker.app");
+            System.setProperty("colorpicker.app", "true");
+            try {
+                check(OutputPathResolver.resolveDefault().equals(OutputPathResolver.appDataPath(Path.of(System.getProperty("user.home")))),
+                        "app mode default path is under Application Support");
+                eq(OutputPathResolver.appDataPath(Path.of(System.getProperty("user.home"))), OutputPathResolver.resolve(""),
+                        "blank --out falls back to the app mode path");
+            } finally {
+                if (before == null) {
+                    System.clearProperty("colorpicker.app");
+                } else {
+                    System.setProperty("colorpicker.app", before);
+                }
+            }
+        }
     }
 
     private void testRepositoryErrors() throws IOException {
