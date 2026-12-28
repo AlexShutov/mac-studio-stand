@@ -40,9 +40,9 @@ public final class UiTheme {
     public static final Color PURPLE_DARK = new Color(0x782878);
     public static final Color GRAPHITE = new Color(0x4E3C62);
 
-    private static final String UI_FAMILY = pickFamily("Segoe UI", "Tahoma", "Dialog");
-    private static final String MONO_FAMILY = pickFamily("Consolas", "JetBrains Mono", "Courier New", "Monospaced");
-    private static final String GLYPH_FAMILY = pickFamily("Segoe UI Symbol", "Cambria Math", "Segoe UI", "Dialog");
+    private static final String UI_FAMILY = pickFamily("Segoe UI", "Helvetica Neue", "Tahoma", "Dialog");
+    private static final String MONO_FAMILY = pickFamily("Consolas", "JetBrains Mono", "Menlo", "Courier New", "Monospaced");
+    private static final String GLYPH_FAMILY = pickFamily("Segoe UI Symbol", "Cambria Math", "Apple Symbols", "Segoe UI", "Dialog");
 
     private UiTheme() {
     }
