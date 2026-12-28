@@ -75,10 +75,10 @@ jar и лицензий — в `lib/README.md` и `lib/`.
 export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 java -XshowSettings:properties -version   # os.arch = aarch64
 sh build.sh                                # → Built: .../color-picker.jar
-java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (82/82 tests)
+java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (88/88 tests)
 ```
 
-`--test` на jar: `SELF-TEST RESULT: PASS (82/82 tests)` (22 Domain, 14 Data, 40 Presentation,
+`--test` на jar: `SELF-TEST RESULT: PASS (88/88 tests)` (22 Domain, 14 Data, 46 Presentation,
 6 ArchitectureGuard).
 
 Сборка `.app`:

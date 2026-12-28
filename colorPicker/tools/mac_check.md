@@ -2,7 +2,7 @@
 
 1. `java -XshowSettings:properties -version` в Terminal должно показывать `os.arch = aarch64` (arm64, не Rosetta/x86_64).
 2. В папке colorPicker: `./build.sh` — ожидание: `Built: .../color-picker.jar`.
-3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (87/87 tests)`, код возврата 0.
+3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (88/88 tests)`, код возврата 0.
 4. `./run_colorPicker.sh --stand-poster /tmp/stand_mac.png --report /tmp/stand_mac.txt` — ожидание:
    `Poster written: ...` и в отчёте `/tmp/stand_mac.txt` строка `Color check: 48/48 OK`, код возврата 0.
 5. GUI-смоук на macOS: запустить `.app` (или `./run_colorPicker.sh --out /tmp/colors_mac.json`;
@@ -53,22 +53,22 @@
 
 Статус на 28.12.2026 (п.28):
 - MAC-CHECK-T0: автоматические проверки выполнены — JDK 21 LTS arm64 (`os.arch = aarch64`),
-  `sh build.sh` → `Built: .../color-picker.jar`, `--test` на jar → `SELF-TEST RESULT: PASS (87/87 tests)`
-  (22 Domain, 14 Data, 45 Presentation, 6 ArchitectureGuard), постер
+  `sh build.sh` → `Built: .../color-picker.jar`, `--test` на jar → `SELF-TEST RESULT: PASS (88/88 tests)`
+  (22 Domain, 14 Data, 46 Presentation, 6 ArchitectureGuard), постер
   `--stand-poster /tmp/p.png --report /tmp/r.txt` → `Poster written: /tmp/p.png (1210x250)`,
   `White clip check: OK (0 clipped pixels)`, `Color check: 48/48 OK`, код 0.
-- MAC-CHECK-T5: автоматические проверки выполнены (сборка, `--test` 87/87 на jar, постер 48/48);
+- MAC-CHECK-T5: автоматические проверки выполнены (сборка, `--test` 88/88 на jar, постер 48/48);
   ручные GUI-замеры (кадр ≤ 18 мс, отстыковка 1920×1080 и др.) ждут пользователя.
 - MAC-CHECK-T7: `sh mac/build-app.sh` проходит целиком (код 0): `codesign --verify --deep --strict`
   код 0; `plutil -p Info.plist`: `CFBundleIdentifier = ru.macstudio.colorpicker`,
   `LSApplicationCategoryType = public.app-category.utilities`, `NSHighResolutionCapable` = `"true"`,
   `LSMinimumSystemVersion = 10.11`; cfg содержит `java-options=-Dcolorpicker.app=true`.
-  `.app` `--test`: из `colorPicker/` → `SELF-TEST RESULT: FAIL (86/87)` (единственный FAIL
+  `.app` `--test`: из `colorPicker/` → `SELF-TEST RESULT: FAIL (87/88)` (единственный FAIL
   `output path normalization and colorPicker directory target -> default path under cwd`: в `.app`
   задано `-Dcolorpicker.app=true`, поэтому `resolveDefault` → `~/Library/Application Support/Mac Studio
-  Color Picker/colors.json`, а не `<cwd>/colors.json`); из другого cwd (`/tmp`) → `FAIL (85/87)`:
+  Color Picker/colors.json`, а не `<cwd>/colors.json`); из другого cwd (`/tmp`) → `FAIL (86/88)`:
   тот же FAIL + `architecture guard: root package contains only ColorPickerApp -> source root not
-  found: /.../src/ru/macstudio/colorpicker` — расхождение с ожиданием плана «PASS 87/87 из
+  found: /.../src/ru/macstudio/colorpicker` — расхождение с ожиданием плана «PASS 88/88 из
   colorPicker» задокументировано.
 - Ручные пункты (п.5–8: GUI, колесо/трекпад, Cmd+Q, Application Support, смешанный DPI,
   `--spacemouse-probe 10`) ждут пользователя. Windows-регрессия (п.29) и windows-обёртки (п.20) —
