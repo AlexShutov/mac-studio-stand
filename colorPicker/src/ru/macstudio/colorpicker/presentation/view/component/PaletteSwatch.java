@@ -15,7 +15,8 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
 public final class PaletteSwatch extends JComponent {
-    public static final int SIZE = 54;
+    public static final int WIDTH = ColorSlot.SMALL_W;
+    public static final int HEIGHT = ColorSlot.SMALL_H;
     private final AppColor color;
     private final Runnable onClick;
     private boolean hover;
@@ -24,9 +25,9 @@ public final class PaletteSwatch extends JComponent {
     public PaletteSwatch(AppColor color, Runnable onClick) {
         this.color = color;
         this.onClick = onClick;
-        setPreferredSize(new Dimension(SIZE, SIZE));
-        setMinimumSize(new Dimension(SIZE, SIZE));
-        setMaximumSize(new Dimension(SIZE, SIZE));
+        setPreferredSize(new Dimension(WIDTH, HEIGHT));
+        setMinimumSize(new Dimension(WIDTH, HEIGHT));
+        setMaximumSize(new Dimension(WIDTH, HEIGHT));
         setFocusable(true);
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setToolTipText("<html><b>" + color.fullLabel() + "</b><br>RGB " + color.rgbText() + " · "
@@ -84,9 +85,9 @@ public final class PaletteSwatch extends JComponent {
         int h = getHeight();
         if (hover) {
             g2.setColor(UiTheme.alpha(UiTheme.ICE, 60));
-            g2.fill(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, 11));
+            g2.fill(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, 8));
         }
-        PaintUtils.paintSwatch(g2, 1, 1, Math.max(1, w - 2), Math.max(1, h - 2), 10, UiTheme.awt(color), hover);
+        PaintUtils.paintSwatch(g2, 1, 1, Math.max(1, w - 2), Math.max(1, h - 2), 8, UiTheme.awt(color), hover);
         g2.dispose();
     }
 }

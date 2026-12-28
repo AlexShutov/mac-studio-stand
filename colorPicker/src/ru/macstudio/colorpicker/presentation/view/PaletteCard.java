@@ -23,22 +23,23 @@ import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
 /**
  * Карточка «Палитра проекта» и одновременно вью-пикер ({@link ColorPicker}): в колонке таблиц
  * растягивается на всю её ширину (та же ширина, что у списка выбранных цветов), а сетка свотчей
- * перестраивает число колонок под ширину: узкая карточка 206 px — 3 колонки, широкая ~800 px —
- * 12–13 колонок (24 пресета в 2 ряда). Клик по пресету излучает цвет через общий контракт
+ * 64×44 перестраивает число колонок под ширину: узкая карточка 236 px — 3 колонки, широкая
+ * ~800 px — 10–11 колонок (24 пресета в 3 ряда). Клик по пресету излучает цвет через общий контракт
  * ColorPicker, поэтому меняется тот же текущий редактируемый слот, что и у прямоугольного/hex-
  * пикеров; пресеты палитры неизменяемы.
  */
 public final class PaletteCard extends CardPanel implements ColorPicker {
 
     private static final int COLUMNS = 3;
-    private static final int SWATCH = PaletteSwatch.SIZE;
+    private static final int SWATCH_W = PaletteSwatch.WIDTH;
+    private static final int SWATCH_H = PaletteSwatch.HEIGHT;
     private static final int GAP = 6;
     private static final int PADDING = 10;
     private static final int SCROLLBAR_WIDTH = 12;
     private static final int TITLE_GAP = 8;
     private static final int FALLBACK_WIDTH = 792;
-    /** Базовая узкая ширина полосы (3 свотча в ряд) — минимальный ориентир карточки. */
-    public static final int CARD_WIDTH = PADDING * 2 + COLUMNS * SWATCH + (COLUMNS - 1) * GAP + SCROLLBAR_WIDTH;
+    /** Базовая узкая ширина полосы (3 свотча в ряд) — минимальный ориентир карточки: 236 px. */
+    public static final int CARD_WIDTH = PADDING * 2 + COLUMNS * SWATCH_W + (COLUMNS - 1) * GAP + SCROLLBAR_WIDTH;
 
     private final List<AppColor> presets;
     private final List<PaletteSwatch> swatches = new ArrayList<>();
@@ -86,9 +87,9 @@ public final class PaletteCard extends CardPanel implements ColorPicker {
 
     /** Число колонок сетки для заданной ширины карточки: не меньше 3, дальше по ширине. */
     public static int columnsFor(int width) {
-        int inner = Math.max(COLUMNS * SWATCH + (COLUMNS - 1) * GAP,
+        int inner = Math.max(COLUMNS * SWATCH_W + (COLUMNS - 1) * GAP,
                 Math.max(0, width) - PADDING * 2 - SCROLLBAR_WIDTH);
-        return Math.max(COLUMNS, (inner + GAP) / (SWATCH + GAP));
+        return Math.max(COLUMNS, (inner + GAP) / (SWATCH_W + GAP));
     }
 
     /** Ширина карточки фиксирована как ориентир, высота — по числу рядов сетки для текущей ширины. */
@@ -98,7 +99,7 @@ public final class PaletteCard extends CardPanel implements ColorPicker {
         int columns = columnsFor(width);
         int count = Math.max(1, presets.size());
         int rows = (count + columns - 1) / columns;
-        int gridHeight = rows * SWATCH + Math.max(0, rows - 1) * GAP;
+        int gridHeight = rows * SWATCH_H + Math.max(0, rows - 1) * GAP;
         int height = PADDING * 2 + title.getPreferredSize().height + TITLE_GAP + gridHeight;
         return new Dimension(CARD_WIDTH, Math.max(100, height));
     }

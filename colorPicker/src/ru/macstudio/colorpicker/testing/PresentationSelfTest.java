@@ -103,7 +103,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("MainColorsContainer: wide 2 cols x 3 rows 136x152, vertical 1 col x 5 rows 64x260, role slots/glyphs/clicks", this::testMainColorsContainerOrientations);
         test("environment: adaptive coordinator wide<->vertical threshold, no oscillation, bounds, wrap height", this::testCoordinatorAdaptiveOrientation);
         test("SelectedColorsCard: hosts 5 role slots + sequence with 19 px gap, adaptive orientation, wrap height", this::testSelectedColorsCardIntegration);
-        test("palette strip: 3 swatches (206 px) baseline, columns follow width (12 at 792), swatch 54 px", this::testPaletteStripWidth);
+        test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("assignment card selection: window click selects slot + highlights tile, sign/background clears, scrolls into viewport", this::testAssignmentWindowSelection);
@@ -619,22 +619,34 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testPaletteStripWidth() {
-        eq(54, PaletteSwatch.SIZE, "palette swatch size");
-        eq(206, PaletteCard.CARD_WIDTH, "palette card narrow width = 3 swatches + gaps + padding + scrollbar");
+        eq(64, PaletteSwatch.WIDTH, "palette swatch width 64");
+        eq(44, PaletteSwatch.HEIGHT, "palette swatch height 44");
+        eq(64, ColorSlot.SMALL_W, "palette swatch width matches selected color slot");
+        eq(44, ColorSlot.SMALL_H, "palette swatch height matches selected color slot");
+        eq(236, PaletteCard.CARD_WIDTH, "palette card narrow width = 3 swatches 64 + gaps + padding + scrollbar");
         PaletteCard card = new PaletteCard(PALETTE_SERVICE.all());
-        eq(206, card.getPreferredSize().width, "palette card preferred width stays narrow baseline");
+        eq(236, card.getPreferredSize().width, "palette card preferred width stays narrow baseline 236");
         eq(24, PALETTE_SERVICE.all().size(), "24 presets in palette strip (4 themes)");
         check(card instanceof ColorPicker, "PaletteCard implements ColorPicker contract");
-        eq(3, PaletteCard.columnsFor(206), "narrow palette card has 3 columns");
-        eq(12, PaletteCard.columnsFor(792), "full-width palette 792 has 12 columns");
-        eq(13, PaletteCard.columnsFor(809), "full-width palette 809 has 13 columns");
+        eq(3, PaletteCard.columnsFor(236), "narrow palette card 236 has 3 columns");
+        eq(10, PaletteCard.columnsFor(792), "full-width palette 792 has 10 columns");
+        eq(11, PaletteCard.columnsFor(809), "full-width palette 809 has 11 columns");
         PaletteCard wide = new PaletteCard(PALETTE_SERVICE.all());
         wide.setSize(792, 100);
         java.awt.Dimension widePref = wide.getPreferredSize();
-        eq(206, widePref.width, "wide palette preferred width stays reference 206");
-        check(widePref.height >= 140 && widePref.height <= 220,
-                "wide palette height is compact 2 rows: " + widePref.height);
-        check(widePref.height < 300, "wide palette is much shorter than narrow 8-row strip");
+        eq(236, widePref.width, "wide palette preferred width stays reference 236");
+        eq(3, (24 + PaletteCard.columnsFor(792) - 1) / PaletteCard.columnsFor(792),
+                "24 presets at 792 (10 columns) wrap into 3 rows");
+        check(widePref.height >= 170 && widePref.height <= 220,
+                "wide palette height is compact 3 rows: " + widePref.height);
+        PaletteCard narrow = new PaletteCard(PALETTE_SERVICE.all());
+        narrow.setSize(PaletteCard.CARD_WIDTH, 100);
+        java.awt.Dimension narrowPref = narrow.getPreferredSize();
+        eq(8, (24 + PaletteCard.columnsFor(236) - 1) / PaletteCard.columnsFor(236),
+                "24 presets at narrow 236 (3 columns) wrap into 8 rows");
+        check(narrowPref.height > 360, "narrow palette 8 rows is taller than 360: " + narrowPref.height);
+        check(widePref.height < narrowPref.height,
+                "wide compact 3-row palette shorter than narrow 8-row: " + widePref.height + " < " + narrowPref.height);
     }
 
     private void testPaletteCardColorPicker() {
@@ -668,8 +680,8 @@ public final class PresentationSelfTest extends TestSuite {
             }
         }
         check(target != null, "B2 swatch present");
-        target.setSize(PaletteSwatch.SIZE, PaletteSwatch.SIZE);
-        dispatchClick(target, PaletteSwatch.SIZE / 2, PaletteSwatch.SIZE / 2);
+        target.setSize(PaletteSwatch.WIDTH, PaletteSwatch.HEIGHT);
+        dispatchClick(target, PaletteSwatch.WIDTH / 2, PaletteSwatch.HEIGHT / 2);
         eq(1, events[0], "palette swatch click emits one ColorPicker event");
         eq(b2, emitted[0], "emitted color is clicked palette preset");
         check(emittedHsv[0] != null && Math.abs(emittedHsv[0].saturation() - HsvColor.rgbToHsv(b2.r, b2.g, b2.b)[1]) < 1e-6f,
@@ -777,7 +789,7 @@ public final class PresentationSelfTest extends TestSuite {
 
         int[] swatchClicks = {0};
         PaletteSwatch swatch = new PaletteSwatch(PALETTE_SERVICE.all().get(0), () -> swatchClicks[0]++);
-        swatch.setSize(PaletteSwatch.SIZE, PaletteSwatch.SIZE);
+        swatch.setSize(PaletteSwatch.WIDTH, PaletteSwatch.HEIGHT);
         dispatchPressRelease(swatch, 20, 20, 22, 21);
         eq(1, swatchClicks[0], "PaletteSwatch jitter 2x1 px clicks");
         dispatchPressRelease(swatch, 20, 20, 20, 30);
