@@ -54,6 +54,23 @@ PASS, 1 — FAIL). Правила перенесены из референса `
 `cappedSize`, `sampleCount`). Layout окна без вкладок (визуализация — половина окна) проверяется
 GUI-harness (не входит в self-test: `JFrame` требует экрана).
 
+В набор входят также проверки этапа A (macOS-порт, п.28): `wheelZoom` (дробные щелчки
+`getPreciseWheelRotation()` трекпада, natural scrolling не инвертируется), Backspace/Delete на
+`ColorSlot` (`VK_BACK_SPACE` → remove, тултип дополнен), `startupBoundsMacOs` (расчёт стартового окна
+по рабочей области macOS), `StandDockHost.visibleOnScreens` (клампинг восстановленной позиции
+док-окна к подключённым экранам), `appDataPath`/app-режим в `DataSelfTest`
+(`~/Library/Application Support/Mac Studio Color Picker/colors.json` при `colorpicker.app=true`).
+
+Запуск `--test` из `.app` (наблюдённое расхождение с ожиданием плана «PASS 82/82 из colorPicker»):
+`JAVA_TOOL_OPTIONS=-Djava.awt.headless=true "mac/dist/Mac Studio Color Picker.app/Contents/MacOS/Mac Studio Color Picker" --test`
+— из папки `colorPicker/` даёт `SELF-TEST RESULT: FAIL (81/82)`, единственный FAIL
+`output path normalization and colorPicker directory target -> default path under cwd`: в `.app`
+задано `-Dcolorpicker.app=true`, поэтому `resolveDefault` → `~/Library/Application Support/Mac Studio
+Color Picker/colors.json`, а не `<cwd>/colors.json`. Из другого cwd (`/tmp`) — `FAIL (80/82)`: тот же
+FAIL плюс `architecture guard: root package contains only ColorPickerApp -> source root not found:
+/.../src/ru/macstudio/colorpicker` (guard читает `src` относительно cwd). На jar вне `.app` `--test`
+даёт `SELF-TEST RESULT: PASS (82/82 tests)`.
+
 `SelfTest` — агрегатор: печатает `[OK]`/`[FAIL]` для каждой проверки и итог
 `SELF-TEST RESULT: PASS (N/N tests)`.
 

@@ -38,7 +38,9 @@
   cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио подставка-фильтр\colorPicker"
   .\runtime\bin\java.exe -jar color-picker.jar
   ```
-- **Linux / macOS:** `./run_colorPicker.sh` (нужна установленная Java 17+; Windows-рантайм там не исполняется).
+- **Linux / macOS:** `./run_colorPicker.sh` (ищет `./mac/runtime/bin/java`, затем `./runtime/bin/java`,
+  иначе системная Java 17+; Windows-рантайм там не исполняется). Упаковка в `.app`:
+  `sh mac/build-app.sh` (JDK 21 LTS arm64) → `mac/dist/Mac Studio Color Picker.app`; подробности — в `BUILD.md`.
 - **Аргументы CLI:**
   - `--test` (или `--selftest`) — автономные проверки логики без GUI (см. раздел 6);
   - `--example` — записать пример `colors.example.json` (5 основных цветов-ролей и 3 цвета цикла) в текущую папку;
@@ -521,8 +523,12 @@ color_index_in_cycle = (N − 1) mod M   (индексация с 0)
   1. аргумент `--out <путь>`;
   2. переменная окружения `COLOR_PICKER_OUT` — полный путь к `.json`-файлу **или** к папке
      (если путь не оканчивается на `.json`, это папка, внутри неё создаётся `colors.json`);
-  3. `<рабочая папка запуска>\colors.json` — лаунчер запускает процесс из папки `colorPicker`,
+  3. app-режим `.app` (свойство `colorpicker.app=true` задаёт только `.app`) —
+     `~/Library/Application Support/Mac Studio Color Picker/colors.json`;
+  4. `<рабочая папка запуска>\colors.json` — лаунчер запускает процесс из папки `colorPicker`,
      поэтому по умолчанию это `colorPicker\colors.json`.
+     Jar вне `.app` и `run_colorPicker.sh` работают как раньше (`<рабочая папка запуска>\colors.json`);
+     миграции нет.
 
   Примеры:
   ```powershell
