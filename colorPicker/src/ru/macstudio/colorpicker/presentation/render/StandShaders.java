@@ -140,6 +140,9 @@ public final class StandShaders {
             // +10 мм на y=0. Смещение луча считаем ПО НОРМАЛИ к контуру (а не по радиусу от оси), поэтому
             // кольцо на столе — ровная проекция щели по всему периметру без вееров и кругов на углах.
             // Затухание обратно-квадратное, конус cos² от нормали+вниз.
+            // Внутри полости под лентой (nd < ~5 мм, внутренний контур кожи) та же лента светит вниз
+            // в полость без апертуры щели: нижняя полусфера от тех же 96 точечных станций освещает
+            // часть внутреннего дна (y≈0), видимую через щель; снаружи (nd ≥ ~5 мм) — прежний луч через щель.
             vec3 ribbonLight(vec3 p, vec3 n) {
                 if (p.y > 10.0) {
                     return vec3(0.0);
@@ -163,8 +166,10 @@ public final class StandShaders {
                     float nd = dot(ph - qh, nn);
                     float wTop = 1.0 - smoothstep(5.25, 6.25, nd * fTop);
                     float wBot = p.y < 0.0 ? smoothstep(8.75, 9.75, nd * fBot) : 1.0;
-                    float w = wTop * wBot;
-                    if (w <= 0.0) {
+                    float split = smoothstep(4.5, 5.5, nd);
+                    float wOut = wTop * wBot * split;
+                    float wIn = p.y > -1.0 ? 1.0 - split : 0.0;
+                    if (wOut <= 0.0 && wIn <= 0.0) {
                         continue;
                     }
                     vec3 q = vec3(qh.x, ys, qh.y);
@@ -173,10 +178,11 @@ public final class StandShaders {
                     vec3 dir = dvec * inversesqrt(dist2 + 1e-8);
                     vec3 stationDir = normalize(vec3(nn.x, -1.0, nn.y));
                     float c = max(dot(stationDir, dir), 0.0);
-                    float emit = c * c;
+                    float emitOut = c * c;
+                    float emitIn = max(-dir.y, 0.0);
                     float surf = max(dot(n, -dir), 0.0);
                     float att = 350.0 / (dist2 + 350.0);
-                    sum += vec3(w * emit * surf * att);
+                    sum += vec3((wOut * emitOut + wIn * emitIn) * surf * att);
                 }
                 return sum * (RIBBON_POWER / float(RIBBON_SEGMENTS)) * uEmissive[60];
             }
@@ -281,7 +287,7 @@ public final class StandShaders {
                     vec3 env = envColor(reflect(-v, nvDir), rough) * fschlick(max(dot(nvDir, v), 0.0), BASE);
                     env += envColor(nvDir, 1.0) * BASE * 0.6;
                     color += env * 0.16;
-                    if (uHasRibbon > 0.5 && vWorld.y > -0.2 && vWorld.y < 115.0) {
+                    if (uHasRibbon > 0.5 && vWorld.y > -1.0 && vWorld.y < 115.0) {
                         color += ribbonLight(vWorld, nvDir) * BASE * RIBBON_DIFFUSE;
                     }
                     fragColor = vec4(color, 1.0);

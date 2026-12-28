@@ -60,6 +60,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.render.StandShaders;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
@@ -148,6 +149,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
+        test("stand shader: ribbon lights inner bottom in cavity (through slit) and exterior slit/table",
+                this::testRibbonInnerBottomShader);
         test("spacemouse mapper: deadzone, linear curve, smoothing/dt cap, stale zero, Orca axes and pose manipulation",
                 this::testSpaceMouseMapper);
     }
@@ -3409,4 +3412,23 @@ public final class PresentationSelfTest extends TestSuite {
         return m.orbitRightDeg() == 0f && m.orbitUpDeg() == 0f && m.rollDeg() == 0f
                 && m.panRightMm() == 0f && m.panUpMm() == 0f && m.zoomLog() == 0f;
     }
+
+    private void testRibbonInnerBottomShader() {
+        String fs = StandShaders.SCENE_FS;
+        check(fs.contains("float split = smoothstep(4.5, 5.5, nd);"),
+                "shader splits inner cavity and exterior slit by inner skin offset");
+        check(fs.contains("float wOut = wTop * wBot * split;"),
+                "outer slit aperture keeps slit/table ray gating");
+        check(fs.contains("float wIn = p.y > -1.0 ? 1.0 - split : 0.0;"),
+                "inner cavity lobe covers bottom plane y~0 inside housing");
+        check(fs.contains("float emitOut = c * c;"),
+                "exterior stays outward-down cos2 cone");
+        check(fs.contains("float emitIn = max(-dir.y, 0.0);"),
+                "inner cavity uses downward hemisphere from the same point stations");
+        check(fs.contains("(wOut * emitOut + wIn * emitIn) * surf * att"),
+                "both lobes share surface and distance attenuation");
+        check(fs.contains("uHasRibbon > 0.5 && vWorld.y > -1.0 && vWorld.y < 115.0"),
+                "metal ribbon branch includes inner bottom tolerance around y=0");
+    }
+
 }
