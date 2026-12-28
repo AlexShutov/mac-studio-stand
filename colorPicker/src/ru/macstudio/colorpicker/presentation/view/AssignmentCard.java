@@ -3,6 +3,7 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import javax.swing.BorderFactory;
+import javax.swing.JComponent;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
@@ -99,6 +101,27 @@ public final class AssignmentCard extends CardPanel {
         inner.add(groupsWrap, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
         update(vm);
+    }
+
+    /** Высота карточки при заданной ширине: временный размер и раскладка без смены видимости. */
+    public int preferredHeightForWidth(int width) {
+        Dimension old = getSize();
+        setSize(Math.max(1, width), Math.max(100, old.height > 0 ? old.height : 600));
+        try {
+            layoutTree(this);
+            return getPreferredSize().height;
+        } finally {
+            setSize(old);
+        }
+    }
+
+    private static void layoutTree(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container nested) {
+                layoutTree(nested);
+            }
+        }
     }
 
     /** Обновление плиток 44 окон и сводки цикла по снимку контроллера. */

@@ -69,6 +69,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
+import ru.macstudio.colorpicker.presentation.view.ColorTablesPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.HeaderPanel;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
@@ -90,6 +91,7 @@ import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
 import ru.macstudio.colorpicker.presentation.view.component.WidthColumnsStrategy;
+import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /** Проверки слоя представления без Swing-окна: контроллер+фейковая view, парсеры, отрисовка, раскладка. */
@@ -142,6 +144,7 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testClickJitterSlots);
         test("layout state: widths table, modes, fallback and button metrics at threshold widths", this::testLayoutStateWidthsFallbackButtons);
         test("layout state: height fallback floorH < fullH, details open/close, SHOW_ASSIGNMENT=false", this::testLayoutStateHeightDetails);
+        test("tables measurement: preferred heights at width without visibility changes or tables preferred size", this::testTablesMeasureHeights);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -872,6 +875,54 @@ public final class PresentationSelfTest extends TestSuite {
         dispatchPressRelease(pending, 31, 22, 34, 22);
         eq(1, commits[0], "pending slot activates by press point (left half at x=31)");
         eq(0, cancels[0], "pending slot uses pressX, not release x=34 of right half");
+    }
+
+    private void testTablesMeasureHeights() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorTablesPanel col = new ColorTablesPanel(new VerticalColumnLayout(4));
+            ColorPickerCard color = new ColorPickerCard(h.controller);
+            SelectedColorsCard selected = new SelectedColorsCard(h.controller);
+            PaletteCard palette = new PaletteCard(PALETTE_SERVICE.all());
+            AssignmentCard assignment = new AssignmentCard(h.controller.viewModel());
+            col.add(color);
+            col.add(selected);
+            col.add(palette);
+            col.add(assignment);
+            col.setSize(792, 100);
+            boolean[] before = {color.isVisible(), selected.isVisible(), palette.isVisible(), assignment.isVisible(),
+                    col.isVisible()};
+            int[] heights792 = col.measureHeights(792);
+            eq(4, heights792.length, "measureHeights returns 4 heights");
+            boolean[] after = {color.isVisible(), selected.isVisible(), palette.isVisible(), assignment.isVisible(),
+                    col.isVisible()};
+            for (int i = 0; i < before.length; i++) {
+                eq(before[i], after[i], "visibility unchanged by measurement " + i);
+            }
+            check(heights792[0] >= 272, "color FULL height >= 272: " + heights792[0]);
+            eq(selected.preferredHeightForWidth(792), heights792[1], "selected height measured at width 792");
+            eq(palette.preferredHeightForWidth(792), heights792[2], "palette height measured at width 792");
+            eq(assignment.preferredHeightForWidth(792), heights792[3], "assignment height measured at width 792");
+            check(heights792[2] >= 170 && heights792[2] <= 220, "palette at 792 wraps into 3 rows: " + heights792[2]);
+
+            palette.setVisible(false);
+            int[] hiddenHeights = col.measureHeights(330);
+            check(!palette.isVisible(), "measurement keeps hidden palette hidden");
+            check(hiddenHeights[2] > heights792[2], "hidden palette still measured at 330 (more rows): "
+                    + hiddenHeights[2] + " > " + heights792[2]);
+            eq(palette.preferredHeightForWidth(330), hiddenHeights[2], "hidden palette height at 330");
+            palette.setVisible(true);
+
+            eq(ColorTablesPanel.FULL_WIDTH, 792, "tables full width constant 792");
+            eq(ColorTablesPanel.MIN_WIDTH, 330, "tables minimum width constant 330");
+            col.setSize(330, 100);
+            eq(792, col.getPreferredSize().width, "tables preferred width stays max(792, ...)");
+            eq(330, col.getMinimumSize().width, "tables minimum width is 330, not hardcoded 792");
+            int[] heights330 = col.measureHeights(330);
+            eq(palette.preferredHeightForWidth(330), heights330[2], "palette at 330 measured without tables preferred size");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
     }
 
     private void testLayoutStateWidthsFallbackButtons() {

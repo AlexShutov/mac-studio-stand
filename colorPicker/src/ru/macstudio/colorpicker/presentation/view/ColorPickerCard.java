@@ -3,6 +3,7 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
@@ -186,6 +187,27 @@ public final class ColorPickerCard extends CardPanel {
 
         inner.add(content, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
+    }
+
+    /** Высота карточки при заданной ширине (по текущему режиму) без смены видимости. */
+    public int preferredHeightForWidth(int width) {
+        Dimension old = getSize();
+        setSize(Math.max(1, width), Math.max(100, old.height > 0 ? old.height : 600));
+        try {
+            layoutTree(this);
+            return getPreferredSize().height;
+        } finally {
+            setSize(old);
+        }
+    }
+
+    private static void layoutTree(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container nested) {
+                layoutTree(nested);
+            }
+        }
     }
 
     /** Единый колбэк обоих пикеров: выбор цвета пользователем уходит в контроллер. */

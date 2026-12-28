@@ -1,6 +1,8 @@
 package ru.macstudio.colorpicker.presentation.view;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.util.ArrayList;
@@ -83,6 +85,27 @@ public final class SelectedColorsCard extends CardPanel {
         inner.add(body, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
         render(vm);
+    }
+
+    /** Высота карточки при заданной ширине: временный размер и раскладка самой карточки без смены видимости. */
+    public int preferredHeightForWidth(int width) {
+        Dimension old = getSize();
+        setSize(Math.max(1, width), Math.max(100, old.height > 0 ? old.height : 600));
+        try {
+            layoutTree(this);
+            return getPreferredSize().height;
+        } finally {
+            setSize(old);
+        }
+    }
+
+    private static void layoutTree(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container nested) {
+                layoutTree(nested);
+            }
+        }
     }
 
     /** Отрисовка ролей, списка, выделения и pending-нового слота по снимку контроллера. */

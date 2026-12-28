@@ -85,16 +85,21 @@ public final class PaletteCard extends CardPanel implements ColorPicker {
         return Math.max(COLUMNS, (inner + GAP) / (SWATCH_W + GAP));
     }
 
-    /** Ширина карточки фиксирована как ориентир, высота — по числу рядов сетки для текущей ширины. */
-    @Override
-    public Dimension getPreferredSize() {
-        int width = getWidth() > 0 ? getWidth() : FALLBACK_WIDTH;
-        int columns = columnsFor(width);
+    /** Высота карточки при заданной ширине по числу рядов сетки (без побочных эффектов). */
+    public int preferredHeightForWidth(int width) {
+        int columns = columnsFor(Math.max(1, width));
         int count = Math.max(1, presets.size());
         int rows = (count + columns - 1) / columns;
         int gridHeight = rows * SWATCH_H + Math.max(0, rows - 1) * GAP;
         int height = PADDING * 2 + title.getPreferredSize().height + TITLE_GAP + gridHeight;
-        return new Dimension(CARD_WIDTH, Math.max(100, height));
+        return Math.max(100, height);
+    }
+
+    /** Ширина карточки фиксирована как ориентир, высота — по числу рядов сетки для текущей ширины. */
+    @Override
+    public Dimension getPreferredSize() {
+        int width = getWidth() > 0 ? getWidth() : FALLBACK_WIDTH;
+        return new Dimension(CARD_WIDTH, preferredHeightForWidth(width));
     }
 
     @Override
