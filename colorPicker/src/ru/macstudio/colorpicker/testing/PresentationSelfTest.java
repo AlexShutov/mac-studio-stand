@@ -732,6 +732,9 @@ public final class PresentationSelfTest extends TestSuite {
         eq(new Rectangle(1728, 38, 900, 754),
                 ColorPickerFrame.startupBoundsMacOs(new Rectangle(1728, 0, 800, 600), menuBar, 900, 754),
                 "small screen: window is not smaller than minimum");
+        eq(new Rectangle(12, 44, 1704, 1065),
+                ColorPickerFrame.startupBoundsMacOs(new Rectangle(0, 0, 1728, 1117), menuBar, 900, 1065),
+                "full right column height 1065 fits the macOS screen");
     }
 
     private void testDockWindowVisible() {

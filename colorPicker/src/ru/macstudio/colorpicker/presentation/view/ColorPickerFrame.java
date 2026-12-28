@@ -148,6 +148,17 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         root.validate();
         int contentMinH = root.getPreferredSize().height;
         minimumWindowHeight = contentMinH + decoH;
+        int tablesPrefH = tablesPanel == null ? 0 : tablesPanel.getPreferredSize().height;
+        if (tablesPanel != null) {
+            int cardsH = colorPickerCard.getPreferredSize().height + selectedColorsCard.getPreferredSize().height
+                    + paletteCard.getPreferredSize().height
+                    + (assignmentCard == null ? 0 : assignmentCard.getPreferredSize().height);
+            int gaps = assignmentCard == null ? 2 * 8 : 3 * 8;
+            tablesPrefH = Math.max(tablesPrefH, cardsH + gaps);
+        }
+        int fullContentH = headerPanel.getPreferredSize().height + centerPanel.getInsets().top
+                + centerPanel.getInsets().bottom + tablesPrefH + statusBar.getPreferredSize().height;
+        int fullWindowHeight = fullContentH + decoH;
         dockedMinimumWidth = Math.max(MIN_DOCKED_WIDTH, CENTER_BORDER_LR + 2 * 280 + HALF_GAP + decoW);
         compactMinimumWidth = ColorTablesPanel.MIN_WIDTH + CENTER_BORDER_LR + SCROLLBAR_ALLOWANCE + decoW;
         minimumWindowWidth = dockedMinimumWidth;
@@ -157,7 +168,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             // macOS: экран уже в логических точках, рамка окна системная — берём рабочую область без меню-бара.
             GraphicsConfiguration config = getGraphicsConfiguration();
             Rectangle startup = startupBoundsMacOs(config.getBounds(),
-                    Toolkit.getDefaultToolkit().getScreenInsets(config), minimumWindowWidth, minimumWindowHeight);
+                    Toolkit.getDefaultToolkit().getScreenInsets(config), minimumWindowWidth,
+                    Math.max(minimumWindowHeight, fullWindowHeight));
             setBounds(startup);
             dockedDefaultWidth = startup.width;
             dockedDefaultHeight = startup.height;
