@@ -235,19 +235,19 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 91 проверка: 22 доменная — включая `SpaceMouseSample`
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 92 проверкиа: 22 доменная — включая `SpaceMouseSample`
   (зажим осей, маска кнопок), 14 данных — включая парсер `stand.bin` на фикстурах v1/v2 и настоящий
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  49 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
+  50 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
   `hasMotion`/`applyManipulate`), view-state
   визуализации (палитра 64 цветов с цветом нижней подсветки 60, цели клика свечение/щель → MAIN BACKLIGHT,
   hit-test знаков `nearbySignId`/`signPickRadius`), маппинг кнопок, направление
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
-  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 91/91). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 92/92). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -375,6 +375,9 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   константы), дымка стекла цвета `glow` (без белой добавки), Fresnel на скользящих углах; калибровка
   усилений `INSERT_CALIBRATION=0,96` даёт медиану цвета слота (`BUG-T3-10`).
   Нижняя подсветка (роль `↓`, id 60): лента внутри корпуса по периметру выше прорези забора воздуха —
+  те же 96 точечных станций освещают и часть внутреннего дна (y≈0), видимую через щель: внутри полости под
+  лентой (nd < ~5 мм от контура внутренней кожи) нижняя полусфера (`emitIn = max(-dir.y, 0)`, без апертуры
+  щели), снаружи (nd ≥ ~5 мм) прежний луч через щель в конусе cos²; металл у дна (id 50) учитывает y > −1,0 мм;
   глубина 10 мм от наружной кожи (смещение 5 мм внутрь от внутренней кожи r=140, на flats r≈135),
   высота y=20 при прорези y=0..10; синтетические лента id 62 и стол id 63 (`StandOverlayMesh`, вне
   тени, но в ID-проходе для кликов): стол — тёмный матовый диск r=360 мм на y=−7,2 с мягким краем, цветным кольцом
@@ -560,8 +563,8 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   oversize; при `new Insets(0,0,60,80)` → `Rectangle(1888,6,2160,1200)`, 3000×1200 → `(1728,6,3000,1200)`)
   и `testRestoreBoundsOnScreen` (сохранение, минимум, прижатие, отсутствующий экран), старый
   `testStartupBoundsMacOs` удалён; `DataSelfTest.testDockStateRepository` — `WindowBounds`
-  пусто/round-trip/перезапись. Итого 91 проверка: 22 Domain, 14 Data, 49 Presentation,
-  6 ArchitectureGuard; ожидаемый запуск — `SELF-TEST RESULT: PASS (91/91 tests)` (не запускался в сессии).
+  пусто/round-trip/перезапись. Итого 92 проверкиа: 22 Domain, 14 Data, 50 Presentation,
+  6 ArchitectureGuard; ожидаемый запуск — `SELF-TEST RESULT: PASS (92/92 tests)` (не запускался в сессии).
 
 Доработка 28.12.2026 (MAC-18/MAC-19; сборка/self-test/GUI не запускались по просьбе пользователя):
 - Убран внутренний скролл палитры: `PaletteCard` добавляет `new PaletteStrip(grid)` в CENTER без
@@ -582,8 +585,8 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   в `applyDockLayout`.
 - Тесты: `PresentationSelfTest.testHeaderPanelLeftWidth` дополнен режимом supplier (500 px:
   alpha 499>0, 500==0 на фоне и акцентной линии, правый край прозрачен); проверки палитры
-  (CARD_WIDTH 236, колонки, диапазон 170..220, narrow>360) остаются валидными. Итого 91 проверка
-  (22 Domain, 14 Data, 49 Presentation, 6 Guard). Документы: `AGENTS.md`, `README.md`, `BUILD.md`,
+  (CARD_WIDTH 236, колонки, диапазон 170..220, narrow>360) остаются валидными. Итого 92 проверкиа
+  (22 Domain, 14 Data, 50 Presentation, 6 Guard). Документы: `AGENTS.md`, `README.md`, `BUILD.md`,
   `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md` (MAC-18/MAC-19).
 
 Доработка 28.12.2026 (MAC-22; шапка над левой колонкой и поднятая правая колонка; сборка/self-test/GUI не запускались по просьбе пользователя):
@@ -614,7 +617,7 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   header above left pane only, right tables start at top» (`dockedContentHeight(925,78,452,30,18)=973`,
   `(500,78,452,30,18)=578`, `(925,78,0,30,18)=973`, `(50,78,0,30,18)=126`); в
   `testHeaderPanelLeftWidth` добавлена проверка `Integer.MAX_VALUE` (заливка и линия до x=1199).
-  Итого 91 проверка: 22 Domain, 14 Data, 49 Presentation, 6 ArchitectureGuard; ожидаемый запуск —
-  `SELF-TEST RESULT: PASS (91/91 tests)` (не запускался в сессии). Документы: `AGENTS.md`,
+  Итого 92 проверкиа: 22 Domain, 14 Data, 50 Presentation, 6 ArchitectureGuard; ожидаемый запуск —
+  `SELF-TEST RESULT: PASS (92/92 tests)` (не запускался в сессии). Документы: `AGENTS.md`,
   `README.md`, `ARCHITECTURE.md`, `BUILD.md`, `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md`
   (MAC-22).
