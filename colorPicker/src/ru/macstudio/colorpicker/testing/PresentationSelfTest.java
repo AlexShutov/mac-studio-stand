@@ -69,10 +69,12 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.CardWindowHost;
+import ru.macstudio.colorpicker.presentation.view.DockedColumnsLayout;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 import ru.macstudio.colorpicker.presentation.view.ColorTablesPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.FallbackButtonsPanel;
+import ru.macstudio.colorpicker.presentation.view.StandRenderPanel;
 import ru.macstudio.colorpicker.presentation.view.HeaderPanel;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
@@ -95,6 +97,7 @@ import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
 import ru.macstudio.colorpicker.presentation.view.component.TranslucentButton;
 import ru.macstudio.colorpicker.presentation.view.component.WidthColumnsStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
+import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /** Проверки слоя представления без Swing-окна: контроллер+фейковая view, парсеры, отрисовка, раскладка. */
@@ -151,6 +154,9 @@ public final class PresentationSelfTest extends TestSuite {
         test("ColorPickerCard modes: FULL/NO_DETAILS/HEX_ONLY sizes, visibility, clicks and round-trip", this::testPickerCardModes);
         test("fallback plaque: button composition, metrics, active, clicks, ellipsis and translucent paint", this::testFallbackButtons);
         test("card window host: fixed 792 card width, heights, toggle/setOpen idempotent and open callbacks", this::testCardWindowHost);
+        test("docked columns layout: policy widths, full preferred 1634 and min 569; stand panel min side 189", this::testDockedColumnsAndStandMin);
+        test("responsive header and selected card header rows: 207/348/366/810 and narrow 330", this::testResponsiveHeaderAndSelectedCard);
+        test("dialog card duplicates sync color/HSV/palette/assignment from view-model", this::testDialogCardSync);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1768,6 +1774,205 @@ public final class PresentationSelfTest extends TestSuite {
         eq(6, events[0], "drag inside same cell does not re-emit");
     }
 
+    private void testDockedColumnsAndStandMin() {
+        DockedColumnsLayout layout = new DockedColumnsLayout();
+        JPanel container = new JPanel(layout);
+        JComponent left = new JComponent() { };
+        left.setPreferredSize(new Dimension(100, 50));
+        left.setMinimumSize(new Dimension(10, 10));
+        JComponent right = new JComponent() { };
+        right.setPreferredSize(new Dimension(9999, 200));
+        right.setMinimumSize(new Dimension(5000, 50));
+        container.add(left);
+        container.add(right);
+        container.setSize(1634, 500);
+        container.doLayout();
+        eq(0, left.getX(), "1634 left x=0");
+        eq(810, left.getWidth(), "1634 left width 810");
+        eq(500, left.getHeight(), "1634 left full height");
+        eq(824, right.getX(), "1634 right x=810+14");
+        eq(810, right.getWidth(), "1634 right width 810");
+        eq(500, right.getHeight(), "1634 right full height");
+        container.setSize(1031, 500);
+        container.doLayout();
+        eq(207, left.getWidth(), "1031 left width 207");
+        eq(810, right.getWidth(), "1031 right width 810");
+        eq(221, right.getX(), "1031 right x=207+14");
+        container.setSize(1030, 500);
+        container.doLayout();
+        eq(207, left.getWidth(), "1030 left width 207");
+        eq(809, right.getWidth(), "1030 right width 809");
+        container.setSize(900, 500);
+        container.doLayout();
+        eq(207, left.getWidth(), "900 left width 207");
+        eq(679, right.getWidth(), "900 right width 679");
+        container.setSize(569, 500);
+        container.doLayout();
+        eq(207, left.getWidth(), "569 left width 207");
+        eq(348, right.getWidth(), "569 right width 348");
+        eq(1634, layout.preferredLayoutSize(container).width, "docked layout preferred width 1634");
+        eq(569, layout.minimumLayoutSize(container).width, "docked layout minimum width 569 from policy");
+        check(left.getWidth() != left.getPreferredSize().width
+                && right.getWidth() != right.getPreferredSize().width,
+                "layout ignores children preferred widths");
+
+        StandRenderPanel stand = new StandRenderPanel(null, "нет модели", null);
+        eq(189, StandRenderPanel.MIN_SIDE, "stand panel MIN_SIDE 189");
+        eq(ColorSequence.cmToPx(5), StandRenderPanel.MIN_SIDE, "MIN_SIDE equals 5 cm");
+        eq(189, stand.getMinimumSize().width, "stand minimum width 189");
+        eq(189, stand.getMinimumSize().height, "stand minimum height 189");
+        eq(480, stand.getPreferredSize().width, "stand preferred width unchanged 480");
+        eq(420, stand.getPreferredSize().height, "stand preferred height unchanged 420");
+    }
+
+    private void testResponsiveHeaderAndSelectedCard() throws IOException {
+        HeaderPanel header = new HeaderPanel();
+        List<javax.swing.JLabel> hLabels = new ArrayList<>();
+        collectComponents(header, javax.swing.JLabel.class, hLabels);
+        javax.swing.JLabel hTitle = null;
+        javax.swing.JLabel hSubtitle = null;
+        for (javax.swing.JLabel label : hLabels) {
+            if (label.getText() != null && label.getText().contains("MAC STUDIO")) {
+                hTitle = label;
+            } else if (label.getText() != null && label.getText().contains("Подбор цветов")) {
+                hSubtitle = label;
+            }
+        }
+        check(hTitle != null && hSubtitle != null, "header title and subtitle found");
+        eq(78, header.getPreferredSize().height, "header height stays 78");
+        header.setSize(810, 78);
+        header.doLayout();
+        check(hTitle.isVisible() && hSubtitle.isVisible(), "810 header shows full title and subtitle");
+        check(hTitle.getText().contains("COLOR PICKER"), "810 header title is full");
+        header.setSize(366, 78);
+        header.doLayout();
+        check(hTitle.isVisible() && !hSubtitle.isVisible(), "366 header hides subtitle");
+        check(hTitle.getText().contains("MAC STUDIO") && !hTitle.getText().contains("COLOR PICKER"),
+                "366 header uses short MAC STUDIO");
+        eq(78, header.getPreferredSize().height, "366 header height 78");
+        header.setSize(348, 78);
+        header.doLayout();
+        check(hTitle.isVisible() && !hSubtitle.isVisible(), "348 header hides subtitle");
+        check(!hTitle.getText().contains("COLOR PICKER"), "348 header short title");
+        header.setSize(207, 78);
+        header.doLayout();
+        check(!hTitle.isVisible() && !hSubtitle.isVisible(), "207 header leaves only brand mark");
+        eq(78, header.getPreferredSize().height, "207 header height 78");
+
+        Harness h = fresh();
+        try {
+            ColorPickerController c = h.controller;
+            for (int i = 0; i < 4; i++) {
+                AppColor color = AppColor.rgb(20 + i * 30, 60, 120 - i * 10);
+                c.onPickerColorChanged(color, 210f, 50f, 60f);
+                c.onAddCurrentClicked();
+            }
+            SelectedColorsCard card = new SelectedColorsCard(c);
+            card.render(c.viewModel());
+            List<javax.swing.JLabel> labels = new ArrayList<>();
+            collectComponents(card, javax.swing.JLabel.class, labels);
+            javax.swing.JLabel title = null;
+            for (javax.swing.JLabel label : labels) {
+                if ("Список выбранных цветов".equals(label.getText())) {
+                    title = label;
+                }
+            }
+            List<RoundButton> clearButtons = new ArrayList<>();
+            collectComponents(card, RoundButton.class, clearButtons);
+            RoundButton clear = null;
+            for (RoundButton b : clearButtons) {
+                if ("Очистить список".equals(b.getText())) {
+                    clear = b;
+                }
+            }
+            check(title != null && clear != null, "selected card title and clear button found");
+
+            card.setSize(810, 500);
+            layoutTree(card);
+            java.awt.Rectangle wideTitle = new java.awt.Rectangle(absX(title), absY(title),
+                    title.getWidth(), title.getHeight());
+            java.awt.Rectangle wideClear = new java.awt.Rectangle(absX(clear), absY(clear),
+                    clear.getWidth(), clear.getHeight());
+            check(!wideTitle.intersects(wideClear), "wide header title and clear do not overlap");
+            check(wideClear.x > wideTitle.x, "wide header clear button is to the right of title");
+            int wideHeaderHeight = title.getParent().getHeight();
+
+            card.setSize(330, 500);
+            layoutTree(card);
+            java.awt.Rectangle narrowTitle = new java.awt.Rectangle(absX(title), absY(title),
+                    title.getWidth(), title.getHeight());
+            java.awt.Rectangle narrowClear = new java.awt.Rectangle(absX(clear), absY(clear),
+                    clear.getWidth(), clear.getHeight());
+            check(!narrowTitle.intersects(narrowClear), "narrow 330 header title and clear do not overlap");
+            check(narrowClear.y >= narrowTitle.y + narrowTitle.height,
+                    "narrow 330 clear button moves to second row below title");
+            int narrowHeaderHeight = title.getParent().getHeight();
+            check(narrowHeaderHeight > wideHeaderHeight, "narrow header is taller: "
+                    + wideHeaderHeight + " -> " + narrowHeaderHeight);
+            int measured330 = card.preferredHeightForWidth(330);
+            check(measured330 > 0, "measured height includes narrow header: " + measured330);
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testDialogCardSync() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerController c = h.controller;
+            ColorPickerCard dialogColor = new ColorPickerCard(c);
+            PaletteCard dialogPalette = new PaletteCard(PALETTE_SERVICE.all());
+            dialogPalette.setOnColorChanged(c::onPaletteColorPicked);
+            AssignmentCard dialogAssignment = new AssignmentCard(c.viewModel());
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, c.viewModel());
+
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(dialogColor, JTextField.class, fields);
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            List<HexagonalColorPicker> hexes = new ArrayList<>();
+            collectComponents(dialogColor, HexagonalColorPicker.class, hexes);
+            HexagonalColorPicker hex = hexes.get(0);
+            HsvColor hsv = new HsvColor(212f, 0.41f, 0.63f);
+            int[] rgb = hsv.toRgb();
+            AppColor color = AppColor.rgb(rgb[0], rgb[1], rgb[2]);
+            c.onPickerColorChanged(color, hsv.hue(), hsv.saturation() * 100f, hsv.value() * 100f);
+            ColorPickerViewModel vm = c.viewModel();
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog color card HEX field synced");
+            check(hex.selectedColor().sameRgb(vm.editedColor()), "dialog color card hex picker color synced");
+            check(Math.abs(hex.selectedHsv().hue() - vm.hsv().hue()) < 1.0f, "dialog color card HSV hue synced");
+            check(dialogPalette.selectedColor().sameRgb(vm.editedColor()), "dialog palette color synced");
+
+            int saves = h.repo.saves;
+            dialogPalette.setSize(792, dialogPalette.preferredHeightForWidth(792));
+            layoutTree(dialogPalette);
+            List<PaletteSwatch> swatches = new ArrayList<>();
+            collectComponents(dialogPalette, PaletteSwatch.class, swatches);
+            PaletteSwatch targetSwatch = swatches.get(5);
+            dispatchClick(targetSwatch, PaletteSwatch.WIDTH / 2, PaletteSwatch.HEIGHT / 2);
+            check(h.repo.saves > saves, "dialog palette click goes to controller onPaletteColorPicked");
+            vm = c.viewModel();
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog color card synced after dialog palette click");
+            check(hex.selectedColor().sameRgb(vm.editedColor()), "dialog hex picker synced after palette click");
+            check(dialogPalette.selectedColor().sameRgb(vm.editedColor()), "dialog palette keeps picked color");
+
+            AppColor added = AppColor.rgb(11, 22, 33);
+            c.onPickerColorChanged(added, 200f, 40f, 50f);
+            c.onAddCurrentClicked();
+            vm = c.viewModel();
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            List<WindowTile> tiles = new ArrayList<>();
+            collectComponents(dialogAssignment, WindowTile.class, tiles);
+            eq(44, tiles.size(), "dialog assignment has 44 window tiles");
+            String expectedHex = vm.assignment().get(0).color().hex();
+            check(tiles.get(0).getToolTipText() != null && tiles.get(0).getToolTipText().contains(expectedHex),
+                    "dialog assignment tile synced to first view-model cycle color " + expectedHex);
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
     private void testCardWindowHost() throws IOException {
         Harness h = fresh();
         try {
@@ -2354,6 +2559,16 @@ public final class PresentationSelfTest extends TestSuite {
             cur = cur.getParent();
         }
         return x;
+    }
+
+    private static int absY(Component c) {
+        int y = 0;
+        Component cur = c;
+        while (cur != null) {
+            y += cur.getY();
+            cur = cur.getParent();
+        }
+        return y;
     }
 
     private static JTextField fieldByTooltip(List<JTextField> fields, String needle) {

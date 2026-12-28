@@ -214,7 +214,6 @@ public final class ColorPickerCard extends CardPanel {
             throw new IllegalArgumentException("Режим карточки не задан");
         }
         if (mode == newMode) {
-            applyMode(newMode);
             return;
         }
         applyMode(newMode);

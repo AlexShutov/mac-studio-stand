@@ -1,12 +1,10 @@
 package ru.macstudio.colorpicker.presentation.view;
 
 import java.awt.BorderLayout;
-import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
-import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
@@ -27,6 +25,7 @@ import ru.macstudio.colorpicker.domain.model.WindowBounds;
 import ru.macstudio.colorpicker.domain.port.DockStateRepository;
 import ru.macstudio.colorpicker.domain.port.SpaceMouseSource;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
@@ -35,25 +34,20 @@ import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout
 
 /**
  * Тонкое главное окно: слева половина окна — шапка и 3D-визуализация подставки, справа половина —
- * таблицы цветов (пикер, выбранные цвета и назначение окон) с верхнего края окна, внизу статус.
- * Не содержит бизнес-логики, путей и формата файла; действия делегирует контроллеру.
- * Окно стартует по полному preferred контенту без полос прокрутки, может только увеличиваться;
- * размеры и позиция сохраняются в системном Preferences.
+ * таблицы цветов с адаптивным сжатием до политики {@link ColorPickerLayoutState}; внизу статус.
+ * Действия делегирует контроллеру, размеры и позиция сохраняются в системном Preferences.
+ * Окна карточек «Цвет», «Палитра проекта» и «Назначение цветов» — независимые немодальные хосты.
  */
 public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = true;
-    private static final int HALF_GAP = 14;
-    private static final int TABLES_GAP = 4;
-    private static final int COLUMN_SIDE_INSET_TOTAL = 36;
-    private static final int COLUMN_SIDE_INSET = COLUMN_SIDE_INSET_TOTAL / 2;
-    private static final int COLUMN_TOP_INSET = 10;
-    private static final int COLUMN_BOTTOM_INSET = 8;
+    private static final int TABLES_GAP = ColorPickerLayoutState.TABLES_GAP;
     private static final int BOUNDS_SAVE_DELAY_MS = 350;
 
     private ColorPickerCard colorPickerCard;
     private PaletteCard paletteCard;
     private SelectedColorsCard selectedColorsCard;
     private AssignmentCard assignmentCard;
+    private FallbackButtonsPanel fallbackPanel;
     private StandDockHost standDockHost;
     private ColorTablesPanel tablesPanel;
     private final StatusBarPanel statusBar;
@@ -66,9 +60,17 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private JPanel leftColumn;
     private JPanel standPane;
     private JPanel tablesPane;
-    private boolean enforcingMinimum;
+    private ColorPickerCard dialogColorCard;
+    private PaletteCard dialogPaletteCard;
+    private AssignmentCard dialogAssignmentCard;
+    private CardWindowHost colorDetailHost;
+    private CardWindowHost paletteWindowHost;
+    private CardWindowHost assignmentWindowHost;
+    private boolean detailsRequested;
+    private boolean adjustingLayout;
     private boolean switchingLayout;
     private boolean startupPhase = true;
+    private ColorPickerLayoutState.Result lastLayout;
     private int decorationWidth;
     private int decorationHeight;
     private int dockedContentWidth;
@@ -77,7 +79,6 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private int compactContentHeight;
     private Rectangle dockedWindowBounds;
     private Rectangle dockedDefaultBounds;
-    private WindowBounds startupSavedBounds;
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository, Runnable onClosed) {
         this(controller, geometry, dockRepository, onClosed, null);
@@ -102,6 +103,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 persistScreenId();
                 boundsSaveTimer.stop();
                 persistWindowBounds();
+                disposeCardWindows();
                 if (standDockHost != null) {
                     standDockHost.dispose();
                 }
@@ -142,9 +144,6 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this, spaceMouseSource);
         standDockHost.setOnDockChanged(this::onDockChanged);
         tablesPanel = buildTablesPanel(controller, vm);
-        if (assignmentCard != null) {
-            standDockHost.setOnPickId(id -> assignmentCard.selectWindow(StandRenderViewState.windowNumber(id)));
-        }
         standPane.add(standDockHost, BorderLayout.CENTER);
         tablesPane.add(tablesPanel, BorderLayout.CENTER);
 
@@ -158,6 +157,32 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
 
         statusBar = new StatusBarPanel();
         root.add(statusBar, BorderLayout.SOUTH);
+
+        dialogColorCard = new ColorPickerCard(controller);
+        dialogPaletteCard = new PaletteCard(vm.paletteColors());
+        dialogPaletteCard.setOnColorChanged(controller::onPaletteColorPicked);
+        dialogAssignmentCard = assignmentCard == null ? null : new AssignmentCard(vm);
+        colorDetailHost = new CardWindowHost(this, "Цвет", dialogColorCard);
+        paletteWindowHost = new CardWindowHost(this, "Палитра проекта", dialogPaletteCard);
+        assignmentWindowHost = dialogAssignmentCard == null ? null
+                : new CardWindowHost(this, "Назначение цветов окон 1–44", dialogAssignmentCard);
+        colorDetailHost.setOnOpenChanged(open -> onDetailsWindowChanged(open));
+        paletteWindowHost.setOnOpenChanged(open -> onCardWindowChanged(FallbackButtonsPanel.Kind.PALETTE, open));
+        if (assignmentWindowHost != null) {
+            assignmentWindowHost.setOnOpenChanged(open ->
+                    onCardWindowChanged(FallbackButtonsPanel.Kind.ASSIGNMENT, open));
+        }
+        if (assignmentCard != null || dialogAssignmentCard != null) {
+            standDockHost.setOnPickId(id -> {
+                int window = StandRenderViewState.windowNumber(id);
+                if (assignmentCard != null) {
+                    assignmentCard.selectWindow(window);
+                }
+                if (dialogAssignmentCard != null) {
+                    dialogAssignmentCard.selectWindow(window);
+                }
+            });
+        }
 
         render(vm);
 
@@ -185,24 +210,55 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         Rectangle screenRect = logicalScreenBounds(config);
         Insets insets = screenInsets(config);
         WindowBounds savedMain = dockRepository == null ? null : dockRepository.loadWindowBounds().orElse(null);
-        startupSavedBounds = savedMain;
-        int dockedWindowWidth = dockedContentWidth + decoW;
-        int dockedWindowHeight = dockedContentHeight + decoH;
+        boolean dockedNow = standDockHost.isDocked();
+        int dockedFullWindowW = dockedContentWidth + decoW;
+        int dockedFullWindowH = dockedContentHeight + decoH;
+        int compactFullWindowW = compactContentWidth + decoW;
+        int compactFullWindowH = compactContentHeight + decoH;
+        dockedDefaultBounds = contentBoundsOnScreen(screenRect, insets, dockedFullWindowW, dockedFullWindowH);
+
         Rectangle bounds;
-        if (savedMain != null) {
-            bounds = restoreBoundsOnScreen(new Rectangle(savedMain.x(), savedMain.y(),
-                    savedMain.width(), savedMain.height()), screenRect, dockedWindowWidth, dockedWindowHeight);
+        if (dockedNow) {
+            int minWinW = ColorPickerLayoutState.DOCKED_MIN_WIDTH + decoW;
+            if (savedMain != null) {
+                int targetWinW = Math.max(savedMain.width(), minWinW);
+                ColorPickerLayoutState.Result savedResult = measureLayout(true, targetWinW - decoW,
+                        Math.max(1, savedMain.height() - decoH));
+                int minWinH = savedResult.minContentH() + decoH;
+                setMinimumSize(new Dimension(minWinW, minWinH));
+                bounds = restoreBoundsOnScreen(new Rectangle(savedMain.x(), savedMain.y(),
+                        savedMain.width(), savedMain.height()), screenRect, minWinW, minWinH);
+            } else {
+                ColorPickerLayoutState.Result fullResult = measureLayout(true, dockedContentWidth,
+                        dockedContentHeight);
+                int minWinH = fullResult.minContentH() + decoH;
+                setMinimumSize(new Dimension(minWinW, minWinH));
+                bounds = dockedDefaultBounds;
+            }
         } else {
-            bounds = contentBoundsOnScreen(screenRect, insets, dockedWindowWidth, dockedWindowHeight);
+            int minWinW = ColorPickerLayoutState.COMPACT_MIN_WIDTH + decoW;
+            if (savedMain != null) {
+                int targetWinW = Math.max(savedMain.width(), minWinW);
+                ColorPickerLayoutState.Result savedResult = measureLayout(false, targetWinW - decoW,
+                        Math.max(1, savedMain.height() - decoH));
+                int minWinH = savedResult.minContentH() + decoH;
+                setMinimumSize(new Dimension(minWinW, minWinH));
+                bounds = restoreBoundsOnScreen(new Rectangle(savedMain.x(), savedMain.y(),
+                        savedMain.width(), savedMain.height()), screenRect, minWinW, minWinH);
+            } else {
+                ColorPickerLayoutState.Result fullResult = measureLayout(false, compactContentWidth,
+                        compactContentHeight);
+                int minWinH = fullResult.minContentH() + decoH;
+                setMinimumSize(new Dimension(minWinW, minWinH));
+                bounds = contentBoundsOnScreen(screenRect, insets, compactFullWindowW, compactFullWindowH);
+            }
         }
-        dockedDefaultBounds = bounds;
-        setMinimumSize(new Dimension(dockedWindowWidth, dockedWindowHeight));
         setBounds(bounds);
 
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
-                enforceMinimumSizeFromLayout();
+                updateResponsiveLayout(false);
                 if (headerPanel != null) {
                     headerPanel.repaint();
                 }
@@ -215,16 +271,11 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 scheduleBoundsSave();
             }
         });
-        if (!standDockHost.isDocked()) {
-            applyDockLayout(false);
-        }
+        updateResponsiveLayout(false);
         startupPhase = false;
     }
 
-    /**
-     * Полная высота пристыкованного контента: слева шапка над визуализацией, справа таблицы
-     * с верхнего отступа (без шапки над правой колонкой); берётся максимум высот колонок.
-     */
+    /** Полная высота пристыкованного контента: шапка слева над визуализацией, таблицы справа сверху. */
     public static int dockedContentHeight(int tablesHeight, int headerHeight, int standPreferredHeight,
                                           int statusHeight, int verticalInset) {
         return statusHeight + verticalInset + Math.max(tablesHeight, headerHeight + standPreferredHeight);
@@ -243,6 +294,69 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             }
         }
         return defaultIndex;
+    }
+
+    /** Синхронизация дубликатов карточек в независимых окнах по снимку контроллера. */
+    public static void syncCardWindows(ColorPickerCard dialogColor, PaletteCard dialogPalette,
+                                       AssignmentCard dialogAssignment, ColorPickerViewModel vm) {
+        if (vm == null) {
+            return;
+        }
+        if (dialogColor != null) {
+            dialogColor.showEditedColor(vm.editedColor(), vm.hsv(),
+                    vm.editingMain() ? vm.activeMainRole() : null);
+        }
+        if (dialogPalette != null) {
+            dialogPalette.showColor(vm.hsv());
+        }
+        if (dialogAssignment != null) {
+            dialogAssignment.update(vm);
+        }
+    }
+
+    private void onDetailsWindowChanged(boolean open) {
+        detailsRequested = open;
+        if (adjustingLayout) {
+            return;
+        }
+        updateResponsiveLayout(!open);
+    }
+
+    private void onCardWindowChanged(FallbackButtonsPanel.Kind kind, boolean open) {
+        if (adjustingLayout || fallbackPanel == null) {
+            return;
+        }
+        fallbackPanel.setActive(kind, open);
+    }
+
+    private void toggleDetailsWindow() {
+        if (colorDetailHost != null) {
+            colorDetailHost.toggle();
+        }
+    }
+
+    private void togglePaletteWindow() {
+        if (paletteWindowHost != null) {
+            paletteWindowHost.toggle();
+        }
+    }
+
+    private void toggleAssignmentWindow() {
+        if (assignmentWindowHost != null) {
+            assignmentWindowHost.toggle();
+        }
+    }
+
+    private void disposeCardWindows() {
+        if (colorDetailHost != null) {
+            colorDetailHost.dispose();
+        }
+        if (paletteWindowHost != null) {
+            paletteWindowHost.dispose();
+        }
+        if (assignmentWindowHost != null) {
+            assignmentWindowHost.dispose();
+        }
     }
 
     private GraphicsConfiguration startupConfiguration() {
@@ -292,7 +406,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     }
 
     private void scheduleBoundsSave() {
-        if (startupPhase || switchingLayout || boundsSaveTimer == null) {
+        if (startupPhase || switchingLayout || adjustingLayout || boundsSaveTimer == null) {
             return;
         }
         boundsSaveTimer.restart();
@@ -306,11 +420,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         dockRepository.saveWindowBounds(new WindowBounds(bounds.x, bounds.y, bounds.width, bounds.height));
     }
 
-    /**
-     * Стартовые границы окна по полному контенту: окно центрируется по рабочей области экрана
-     * (без меню-бара/панели задач), по высоте прижимается к верху с небольшим полем; размер
-     * не урезается, если контент больше рабочей области.
-     */
+    /** Стартовые границы окна по полному контенту: центрирование по рабочей области, прижатие к верху. */
     public static Rectangle contentBoundsOnScreen(Rectangle screen, Insets insets, int width, int height) {
         Insets in = insets == null ? new Insets(0, 0, 0, 0) : insets;
         int left = screen.x + in.left;
@@ -322,10 +432,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         return new Rectangle(x, y, width, height);
     }
 
-    /**
-     * Восстановленные границы окна: не меньше контентного минимума и прижаты к экрану,
-     * если сохранённая позиция вне него или окно больше экрана.
-     */
+    /** Восстановленные границы окна: не меньше минимума и прижаты к экрану. */
     public static Rectangle restoreBoundsOnScreen(Rectangle saved, Rectangle screen, int minWidth, int minHeight) {
         int width = Math.max(saved.width, minWidth);
         int height = Math.max(saved.height, minHeight);
@@ -338,29 +445,24 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         applyDockLayout(standDockHost.isDocked());
     }
 
-    /**
-     * Пристыкованная раскладка: centerPanel GridLayout(1, 2) без своего Border, левая ячейка —
-     * leftColumn (NORTH шапка, CENTER standPane с визуализацией), правая — tablesPane с таблицами.
-     */
+    /** Пристыкованная раскладка: ячейки из DockedColumnsLayout, шапка над левой визуализацией. */
     private void buildDockedTree() {
         if (headerPanel.getParent() != null) {
             headerPanel.getParent().remove(headerPanel);
         }
         centerPanel.removeAll();
         leftColumn.removeAll();
-        centerPanel.setLayout(new GridLayout(1, 2, HALF_GAP, 0));
+        centerPanel.setLayout(new DockedColumnsLayout());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
-        standPane.setBorder(BorderFactory.createEmptyBorder(COLUMN_TOP_INSET, COLUMN_SIDE_INSET,
-                COLUMN_BOTTOM_INSET, 0));
+        standPane.setBorder(BorderFactory.createEmptyBorder(10, ColorPickerLayoutState.CELL_INSET, 8, 0));
         leftColumn.add(headerPanel, BorderLayout.NORTH);
         leftColumn.add(standPane, BorderLayout.CENTER);
-        tablesPane.setBorder(BorderFactory.createEmptyBorder(COLUMN_TOP_INSET, 0,
-                COLUMN_BOTTOM_INSET, COLUMN_SIDE_INSET));
+        tablesPane.setBorder(BorderFactory.createEmptyBorder(10, 0, 8, ColorPickerLayoutState.CELL_INSET));
         centerPanel.add(leftColumn);
         centerPanel.add(tablesPane);
     }
 
-    /** Компактная раскладка: шапка сверху на всю ширину окна над таблицами, левой колонки нет. */
+    /** Компактная раскладка: шапка сверху на всю ширину окна над таблицами. */
     private void buildCompactTree() {
         if (headerPanel.getParent() != null) {
             headerPanel.getParent().remove(headerPanel);
@@ -369,82 +471,70 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         centerPanel.setLayout(new BorderLayout());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
         centerPanel.add(headerPanel, BorderLayout.NORTH);
-        tablesPane.setBorder(BorderFactory.createEmptyBorder(COLUMN_TOP_INSET, COLUMN_SIDE_INSET,
-                COLUMN_BOTTOM_INSET, COLUMN_SIDE_INSET));
+        tablesPane.setBorder(BorderFactory.createEmptyBorder(10, ColorPickerLayoutState.CELL_INSET,
+                8, ColorPickerLayoutState.CELL_INSET));
         centerPanel.add(tablesPane, BorderLayout.CENTER);
     }
 
-    /**
-     * Пристыковано: левая половина окна — визуализация, правая — таблицы цветов.
-     * Отстыковано: визуализация в отдельном окне, главное окно сжимается до ширины таблиц цветов
-     * (без заглушки и надписи), а при обратной пристыковке восстанавливает прежние размер и позицию.
-     */
     private void applyDockLayout(boolean docked) {
         if (switchingLayout || centerPanel == null || tablesPanel == null) {
             return;
         }
         switchingLayout = true;
         try {
-            int dockedWidth = dockedContentWidth + decorationWidth;
-            int dockedHeight = dockedContentHeight + decorationHeight;
-            int compactWidth = compactContentWidth + decorationWidth;
-            int compactHeight = compactContentHeight + decorationHeight;
+            Rectangle screen = currentScreenBounds();
             if (docked) {
                 buildDockedTree();
-                centerPanel.revalidate();
-                centerPanel.repaint();
-                setMinimumSize(new Dimension(dockedWidth, dockedHeight));
-                if (dockedWindowBounds != null) {
-                    setBounds(dockedWindowBounds);
-                } else if (dockedDefaultBounds != null) {
-                    setBounds(dockedDefaultBounds);
+                Rectangle target = dockedWindowBounds != null ? dockedWindowBounds : dockedDefaultBounds;
+                if (target == null) {
+                    target = new Rectangle(getX(), getY(), dockedContentWidth + decorationWidth,
+                            dockedContentHeight + decorationHeight);
                 }
-                syncRootToWindowWidth(dockedContentWidth);
+                int minWinW = ColorPickerLayoutState.DOCKED_MIN_WIDTH + decorationWidth;
+                int targetContentW = Math.max(1, target.width - decorationWidth);
+                ColorPickerLayoutState.Result targetResult = measureLayout(true, targetContentW,
+                        Math.max(1, target.height - decorationHeight));
+                int minWinH = targetResult.minContentH() + decorationHeight;
+                setMinimumSize(new Dimension(minWinW, minWinH));
+                setBounds(restoreBoundsOnScreen(target, screen, minWinW, minWinH));
             } else {
                 if (!startupPhase) {
                     dockedWindowBounds = getBounds();
                 }
                 buildCompactTree();
-                centerPanel.revalidate();
-                centerPanel.repaint();
-                setMinimumSize(new Dimension(compactWidth, compactHeight));
-                Rectangle screen = currentScreenBounds();
-                if (startupPhase && startupSavedBounds != null) {
-                    Rectangle saved = new Rectangle(startupSavedBounds.x(), startupSavedBounds.y(),
-                            startupSavedBounds.width(), startupSavedBounds.height());
-                    setBounds(restoreBoundsOnScreen(saved, screen, compactWidth, compactHeight));
-                } else {
-                    Rectangle current = new Rectangle(getX(), getY(), compactWidth, compactHeight);
-                    setBounds(restoreBoundsOnScreen(current, screen, compactWidth, compactHeight));
-                }
-                syncRootToWindowWidth(compactContentWidth);
+                int minWinW = ColorPickerLayoutState.COMPACT_MIN_WIDTH + decorationWidth;
+                int targetW = compactContentWidth + decorationWidth;
+                int targetH = compactContentHeight + decorationHeight;
+                ColorPickerLayoutState.Result targetResult = measureLayout(false, compactContentWidth,
+                        compactContentHeight);
+                int minWinH = targetResult.minContentH() + decorationHeight;
+                setMinimumSize(new Dimension(minWinW, minWinH));
+                Rectangle current = new Rectangle(getX(), getY(), targetW, targetH);
+                setBounds(restoreBoundsOnScreen(current, screen, minWinW, minWinH));
             }
-            rootPanel.revalidate();
-            rootPanel.repaint();
+            centerPanel.revalidate();
+            centerPanel.repaint();
             if (headerPanel != null) {
+                headerPanel.revalidate();
                 headerPanel.repaint();
             }
-            enforceMinimumSizeFromLayout();
+            updateResponsiveLayout(false);
+            rootPanel.revalidate();
+            rootPanel.repaint();
         } finally {
             switchingLayout = false;
         }
-    }
-
-    private void syncRootToWindowWidth(int baseContentWidth) {
-        int contentWidth = Math.max(baseContentWidth, getWidth() - decorationWidth);
-        rootPanel.setSize(contentWidth, Math.max(1, rootPanel.getHeight()));
-        rootPanel.validate();
     }
 
     private void computeContentSizes() {
         int tablesWidth = tablesPreferredWidth();
         int standWidth = standDockHost == null ? 0 : standDockHost.getPreferredSize().width;
         int halfWidth = Math.max(tablesWidth, standWidth);
-        int verticalInset = COLUMN_TOP_INSET + COLUMN_BOTTOM_INSET;
-        dockedContentWidth = COLUMN_SIDE_INSET_TOTAL + HALF_GAP + 2 * halfWidth;
+        int verticalInset = 18;
+        dockedContentWidth = 36 + ColorPickerLayoutState.HALF_GAP + 2 * halfWidth;
         dockedContentHeight = dockedContentHeight(tablesHeightForWidth(halfWidth), headerHeight(),
                 standPreferredHeight(), statusHeight(), verticalInset);
-        compactContentWidth = COLUMN_SIDE_INSET_TOTAL + tablesWidth;
+        compactContentWidth = 36 + tablesWidth;
         compactContentHeight = headerHeight() + verticalInset + tablesHeightForWidth(tablesWidth) + statusHeight();
     }
 
@@ -460,11 +550,6 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         return statusBar == null ? 0 : statusBar.getPreferredSize().height;
     }
 
-    /**
-     * Ширина заливки шапки: в пристыкованном режиме шапка лежит в левой колонке и должна
-     * закрашивать всю ширину своего компонента (HeaderPanel зажимает к getWidth());
-     * в отстыкованном/до раскладки — fallback по ширине бренда.
-     */
     private int headerFillWidth() {
         if (standDockHost != null && standDockHost.isDocked()) {
             return Integer.MAX_VALUE;
@@ -472,30 +557,103 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         return -1;
     }
 
-    /** Полная высота колонки таблиц при заданной ширине: preferred-высоты карточек + зазоры 4 px. */
+    /** Полная высота колонки таблиц при заданной ширине: замеры карточек + зазоры 4 px. */
     private int tablesHeightForWidth(int tablesWidth) {
         if (tablesPanel == null) {
             return 0;
         }
         int width = Math.max(1, tablesWidth);
-        tablesPanel.setSize(width, Math.max(1, tablesPanel.getHeight()));
-        tablesPanel.invalidate();
-        tablesPanel.validate();
-        int height = 0;
-        int count = 0;
-        for (Component child : tablesPanel.getComponents()) {
-            if (!child.isVisible()) {
-                continue;
-            }
-            height += child.getPreferredSize().height;
-            count++;
-        }
-        height += TABLES_GAP * Math.max(0, count - 1);
-        return Math.max(height, tablesPanel.getPreferredSize().height);
+        int[] heights = tablesPanel.measureHeights(width);
+        int cards = 3 + (assignmentCard == null ? 0 : 1);
+        int height = heights[0] + heights[1] + heights[2] + (assignmentCard == null ? 0 : heights[3]);
+        height += TABLES_GAP * Math.max(0, cards - 1);
+        return height;
     }
 
     private int tablesPreferredWidth() {
-        return Math.max(ColorTablesPanel.MIN_WIDTH, tablesPanel.getPreferredSize().width);
+        return Math.max(ColorTablesPanel.FULL_WIDTH, tablesPanel.getPreferredSize().width);
+    }
+
+    private ColorPickerLayoutState.Result measureLayout(boolean docked, int contentW, int contentH) {
+        int width = Math.max(1, contentW);
+        int height = Math.max(1, contentH);
+        ColorPickerLayoutState.Widths widths = ColorPickerLayoutState.widths(docked, width);
+        ColorPickerLayoutState.Mode mode = ColorPickerLayoutState.modeForTablesWidth(widths.tablesWidth());
+        colorPickerCard.setMode(mode);
+        int[] heights = tablesPanel.measureHeights(widths.tablesWidth());
+        boolean allowAssignment = SHOW_ASSIGNMENT && assignmentCard != null;
+        ColorPickerLayoutState.Input input = new ColorPickerLayoutState.Input(docked, width, height,
+                statusHeight(), headerHeight(), heights[0], heights[1], heights[2], heights[3],
+                allowAssignment, detailsRequested);
+        return ColorPickerLayoutState.solve(input);
+    }
+
+    private void updateResponsiveLayout(boolean contentChanged) {
+        if (rootPanel == null || tablesPanel == null || colorPickerCard == null || adjustingLayout) {
+            return;
+        }
+        adjustingLayout = true;
+        try {
+            boolean docked = standDockHost == null || standDockHost.isDocked();
+            int contentW = Math.max(1, getWidth() - decorationWidth);
+            int contentH = Math.max(1, getHeight() - decorationHeight);
+            ColorPickerLayoutState.Result res = measureLayout(docked, contentW, contentH);
+            boolean previousFull = lastLayout != null && !lastLayout.fallback();
+
+            colorPickerCard.setVisible(res.showColor());
+            selectedColorsCard.setVisible(res.showSelected());
+            paletteCard.setVisible(res.showPalette());
+            if (assignmentCard != null) {
+                assignmentCard.setVisible(res.showAssignment());
+            }
+            fallbackPanel.setVisible(res.showFallback());
+            fallbackPanel.setShowDetails(res.showDetailsButton());
+            fallbackPanel.applyMetrics(res.showFallback() ? res.buttons()
+                    : ColorPickerLayoutState.ButtonMetrics.none());
+
+            if (!res.showPaletteButton() && paletteWindowHost.isOpen()) {
+                paletteWindowHost.setOpen(false);
+            }
+            if (assignmentWindowHost != null && !res.showAssignmentButton()
+                    && assignmentWindowHost.isOpen()) {
+                assignmentWindowHost.setOpen(false);
+            }
+            if (!res.detailsOpen() && colorDetailHost.isOpen()) {
+                detailsRequested = false;
+                colorDetailHost.setOpen(false);
+            }
+            fallbackPanel.setActive(FallbackButtonsPanel.Kind.PALETTE, paletteWindowHost.isOpen());
+            fallbackPanel.setActive(FallbackButtonsPanel.Kind.ASSIGNMENT,
+                    assignmentWindowHost != null && assignmentWindowHost.isOpen());
+            fallbackPanel.setActive(FallbackButtonsPanel.Kind.DETAILS,
+                    colorDetailHost.isOpen() && res.detailsOpen());
+
+            int minW = res.minContentW() + decorationWidth;
+            int minH = res.minContentH() + decorationHeight;
+            setMinimumSize(new Dimension(minW, minH));
+
+            int targetWinW = Math.max(getWidth(), minW);
+            int targetWinH = Math.max(getHeight(), minH);
+            if (contentChanged && !startupPhase) {
+                boolean widthAllowsFull = res.widths().tablesWidth() >= ColorPickerLayoutState.TABLES_FULL_WIDTH;
+                int targetContentH = previousFull && widthAllowsFull
+                        ? res.requiredFullContentH() : res.requiredContentH();
+                if (res.requiredContentH() > 0 && contentH < targetContentH) {
+                    targetWinH = Math.max(targetWinH, targetContentH + decorationHeight);
+                }
+            }
+            if (targetWinW != getWidth() || targetWinH != getHeight()) {
+                setBounds(getX(), getY(), targetWinW, targetWinH);
+            }
+            if (targetWinW > decorationWidth && targetWinH > decorationHeight) {
+                rootPanel.setSize(targetWinW - decorationWidth, targetWinH - decorationHeight);
+            }
+            lastLayout = res;
+            rootPanel.revalidate();
+            rootPanel.repaint();
+        } finally {
+            adjustingLayout = false;
+        }
     }
 
     private static Rectangle logicalScreenBounds(GraphicsConfiguration config) {
@@ -537,60 +695,11 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     public void setVisible(boolean visible) {
         super.setVisible(visible);
         if (visible) {
-            enforceMinimumSizeFromLayout();
+            updateResponsiveLayout(false);
         }
     }
 
-    /**
-     * Не даёт окну сжиматься ниже контентного минимума: ширина фиксирована стартовым контентом
-     * текущего режима, высота считается по эффективной ширине контента (не меньше базовой ширины
-     * режима, чтобы live-resize не заставлял таблицы временно «толстеть») и растёт при росте
-     * контента (например, при добавлении цветов в список); окно может только увеличиваться.
-     */
-    private void enforceMinimumSizeFromLayout() {
-        if (rootPanel == null || enforcingMinimum) {
-            return;
-        }
-        enforcingMinimum = true;
-        try {
-            if (rootPanel.getWidth() <= 0 || rootPanel.getHeight() <= 0) {
-                return;
-            }
-            boolean docked = standDockHost == null || standDockHost.isDocked();
-            int baseContentWidth = docked ? dockedContentWidth : compactContentWidth;
-            int baseContentHeight = docked ? dockedContentHeight : compactContentHeight;
-            int effectiveContentWidth = Math.max(baseContentWidth, rootPanel.getWidth());
-            int verticalInset = COLUMN_TOP_INSET + COLUMN_BOTTOM_INSET;
-            int tablesWidth = docked
-                    ? Math.max(1, (effectiveContentWidth - COLUMN_SIDE_INSET_TOTAL - HALF_GAP) / 2)
-                    : Math.max(1, effectiveContentWidth - COLUMN_SIDE_INSET_TOTAL);
-            int requiredTablesHeight = tablesHeightForWidth(tablesWidth);
-            int requiredContentHeight;
-            if (docked) {
-                requiredContentHeight = dockedContentHeight(requiredTablesHeight, headerHeight(),
-                        standPreferredHeight(), statusHeight(), verticalInset);
-            } else {
-                requiredContentHeight = headerHeight() + verticalInset + requiredTablesHeight + statusHeight();
-            }
-            int minWidth = baseContentWidth + decorationWidth;
-            int minHeight = Math.max(baseContentHeight, requiredContentHeight) + decorationHeight;
-            Dimension min = new Dimension(minWidth, minHeight);
-            if (!min.equals(getMinimumSize())) {
-                setMinimumSize(min);
-            }
-            if (getWidth() < minWidth || getHeight() < minHeight) {
-                setSize(Math.max(getWidth(), minWidth), Math.max(getHeight(), minHeight));
-            }
-        } finally {
-            enforcingMinimum = false;
-        }
-    }
-
-    /**
-     * Правая половина окна — колонка таблиц цветов в порядке: «Цвет», «Список выбранных цветов»,
-     * «Палитра проекта» (под списком, той же ширины), «Назначение цветов окнам 1–44».
-     * Без внешнего JScrollPane: высота карточек следует ширине окна, окно растёт по контенту.
-     */
+    /** Колонка таблиц: «Цвет», «Список», «Палитра», «Назначение» и плашка фолбэка последней. */
     private ColorTablesPanel buildTablesPanel(ColorPickerController controller, ColorPickerViewModel vm) {
         ColorTablesPanel col = new ColorTablesPanel(new VerticalColumnLayout(TABLES_GAP));
         colorPickerCard = new ColorPickerCard(controller);
@@ -604,6 +713,10 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             assignmentCard = new AssignmentCard(vm);
             col.add(assignmentCard);
         }
+        fallbackPanel = new FallbackButtonsPanel(assignmentCard != null, this::toggleAssignmentWindow,
+                this::togglePaletteWindow, this::toggleDetailsWindow);
+        fallbackPanel.setVisible(false);
+        col.add(fallbackPanel);
         tablesPanel = col;
         return col;
     }
@@ -623,10 +736,13 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         if (assignmentCard != null) {
             assignmentCard.update(vm);
         }
+        syncCardWindows(dialogColorCard, dialogPaletteCard, dialogAssignmentCard, vm);
         statusBar.showCycle(vm.fallbackCycle(), vm.cycleLength());
-        if (isVisible()) {
+        if (!startupPhase) {
+            updateResponsiveLayout(true);
+        } else {
             rootPanel.revalidate();
-            enforceMinimumSizeFromLayout();
+            rootPanel.repaint();
         }
     }
 

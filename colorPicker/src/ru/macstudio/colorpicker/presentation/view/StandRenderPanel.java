@@ -27,6 +27,7 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
@@ -41,6 +42,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * Потокобезопасность: колбэки движка приходят в потоке GL и переключаются на EDT; команды движку — через send().
  */
 public final class StandRenderPanel extends JPanel {
+    public static final int MIN_SIDE = ColorPickerLayoutState.VIEW_MIN;
     private static final DirectColorModel MODEL =
             new DirectColorModel(32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
     private static final int[] MASKS = {0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000};
@@ -78,7 +80,7 @@ public final class StandRenderPanel extends JPanel {
         this.onPick = onPick;
         setOpaque(false);
         setPreferredSize(new Dimension(480, 420));
-        setMinimumSize(new Dimension(280, 240));
+        setMinimumSize(new Dimension(MIN_SIDE, MIN_SIDE));
         if (geometry == null) {
             engine = null;
             message = unavailableReason == null ? "Визуализация недоступна" : unavailableReason;

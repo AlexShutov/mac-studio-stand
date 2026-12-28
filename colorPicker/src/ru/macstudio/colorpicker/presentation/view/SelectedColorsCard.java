@@ -10,6 +10,8 @@ import java.util.EnumMap;
 import java.util.List;
 
 import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
@@ -43,7 +45,10 @@ public final class SelectedColorsCard extends CardPanel {
     private final ColorSlot emptySlot;
     private final SelectedColorsPanel body;
     private final List<ColorSlot> secondarySlots = new ArrayList<>();
+    private final JPanel header;
+    private final JLabel title;
     private final RoundButton clearButton;
+    private boolean narrowHeader;
     private List<AppColor> renderedSelected = List.of();
 
     public SelectedColorsCard(ColorPickerController controller) {
@@ -55,14 +60,15 @@ public final class SelectedColorsCard extends CardPanel {
         inner.setOpaque(false);
         inner.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
 
-        JPanel header = new JPanel(new BorderLayout(10, 0));
+        header = new JPanel(new BorderLayout(10, 0));
         header.setOpaque(false);
-        JLabel title = new JLabel("Список выбранных цветов");
+        title = new JLabel("Список выбранных цветов");
         title.setFont(UiTheme.font(Font.BOLD, 15));
         title.setForeground(UiTheme.TEXT);
         header.add(title, BorderLayout.WEST);
         clearButton = new RoundButton("Очистить список", UiTheme.CORAL, true);
         clearButton.setPreferredSize(new Dimension(140, 28));
+        clearButton.setMaximumSize(new Dimension(140, 28));
         clearButton.setToolTipText("Удалить все цвета из списка (резервный цвет вернётся к роли «"
                 + MainColorRole.BACKLIGHT.title() + "»)");
         clearButton.addActionListener(e -> controller.onClearClicked());
@@ -85,6 +91,37 @@ public final class SelectedColorsCard extends CardPanel {
         inner.add(body, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
         render(vm);
+    }
+
+    /** При ширине < 430 заголовок и «Очистить список» переходят в две строки без перекрытия. */
+    private void applyHeaderLayout(int width) {
+        boolean narrow = width > 0 && width < 430;
+        if (narrow == narrowHeader && header.getComponentCount() > 0) {
+            return;
+        }
+        narrowHeader = narrow;
+        header.removeAll();
+        if (narrow) {
+            header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+            title.setAlignmentX(Component.LEFT_ALIGNMENT);
+            clearButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+            header.add(title);
+            header.add(Box.createVerticalStrut(4));
+            header.add(clearButton);
+        } else {
+            header.setLayout(new BorderLayout(10, 0));
+            title.setAlignmentX(Component.LEFT_ALIGNMENT);
+            clearButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+            header.add(title, BorderLayout.WEST);
+            header.add(clearButton, BorderLayout.EAST);
+        }
+        header.revalidate();
+    }
+
+    @Override
+    public void doLayout() {
+        applyHeaderLayout(getWidth());
+        super.doLayout();
     }
 
     /** Высота карточки при заданной ширине: временный размер и раскладка самой карточки без смены видимости. */

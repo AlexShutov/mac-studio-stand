@@ -24,7 +24,11 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 public final class HeaderPanel extends JPanel {
 
     private final JPanel brand;
+    private final JPanel titles;
+    private final JLabel title;
+    private final JLabel subtitle;
     private final IntSupplier fillWidth;
+    private int appliedWidth = -1;
 
     public HeaderPanel() {
         this(null);
@@ -42,14 +46,14 @@ public final class HeaderPanel extends JPanel {
         brand.setOpaque(false);
         brand.add(new BrandMark(), BorderLayout.WEST);
 
-        JPanel titles = new JPanel();
+        titles = new JPanel();
         titles.setOpaque(false);
         titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel("<html><span style='color:#F8268E'>MAC STUDIO</span> · COLOR PICKER</html>");
+        title = new JLabel("<html><span style='color:#F8268E'>MAC STUDIO</span> · COLOR PICKER</html>");
         title.setFont(UiTheme.font(Font.BOLD, 22));
         title.setForeground(UiTheme.TEXT);
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JLabel subtitle = new JLabel("Подбор цветов светодиодов WS2812B 5050 для 44 окон угловых панелей");
+        subtitle = new JLabel("Подбор цветов светодиодов WS2812B 5050 для 44 окон угловых панелей");
         subtitle.setFont(UiTheme.font(Font.PLAIN, 12));
         subtitle.setForeground(UiTheme.TEXT_MUTED);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -60,6 +64,28 @@ public final class HeaderPanel extends JPanel {
         titles.add(Box.createVerticalGlue());
         brand.add(titles, BorderLayout.CENTER);
         add(brand, BorderLayout.WEST);
+    }
+
+    private void applyResponsive(int width) {
+        int w = width <= 0 ? Integer.MAX_VALUE : width;
+        if (w == appliedWidth) {
+            return;
+        }
+        appliedWidth = w;
+        boolean showTitle = w >= 260;
+        boolean showSubtitle = w >= 720;
+        boolean shortTitle = w < 450;
+        title.setText(shortTitle
+                ? "<html><span style='color:#F8268E'>MAC STUDIO</span></html>"
+                : "<html><span style='color:#F8268E'>MAC STUDIO</span> · COLOR PICKER</html>");
+        title.setVisible(showTitle);
+        subtitle.setVisible(showSubtitle && showTitle);
+    }
+
+    @Override
+    public void doLayout() {
+        applyResponsive(getWidth());
+        super.doLayout();
     }
 
     @Override
