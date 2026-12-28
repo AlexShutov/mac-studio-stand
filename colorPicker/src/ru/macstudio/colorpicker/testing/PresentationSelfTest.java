@@ -68,6 +68,7 @@ import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
+import ru.macstudio.colorpicker.presentation.view.CardWindowHost;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 import ru.macstudio.colorpicker.presentation.view.ColorTablesPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
@@ -149,6 +150,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("tables measurement: preferred heights at width without visibility changes or tables preferred size", this::testTablesMeasureHeights);
         test("ColorPickerCard modes: FULL/NO_DETAILS/HEX_ONLY sizes, visibility, clicks and round-trip", this::testPickerCardModes);
         test("fallback plaque: button composition, metrics, active, clicks, ellipsis and translucent paint", this::testFallbackButtons);
+        test("card window host: fixed 792 card width, heights, toggle/setOpen idempotent and open callbacks", this::testCardWindowHost);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1764,6 +1766,64 @@ public final class PresentationSelfTest extends TestSuite {
         check(!colorA.sameRgb(colorB), "dragged cells differ");
         dispatchDrag(hex, b.x + 1, b.y);
         eq(6, events[0], "drag inside same cell does not re-emit");
+    }
+
+    private void testCardWindowHost() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerCard colorCard = new ColorPickerCard(h.controller);
+            colorCard.setMode(ColorPickerLayoutState.Mode.NO_DETAILS);
+            CardWindowHost colorHost = new CardWindowHost(null, "Цвет", colorCard);
+            eq(ColorPickerLayoutState.Mode.FULL, colorCard.mode(), "host forces color card FULL mode");
+            eq(792, colorCard.getWidth(), "color host card width exactly 792");
+            eq(272, colorCard.getHeight(), "color host card height 272 at 792");
+            eq(792 + 24, colorHost.contentPanel().getWidth(), "color host content width 792 + 2*12");
+            eq(272 + 24, colorHost.contentPanel().getHeight(), "color host content height 272 + 2*12");
+
+            PaletteCard paletteCard = new PaletteCard(PALETTE_SERVICE.all());
+            CardWindowHost paletteHost = new CardWindowHost(null, "Палитра проекта", paletteCard);
+            eq(792, paletteCard.getWidth(), "palette host card width exactly 792 (not 236)");
+            int paletteH = paletteCard.preferredHeightForWidth(792);
+            eq(paletteH, paletteCard.getHeight(), "palette host card height by layout at 792");
+            check(paletteH >= 170 && paletteH <= 220, "palette 792 has 3 rows height ~187: " + paletteH);
+            eq(paletteH + 24, paletteHost.contentPanel().getHeight(), "palette host content height + insets");
+            eq(10, PaletteCard.columnsFor(paletteCard.getWidth()), "palette card at 792 lays out 10 columns");
+            eq(3, (24 + PaletteCard.columnsFor(792) - 1) / PaletteCard.columnsFor(792), "palette 792 lays out 3 rows");
+
+            AssignmentCard assignmentCard = new AssignmentCard(h.controller.viewModel());
+            CardWindowHost assignmentHost = new CardWindowHost(null, "Назначение цветов", assignmentCard);
+            eq(792, assignmentCard.getWidth(), "assignment host card width exactly 792");
+            eq(assignmentCard.preferredHeightForWidth(792), assignmentCard.getHeight(),
+                    "assignment host card height by layout at 792");
+            eq(assignmentCard.getHeight() + 24, assignmentHost.contentPanel().getHeight(),
+                    "assignment host content height + insets");
+
+            List<Boolean> events = new ArrayList<>();
+            colorHost.setOnOpenChanged(events::add);
+            check(!colorHost.isOpen(), "host starts closed");
+            colorHost.setOpen(true);
+            check(colorHost.isOpen(), "setOpen(true) opens");
+            eq(List.of(true), events, "open callback fired once");
+            colorHost.setOpen(true);
+            eq(List.of(true), events, "repeated setOpen(true) is idempotent");
+            colorHost.toggle();
+            check(!colorHost.isOpen(), "toggle closes open host");
+            eq(List.of(true, false), events, "close callback fired");
+            colorHost.setOpen(false);
+            eq(List.of(true, false), events, "repeated setOpen(false) is idempotent");
+            colorHost.toggle();
+            eq(List.of(true, false, true), events, "toggle reopens");
+            colorHost.closeRequested();
+            check(!colorHost.isOpen(), "window close request closes host");
+            eq(List.of(true, false, true, false), events, "window closing uses same setOpen path");
+            colorHost.closeRequested();
+            eq(List.of(true, false, true, false), events, "repeated window close does not fire twice");
+            colorHost.dispose();
+            check(!colorHost.isOpen(), "dispose closes host");
+            eq(List.of(true, false, true, false), events, "dispose does not fire open listener");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
     }
 
     private void testFallbackButtons() {
