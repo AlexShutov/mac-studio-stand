@@ -11,6 +11,8 @@ import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
 import ru.macstudio.colorpicker.data.storage.PreferencesDockStateRepository;
+import ru.macstudio.colorpicker.data.storage.PreferencesThemeRepository;
+import ru.macstudio.colorpicker.data.theme.PropertiesThemeSource;
 import ru.macstudio.colorpicker.domain.exception.StandGeometryException;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
@@ -19,7 +21,8 @@ import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
-import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
+import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 
 /**
@@ -38,8 +41,10 @@ public final class ColorPickerApp {
         System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
         System.setProperty("apple.awt.application.name", "Mac Studio Color Picker");
         PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
+        ThemeController themeController = new ThemeController(new PropertiesThemeSource(),
+                new PreferencesThemeRepository());
         CliOptions options = CliOptions.parse(args);
-        Integer cliExit = new CliRunner(paletteService).run(options, System.out, System.err);
+        Integer cliExit = new CliRunner(paletteService, themeController).run(options, System.out, System.err);
         if (cliExit != null) {
             System.exit(cliExit);
         }
@@ -51,17 +56,19 @@ public final class ColorPickerApp {
         AssignmentService assignmentService = new AssignmentService();
         ColorPickerController controller = new ColorPickerController(selection, paletteService, assignmentService, load);
 
-        try {
-            UiTheme.setup();
-        } catch (Throwable t) {
-            System.err.println("Не удалось применить тему FlatLaf: " + t);
-        }
-
         SwingUtilities.invokeLater(() -> {
+            themeController.applyStartup(options.themeArg());
+            for (String warning : themeController.warnings()) {
+                System.err.println("Тема: " + warning);
+            }
             SpaceMouseSource spaceMouse = new HidSpaceMouseSource();
             ColorPickerFrame frame = new ColorPickerFrame(controller, loadStandGeometry(),
-                    new PreferencesDockStateRepository(), () -> System.exit(0), spaceMouse);
+                    new PreferencesDockStateRepository(), () -> System.exit(0), spaceMouse, themeController);
             controller.attachView(frame);
+            java.util.List<String> warnings = themeController.warnings();
+            if (!warnings.isEmpty()) {
+                frame.showStatus(StatusMessage.warn(warnings.get(0)));
+            }
             frame.setVisible(true);
         });
     }

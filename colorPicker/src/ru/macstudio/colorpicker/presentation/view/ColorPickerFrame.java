@@ -29,6 +29,8 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
+import ru.macstudio.colorpicker.presentation.controller.ThemeController;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 
@@ -79,14 +81,21 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private int compactContentHeight;
     private Rectangle dockedWindowBounds;
     private Rectangle dockedDefaultBounds;
+    private final ThemeController themeController;
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository, Runnable onClosed) {
-        this(controller, geometry, dockRepository, onClosed, null);
+        this(controller, geometry, dockRepository, onClosed, null, null);
     }
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository,
                             Runnable onClosed, SpaceMouseSource spaceMouseSource) {
+        this(controller, geometry, dockRepository, onClosed, spaceMouseSource, null);
+    }
+
+    public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository,
+                            Runnable onClosed, SpaceMouseSource spaceMouseSource, ThemeController themeController) {
         super("Mac Studio · Color Picker — цвета 44 окон");
+        this.themeController = themeController;
         if (controller == null) {
             throw new IllegalArgumentException("Контроллер не задан");
         }
@@ -141,7 +150,10 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         standPane.setBackground(UiTheme.bgDeep());
         tablesPane = new JPanel(new BorderLayout());
         tablesPane.setBackground(UiTheme.bgDeep());
-        standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this, spaceMouseSource);
+        SceneTheme initialSceneTheme = themeController == null
+                ? SceneTheme.defaults() : themeController.currentSceneTheme();
+        standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this, spaceMouseSource,
+                initialSceneTheme);
         standDockHost.setOnDockChanged(this::onDockChanged);
         tablesPanel = buildTablesPanel(controller, vm);
         standPane.add(standDockHost, BorderLayout.CENTER);

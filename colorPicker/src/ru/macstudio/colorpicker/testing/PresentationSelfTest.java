@@ -16,7 +16,9 @@ import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,10 +39,14 @@ import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
+import ru.macstudio.colorpicker.app.CliOptions;
 import ru.macstudio.colorpicker.data.json.Json;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.exception.ThemeException;
+import ru.macstudio.colorpicker.domain.model.ThemeCatalogModel;
 import ru.macstudio.colorpicker.domain.model.ThemeModel;
+import ru.macstudio.colorpicker.domain.port.ThemeRepository;
+import ru.macstudio.colorpicker.domain.port.ThemeSource;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
@@ -64,6 +70,7 @@ import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.controller.SpaceMouseMapper;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
@@ -76,6 +83,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
 import ru.macstudio.colorpicker.presentation.render.StandShaders;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
@@ -177,6 +185,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("layout boundaries ±1 px: modes, fallback, buttons switch once; height threshold and growth in fallback", this::testLayoutBoundariesAndGrowth);
         test("ui theme facade: WB fallback, apply/FlatLaf functions, tokens/HTML/pixels, missing key ThemeException", this::testUiThemeFacadeAndThemeApply);
         test("SceneTheme parse defaults/dark/WB/invalid, shader uniforms replace old constants, renderer/panel/host API", this::testSceneThemeAndShaders);
+        test("ThemeController priority/refusals/switch/poster plus CLI --theme parsing, stdout/stderr empty", this::testThemeControllerCliAndPoster);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1804,6 +1813,245 @@ public final class PresentationSelfTest extends TestSuite {
         check(!colorA.sameRgb(colorB), "dragged cells differ");
         dispatchDrag(hex, b.x + 1, b.y);
         eq(6, events[0], "drag inside same cell does not re-emit");
+    }
+
+    private void testThemeControllerCliAndPoster() throws Exception {
+        ThemeModel wb = loadThemeResource("wildberries");
+        ThemeModel dark = loadThemeResource("dark");
+        ThemeModel badRender = modelWith(wb, "badrender", "Bad Render", Map.of("MacStudio.render.envHigh", "0.1,NaN,0.2"));
+        ThemeModel badUi = modelWithout(wb, "badui", "Bad UI", "MacStudio.pinkColor");
+        ThemeModel badUiDark = modelWith(dark, "baduidark", "Bad UI Dark", Map.of("MacStudio.pinkColor", ""));
+        List<String> listenerLog = new ArrayList<>();
+        try {
+            FakeRepo repo = new FakeRepo();
+            ThemeController controller = new ThemeController(() -> new ThemeCatalogModel(List.of(wb, dark), List.of()),
+                    repo);
+            controller.addListener(m -> listenerLog.add(m == null ? "<null>" : m.id()));
+            eq(List.of("wildberries", "dark"), controller.themes().stream().map(ThemeModel::id).toList(),
+                    "controller exposes catalog themes");
+            ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+            ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+            PrintStream oldOut = System.out;
+            PrintStream oldErr = System.err;
+            System.setOut(new PrintStream(outBuf, true, StandardCharsets.UTF_8));
+            System.setErr(new PrintStream(errBuf, true, StandardCharsets.UTF_8));
+            try {
+                controller.applyStartup(null);
+                check(controller.currentTheme() != null && controller.currentTheme().id().equals("wildberries"),
+                        "no flag/no prefs -> wildberries");
+                eq(SceneTheme.defaults(), controller.currentSceneTheme(), "startup WB scene theme");
+                eq(0, repo.saves, "default WB not saved");
+                check(listenerLog.isEmpty(), "listeners not notified on startup");
+                check(controller.warnings().isEmpty(), "clean startup has no warnings");
+                eqColor(0xE313BF, UiTheme.pink(), "WB UI applied at startup");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                repo.loads = 0;
+                ThemeController savedController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark), List.of()), repo);
+                savedController.applyStartup(null);
+                check(savedController.currentTheme().id().equals("dark"), "saved Preferences dark starts dark");
+                eq(SceneTheme.parse(dark), savedController.currentSceneTheme(), "saved dark scene theme");
+                eq(0, repo.saves, "saved theme startup does not rewrite Preferences");
+                check(repo.loads > 0, "saved theme startup reads Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "dark UI applied from Preferences");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                ThemeController cliController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark), List.of()), repo);
+                cliController.applyStartup("wildberries");
+                check(cliController.currentTheme().id().equals("wildberries"), "CLI theme beats saved dark");
+                eq(1, repo.saves, "successful explicit CLI theme saved");
+                eq(Optional.of("wildberries"), repo.stored, "CLI choice persisted");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                repo.loads = 0;
+                ThemeController invalidCli = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark), List.of()), repo);
+                invalidCli.applyStartup("nope");
+                check(invalidCli.currentTheme().id().equals("wildberries"), "unknown CLI id falls back to wildberries");
+                eq(0, repo.saves, "failed explicit CLI id does not save");
+                eq(Optional.of("dark"), repo.stored, "failed explicit CLI id keeps saved Preferences");
+                check(invalidCli.warnings().stream().anyMatch(w -> w.contains("nope")),
+                        "unknown CLI id produces warning");
+                eq(0, repo.loads, "invalid explicit CLI id does not read Preferences");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                ThemeController brokenRenderCli = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badRender), List.of()), repo);
+                brokenRenderCli.applyStartup("badrender");
+                check(brokenRenderCli.currentTheme().id().equals("wildberries"),
+                        "broken render token fallback to wildberries");
+                check(brokenRenderCli.warnings().stream().anyMatch(w -> w.contains("badrender")),
+                        "broken render token warning");
+                eq(0, repo.saves, "broken render theme not saved");
+                eq(Optional.of("dark"), repo.stored, "broken render keeps saved Preferences");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                ThemeController brokenUiCli = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badUi), List.of()), repo);
+                brokenUiCli.applyStartup("badui");
+                check(brokenUiCli.currentTheme().id().equals("wildberries"),
+                        "missing MacStudio color fallback to wildberries");
+                check(brokenUiCli.warnings().stream().anyMatch(w -> w.contains("badui")),
+                        "missing color warning");
+                eq(0, repo.saves, "broken UI theme not saved");
+                eq(Optional.of("dark"), repo.stored, "broken UI keeps saved Preferences");
+                eqColor(0xE313BF, UiTheme.pink(), "WB UI active after broken UI refusal");
+
+                FakeRepo noPrefsRepo = new FakeRepo();
+                ThemeController noWbController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(dark), List.of()), noPrefsRepo);
+                noWbController.applyStartup(null);
+                check(noWbController.currentTheme().id().equals("dark"),
+                        "catalog without wildberries picks first valid theme");
+                eq(0, noPrefsRepo.saves, "first-valid fallback does not save");
+
+                ThemeController fallbackOnly = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(badRender, badUi), List.of()), new FakeRepo());
+                fallbackOnly.applyStartup(null);
+                check(fallbackOnly.currentTheme() == null, "no valid themes -> builtin fallback without model");
+                eq(SceneTheme.defaults(), fallbackOnly.currentSceneTheme(), "fallback uses WB scene defaults");
+                eqColor(0xE313BF, UiTheme.pink(), "fallback applies WB UI tokens");
+                check(!fallbackOnly.warnings().isEmpty(), "fallback chain reports warnings");
+
+                FakeRepo switchRepo = new FakeRepo();
+                ThemeController switchController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badRender, badUi), List.of()), switchRepo);
+                switchController.addListener(m -> listenerLog.add(m == null ? "<null>" : m.id()));
+                switchController.applyStartup(null);
+                listenerLog.clear();
+                check(switchController.switchTheme("dark"), "runtime switch to dark succeeds");
+                check(switchController.currentTheme().id().equals("dark"), "current theme dark after switch");
+                eq(SceneTheme.parse(dark), switchController.currentSceneTheme(), "scene theme dark after switch");
+                eq(1, switchRepo.saves, "successful runtime switch saved");
+                eq(Optional.of("dark"), switchRepo.stored, "runtime switch persisted");
+                eq(List.of("dark"), listenerLog, "successful switch notifies listener once");
+                eqColor(0xF8268E, UiTheme.pink(), "dark UI token after switch");
+
+                int savesAfterDark = switchRepo.saves;
+                listenerLog.clear();
+                check(!switchController.switchTheme("missing"), "unknown runtime switch returns false");
+                check(switchController.currentTheme().id().equals("dark"), "unknown switch keeps current theme");
+                eq(SceneTheme.parse(dark), switchController.currentSceneTheme(), "unknown switch keeps scene theme");
+                eq(savesAfterDark, switchRepo.saves, "unknown switch keeps Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "unknown switch keeps dark LAF");
+                check(listenerLog.isEmpty(), "unknown switch does not notify listeners");
+
+                check(!switchController.switchTheme("badrender"), "broken render runtime switch returns false");
+                check(switchController.currentTheme().id().equals("dark"), "broken render keeps current theme");
+                eq(savesAfterDark, switchRepo.saves, "broken render keeps Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "broken render keeps dark LAF");
+                check(listenerLog.isEmpty(), "broken render does not notify listeners");
+
+                check(!switchController.switchTheme("badui"), "broken UI runtime switch returns false");
+                check(switchController.currentTheme().id().equals("dark"), "broken UI keeps current theme");
+                eq(SceneTheme.parse(dark), switchController.currentSceneTheme(), "broken UI keeps scene theme");
+                eq(savesAfterDark, switchRepo.saves, "broken UI keeps Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "broken UI restores dark LAF tokens");
+                eq(List.of("dark"), listenerLog, "broken UI notifies listeners to rebuild tree");
+
+                check(!switchController.switchTheme("  "), "blank runtime switch returns false");
+                check(switchController.currentTheme().id().equals("dark"), "blank switch keeps current theme");
+
+                FakeRepo posterRepo = new FakeRepo();
+                posterRepo.stored = Optional.of("dark");
+                ThemeController posterController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badRender), List.of()), posterRepo);
+                eq(SceneTheme.defaults(), posterController.resolvePosterTheme(null),
+                        "poster without flag uses WB and ignores Preferences");
+                eq(0, posterRepo.loads, "poster does not read Preferences");
+                eq(SceneTheme.parse(dark), posterController.resolvePosterTheme("dark"),
+                        "poster --theme dark gives dark scene");
+                eq(SceneTheme.defaults(), posterController.resolvePosterTheme("wildberries"),
+                        "poster --theme wildberries gives WB scene");
+                eq(0, posterRepo.loads, "poster still does not touch Preferences");
+                check(posterController.warnings().isEmpty(), "valid poster themes have no warnings");
+                eq(SceneTheme.defaults(), posterController.resolvePosterTheme("badrender"),
+                        "poster broken render token falls back to WB");
+                check(posterController.warnings().stream().anyMatch(w -> w.contains("badrender")),
+                        "poster broken render warning returned");
+                eq(SceneTheme.defaults(), posterController.resolvePosterTheme("missing"),
+                        "poster unknown id falls back to WB");
+                check(posterController.warnings().stream().anyMatch(w -> w.contains("missing")),
+                        "poster unknown id warning returned");
+                ThemeController posterNoWb = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(badRender), List.of()), new FakeRepo());
+                eq(SceneTheme.defaults(), posterNoWb.resolvePosterTheme("badrender"),
+                        "poster without valid WB falls back to defaults");
+
+                check(outBuf.size() == 0, "ThemeController wrote nothing to stdout: " + outBuf);
+            } finally {
+                System.setOut(oldOut);
+                System.setErr(oldErr);
+            }
+            check(errBuf.size() == 0, "ThemeController wrote nothing to stderr: " + errBuf);
+
+            CliOptions themeSpace = CliOptions.parse(new String[] {"--theme", "dark", "--out", "/tmp/x.json"});
+            check(!themeSpace.hasErrors(), "CLI --theme dark parses without errors");
+            eq("dark", themeSpace.themeArg(), "CLI --theme space form id");
+            eq("/tmp/x.json", themeSpace.outArg(), "CLI --theme preserves following options");
+            CliOptions themeEq = CliOptions.parse(new String[] {"--theme=wildberries"});
+            check(!themeEq.hasErrors(), "CLI --theme=wildberries parses");
+            eq("wildberries", themeEq.themeArg(), "CLI --theme= form id");
+            CliOptions noValue = CliOptions.parse(new String[] {"--theme"});
+            check(noValue.hasErrors(), "CLI --theme without value is an error");
+            CliOptions emptyEq = CliOptions.parse(new String[] {"--theme="});
+            check(emptyEq.hasErrors(), "CLI --theme= empty id is an error");
+            CliOptions emptyValue = CliOptions.parse(new String[] {"--theme", ""});
+            check(emptyValue.hasErrors(), "CLI --theme empty value is an error");
+            CliOptions flagAsValue = CliOptions.parse(new String[] {"--theme", "--out", "x.json"});
+            check(flagAsValue.hasErrors(), "CLI --theme followed by flag is an error");
+            ByteArrayOutputStream usage = new ByteArrayOutputStream();
+            ru.macstudio.colorpicker.app.CliRunner.printUsage(new PrintStream(usage, true, StandardCharsets.UTF_8));
+            check(usage.toString(StandardCharsets.UTF_8).contains("--theme"),
+                    "CLI help documents --theme");
+        } finally {
+            UiTheme.apply(wb);
+        }
+    }
+
+    private static final class FakeRepo implements ThemeRepository {
+        Optional<String> stored = Optional.empty();
+        int saves;
+        int loads;
+        RuntimeException saveError;
+        RuntimeException loadError;
+
+        @Override
+        public Optional<String> loadThemeId() {
+            loads++;
+            if (loadError != null) {
+                throw loadError;
+            }
+            return stored;
+        }
+
+        @Override
+        public void saveThemeId(String themeId) {
+            saves++;
+            if (saveError != null) {
+                throw saveError;
+            }
+            stored = Optional.ofNullable(themeId);
+        }
+    }
+
+    private static ThemeModel modelWith(ThemeModel base, String id, String name, Map<String, String> overrides) {
+        Map<String, String> map = new LinkedHashMap<>(base.properties());
+        map.putAll(overrides);
+        return new ThemeModel(id, name, map);
+    }
+
+    private static ThemeModel modelWithout(ThemeModel base, String id, String name, String removedKey) {
+        Map<String, String> map = new LinkedHashMap<>(base.properties());
+        map.remove(removedKey);
+        return new ThemeModel(id, name, map);
     }
 
     private void testSceneThemeAndShaders() throws Exception {

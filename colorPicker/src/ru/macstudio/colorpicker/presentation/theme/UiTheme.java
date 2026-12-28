@@ -60,6 +60,19 @@ public final class UiTheme {
     private static final Color WB_ON_COLOR_LIGHT = new Color(0xF6F6F9);
     private static final Color WB_ON_ACCENT = new Color(0xFFFFFF);
 
+    private static final List<String> STANDARD_KEYS = List.of(
+            "Panel.background", "Viewport.background", "ScrollPane.background",
+            "Label.foreground", "Label.disabledForeground",
+            "TextField.background", "TextField.foreground", "TextField.caretForeground",
+            "TextField.selectionBackground", "TextField.selectionForeground",
+            "TextField.borderColor", "TextField.focusedBorderColor",
+            "Component.focusColor", "Component.focusedBorderColor",
+            "Button.background", "Button.foreground", "Button.hoverBackground",
+            "Button.pressedBackground", "Button.disabledText", "Button.focusedBorderColor",
+            "ScrollBar.track", "ScrollBar.thumb", "ScrollBar.hoverThumb", "ScrollBar.pressedThumb",
+            "ToolTip.background", "ToolTip.foreground", "ToolTip.borderColor",
+            "OptionPane.background", "OptionPane.messageForeground", "Separator.foreground");
+
     private static final List<String> COLOR_TOKENS = List.of(
             "bgDeep", "bg", "surface", "surfaceRaised", "surfaceHover", "fieldBg", "border", "borderLight",
             "text", "textSoft", "textMuted", "pink", "coral", "cyan", "ice", "purple", "purpleDark",
@@ -149,6 +162,14 @@ public final class UiTheme {
                 continue;
             }
             uiProps.setProperty(key, entry.getValue());
+        }
+        // Пользовательские ключи аварийного fallback в UIManager перекрыли бы defaults FlatPropertiesLaf.
+        javax.swing.UIDefaults defaults = UIManager.getDefaults();
+        for (String key : STANDARD_KEYS) {
+            defaults.remove(key);
+        }
+        for (String token : COLOR_TOKENS) {
+            defaults.remove("MacStudio." + token + "Color");
         }
         try {
             FlatPropertiesLaf laf = new FlatPropertiesLaf(model.displayName(), uiProps);
