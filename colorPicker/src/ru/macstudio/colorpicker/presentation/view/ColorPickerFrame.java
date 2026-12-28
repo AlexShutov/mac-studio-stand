@@ -34,8 +34,8 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 
 /**
- * Тонкое главное окно: слева половина окна — 3D-визуализация подставки, справа половина — таблицы
- * цветов (пикер, выбранные цвета и назначение окон), вверху заголовок, внизу статус.
+ * Тонкое главное окно: слева половина окна — шапка и 3D-визуализация подставки, справа половина —
+ * таблицы цветов (пикер, выбранные цвета и назначение окон) с верхнего края окна, внизу статус.
  * Не содержит бизнес-логики, путей и формата файла; действия делегирует контроллеру.
  * Окно стартует по полному preferred контенту без полос прокрутки, может только увеличиваться;
  * размеры и позиция сохраняются в системном Preferences.
@@ -44,6 +44,10 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = true;
     private static final int HALF_GAP = 14;
     private static final int TABLES_GAP = 4;
+    private static final int COLUMN_SIDE_INSET_TOTAL = 36;
+    private static final int COLUMN_SIDE_INSET = COLUMN_SIDE_INSET_TOTAL / 2;
+    private static final int COLUMN_TOP_INSET = 10;
+    private static final int COLUMN_BOTTOM_INSET = 8;
     private static final int BOUNDS_SAVE_DELAY_MS = 350;
 
     private ColorPickerCard colorPickerCard;
@@ -59,6 +63,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private JPanel rootPanel;
     private HeaderPanel headerPanel;
     private JPanel centerPanel;
+    private JPanel leftColumn;
+    private JPanel standPane;
+    private JPanel tablesPane;
     private boolean enforcingMinimum;
     private boolean switchingLayout;
     private boolean startupPhase = true;
@@ -123,23 +130,31 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         rootPanel = root;
         setContentPane(root);
 
-        // Половина окна — визуализация, вторая половина — таблицы цветов. GridLayout(1, 2)
-        // делит ширину строго пополам при любом размере окна.
-        centerPanel = new JPanel(new GridLayout(1, 2, HALF_GAP, 0));
+        centerPanel = new JPanel();
         centerPanel.setBackground(UiTheme.BG_DEEP);
-        centerPanel.setBorder(BorderFactory.createEmptyBorder(10, 18, 8, 18));
+        centerPanel.setBorder(BorderFactory.createEmptyBorder());
+        leftColumn = new JPanel(new BorderLayout());
+        leftColumn.setBackground(UiTheme.BG_DEEP);
+        standPane = new JPanel(new BorderLayout());
+        standPane.setBackground(UiTheme.BG_DEEP);
+        tablesPane = new JPanel(new BorderLayout());
+        tablesPane.setBackground(UiTheme.BG_DEEP);
         standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this, spaceMouseSource);
         standDockHost.setOnDockChanged(this::onDockChanged);
         tablesPanel = buildTablesPanel(controller, vm);
         if (assignmentCard != null) {
             standDockHost.setOnPickId(id -> assignmentCard.selectWindow(StandRenderViewState.windowNumber(id)));
         }
-        centerPanel.add(standDockHost);
-        centerPanel.add(tablesPanel);
-        root.add(centerPanel, BorderLayout.CENTER);
+        standPane.add(standDockHost, BorderLayout.CENTER);
+        tablesPane.add(tablesPanel, BorderLayout.CENTER);
 
         headerPanel = new HeaderPanel(this::headerFillWidth);
-        root.add(headerPanel, BorderLayout.NORTH);
+        if (standDockHost.isDocked()) {
+            buildDockedTree();
+        } else {
+            buildCompactTree();
+        }
+        root.add(centerPanel, BorderLayout.CENTER);
 
         statusBar = new StatusBarPanel();
         root.add(statusBar, BorderLayout.SOUTH);
@@ -204,6 +219,15 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             applyDockLayout(false);
         }
         startupPhase = false;
+    }
+
+    /**
+     * Полная высота пристыкованного контента: слева шапка над визуализацией, справа таблицы
+     * с верхнего отступа (без шапки над правой колонкой); берётся максимум высот колонок.
+     */
+    public static int dockedContentHeight(int tablesHeight, int headerHeight, int standPreferredHeight,
+                                          int statusHeight, int verticalInset) {
+        return statusHeight + verticalInset + Math.max(tablesHeight, headerHeight + standPreferredHeight);
     }
 
     /** Индекс сохранённого экрана в списке экранов; иначе индекс экрана по умолчанию (0 для пустого списка). */
@@ -315,6 +339,42 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     }
 
     /**
+     * Пристыкованная раскладка: centerPanel GridLayout(1, 2) без своего Border, левая ячейка —
+     * leftColumn (NORTH шапка, CENTER standPane с визуализацией), правая — tablesPane с таблицами.
+     */
+    private void buildDockedTree() {
+        if (headerPanel.getParent() != null) {
+            headerPanel.getParent().remove(headerPanel);
+        }
+        centerPanel.removeAll();
+        leftColumn.removeAll();
+        centerPanel.setLayout(new GridLayout(1, 2, HALF_GAP, 0));
+        centerPanel.setBorder(BorderFactory.createEmptyBorder());
+        standPane.setBorder(BorderFactory.createEmptyBorder(COLUMN_TOP_INSET, COLUMN_SIDE_INSET,
+                COLUMN_BOTTOM_INSET, 0));
+        leftColumn.add(headerPanel, BorderLayout.NORTH);
+        leftColumn.add(standPane, BorderLayout.CENTER);
+        tablesPane.setBorder(BorderFactory.createEmptyBorder(COLUMN_TOP_INSET, 0,
+                COLUMN_BOTTOM_INSET, COLUMN_SIDE_INSET));
+        centerPanel.add(leftColumn);
+        centerPanel.add(tablesPane);
+    }
+
+    /** Компактная раскладка: шапка сверху на всю ширину окна над таблицами, левой колонки нет. */
+    private void buildCompactTree() {
+        if (headerPanel.getParent() != null) {
+            headerPanel.getParent().remove(headerPanel);
+        }
+        centerPanel.removeAll();
+        centerPanel.setLayout(new BorderLayout());
+        centerPanel.setBorder(BorderFactory.createEmptyBorder());
+        centerPanel.add(headerPanel, BorderLayout.NORTH);
+        tablesPane.setBorder(BorderFactory.createEmptyBorder(COLUMN_TOP_INSET, COLUMN_SIDE_INSET,
+                COLUMN_BOTTOM_INSET, COLUMN_SIDE_INSET));
+        centerPanel.add(tablesPane, BorderLayout.CENTER);
+    }
+
+    /**
      * Пристыковано: левая половина окна — визуализация, правая — таблицы цветов.
      * Отстыковано: визуализация в отдельном окне, главное окно сжимается до ширины таблиц цветов
      * (без заглушки и надписи), а при обратной пристыковке восстанавливает прежние размер и позицию.
@@ -330,10 +390,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             int compactWidth = compactContentWidth + decorationWidth;
             int compactHeight = compactContentHeight + decorationHeight;
             if (docked) {
-                centerPanel.removeAll();
-                centerPanel.setLayout(new GridLayout(1, 2, HALF_GAP, 0));
-                centerPanel.add(standDockHost);
-                centerPanel.add(tablesPanel);
+                buildDockedTree();
                 centerPanel.revalidate();
                 centerPanel.repaint();
                 setMinimumSize(new Dimension(dockedWidth, dockedHeight));
@@ -347,9 +404,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 if (!startupPhase) {
                     dockedWindowBounds = getBounds();
                 }
-                centerPanel.removeAll();
-                centerPanel.setLayout(new BorderLayout());
-                centerPanel.add(tablesPanel, BorderLayout.CENTER);
+                buildCompactTree();
                 centerPanel.revalidate();
                 centerPanel.repaint();
                 setMinimumSize(new Dimension(compactWidth, compactHeight));
@@ -382,31 +437,19 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     }
 
     private void computeContentSizes() {
-        int centerLR = centerInsetsLR();
-        int centerTB = centerInsetsTB();
         int tablesWidth = tablesPreferredWidth();
         int standWidth = standDockHost == null ? 0 : standDockHost.getPreferredSize().width;
         int halfWidth = Math.max(tablesWidth, standWidth);
-        dockedContentWidth = centerLR + HALF_GAP + 2 * halfWidth;
-        dockedContentHeight = headerHeight() + centerTB + tablesHeightForWidth(halfWidth) + statusHeight();
-        compactContentWidth = centerLR + tablesWidth;
-        compactContentHeight = headerHeight() + centerTB + tablesHeightForWidth(tablesWidth) + statusHeight();
+        int verticalInset = COLUMN_TOP_INSET + COLUMN_BOTTOM_INSET;
+        dockedContentWidth = COLUMN_SIDE_INSET_TOTAL + HALF_GAP + 2 * halfWidth;
+        dockedContentHeight = dockedContentHeight(tablesHeightForWidth(halfWidth), headerHeight(),
+                standPreferredHeight(), statusHeight(), verticalInset);
+        compactContentWidth = COLUMN_SIDE_INSET_TOTAL + tablesWidth;
+        compactContentHeight = headerHeight() + verticalInset + tablesHeightForWidth(tablesWidth) + statusHeight();
     }
 
-    private int centerInsetsLR() {
-        if (centerPanel == null) {
-            return 0;
-        }
-        Insets in = centerPanel.getInsets();
-        return in.left + in.right;
-    }
-
-    private int centerInsetsTB() {
-        if (centerPanel == null) {
-            return 0;
-        }
-        Insets in = centerPanel.getInsets();
-        return in.top + in.bottom;
+    private int standPreferredHeight() {
+        return standDockHost == null ? 0 : standDockHost.getPreferredSize().height;
     }
 
     private int headerHeight() {
@@ -418,20 +461,15 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     }
 
     /**
-     * Ширина заливки шапки: в пристыкованном режиме — до правой границы левой ячейки
-     * (включая левый отступ centerPanel); в отстыкованном/до раскладки — fallback по бренду.
+     * Ширина заливки шапки: в пристыкованном режиме шапка лежит в левой колонке и должна
+     * закрашивать всю ширину своего компонента (HeaderPanel зажимает к getWidth());
+     * в отстыкованном/до раскладки — fallback по ширине бренда.
      */
     private int headerFillWidth() {
-        if (rootPanel == null || centerPanel == null || standDockHost == null || !standDockHost.isDocked()) {
-            return -1;
+        if (standDockHost != null && standDockHost.isDocked()) {
+            return Integer.MAX_VALUE;
         }
-        int contentW = centerPanel.getWidth();
-        if (contentW <= 0) {
-            return -1;
-        }
-        int lr = centerInsetsLR();
-        int cell = Math.max(0, (contentW - lr - HALF_GAP) / 2);
-        return centerPanel.getInsets().left + cell;
+        return -1;
     }
 
     /** Полная высота колонки таблиц при заданной ширине: preferred-высоты карточек + зазоры 4 px. */
@@ -522,11 +560,18 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             int baseContentWidth = docked ? dockedContentWidth : compactContentWidth;
             int baseContentHeight = docked ? dockedContentHeight : compactContentHeight;
             int effectiveContentWidth = Math.max(baseContentWidth, rootPanel.getWidth());
-            int centerLR = centerInsetsLR();
-            int tablesWidth = docked ? Math.max(1, (effectiveContentWidth - centerLR - HALF_GAP) / 2)
-                    : Math.max(1, effectiveContentWidth - centerLR);
+            int verticalInset = COLUMN_TOP_INSET + COLUMN_BOTTOM_INSET;
+            int tablesWidth = docked
+                    ? Math.max(1, (effectiveContentWidth - COLUMN_SIDE_INSET_TOTAL - HALF_GAP) / 2)
+                    : Math.max(1, effectiveContentWidth - COLUMN_SIDE_INSET_TOTAL);
             int requiredTablesHeight = tablesHeightForWidth(tablesWidth);
-            int requiredContentHeight = headerHeight() + centerInsetsTB() + requiredTablesHeight + statusHeight();
+            int requiredContentHeight;
+            if (docked) {
+                requiredContentHeight = dockedContentHeight(requiredTablesHeight, headerHeight(),
+                        standPreferredHeight(), statusHeight(), verticalInset);
+            } else {
+                requiredContentHeight = headerHeight() + verticalInset + requiredTablesHeight + statusHeight();
+            }
             int minWidth = baseContentWidth + decorationWidth;
             int minHeight = Math.max(baseContentHeight, requiredContentHeight) + decorationHeight;
             Dimension min = new Dimension(minWidth, minHeight);

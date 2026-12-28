@@ -140,6 +140,7 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testClickJitterSlots);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
+        test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
         test("stand grab: first drag stops auto-rotation and orbits immediately", this::testStandGrabStopsRotation);
@@ -644,6 +645,19 @@ public final class PresentationSelfTest extends TestSuite {
         check(alphaAt(fixedImg, 499, 76) > 0, "header supplier fill paints accent line up to x=499");
         check(alphaAt(fixedImg, 500, 76) == 0, "header supplier fill accent line stops at x=500");
         check(alphaAt(fixedImg, 1190, 40) == 0, "header supplier fill leaves right edge transparent");
+
+        HeaderPanel full = new HeaderPanel(() -> Integer.MAX_VALUE);
+        full.setSize(1200, 78);
+        BufferedImage fullImg = new BufferedImage(1200, 78, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fullG = fullImg.createGraphics();
+        try {
+            full.paint(fullG);
+        } finally {
+            fullG.dispose();
+        }
+        check(alphaAt(fullImg, 0, 40) > 0, "header max fill paints left edge");
+        check(alphaAt(fullImg, 1199, 40) > 0, "header max fill clamps to component width");
+        check(alphaAt(fullImg, 1199, 76) > 0, "header max fill paints accent line at right edge");
     }
 
     private static int alphaAt(BufferedImage img, int x, int y) {
@@ -897,6 +911,17 @@ public final class PresentationSelfTest extends TestSuite {
                 ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(2000, 100, 1500, 900),
                         new Rectangle(0, 0, 1920, 1080), 1200, 800),
                 "missing saved screen falls back to default screen and clamps bounds into it");
+    }
+
+    private void testDockedContentHeight() {
+        eq(973, ColorPickerFrame.dockedContentHeight(925, 78, 452, 30, 18),
+                "tables dominate: 30 + 18 + max(925, 78+452=530) = 973");
+        eq(578, ColorPickerFrame.dockedContentHeight(500, 78, 452, 30, 18),
+                "left column header+stand dominates: 30 + 18 + max(500, 530) = 578");
+        eq(973, ColorPickerFrame.dockedContentHeight(925, 78, 0, 30, 18),
+                "zero stand preferred keeps tables height: 30 + 18 + max(925, 78) = 973");
+        eq(126, ColorPickerFrame.dockedContentHeight(50, 78, 0, 30, 18),
+                "header alone counts when stand is 0 and tables are smaller: 30 + 18 + 78");
     }
 
     private void testDockWindowVisible() {
