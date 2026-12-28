@@ -157,6 +157,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("docked columns layout: policy widths, full preferred 1634 and min 569; stand panel min side 189", this::testDockedColumnsAndStandMin);
         test("responsive header and selected card header rows: 207/348/366/810 and narrow 330", this::testResponsiveHeaderAndSelectedCard);
         test("dialog card duplicates sync color/HSV/palette/assignment from view-model", this::testDialogCardSync);
+        test("layout boundaries ±1 px: modes, fallback, buttons switch once; height threshold and growth in fallback", this::testLayoutBoundariesAndGrowth);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1772,6 +1773,86 @@ public final class PresentationSelfTest extends TestSuite {
         check(!colorA.sameRgb(colorB), "dragged cells differ");
         dispatchDrag(hex, b.x + 1, b.y);
         eq(6, events[0], "drag inside same cell does not re-emit");
+    }
+
+    private void testLayoutBoundariesAndGrowth() {
+        ColorPickerLayoutState.Result d1634 = ColorPickerLayoutState.solve(input(true, 1634, 1200));
+        ColorPickerLayoutState.Result d1633 = ColorPickerLayoutState.solve(input(true, 1633, 1200));
+        eq(792, d1634.widths().viewWidth(), "1634 view 792");
+        eq(791, d1633.widths().viewWidth(), "1633 view 791");
+        eq(ColorPickerLayoutState.Mode.FULL, d1633.mode(), "1633 still FULL mode");
+        check(!d1633.fallback(), "1633 still no fallback");
+        eq(0, d1633.buttons().count(), "1633 no fallback buttons");
+
+        ColorPickerLayoutState.Result d1031 = ColorPickerLayoutState.solve(input(true, 1031, 1200));
+        ColorPickerLayoutState.Result d1030 = ColorPickerLayoutState.solve(input(true, 1030, 1200));
+        eq(792, d1031.widths().tablesWidth(), "1031 tables 792");
+        eq(ColorPickerLayoutState.Mode.FULL, d1031.mode(), "1031 FULL");
+        check(!d1031.fallback(), "1031 no fallback");
+        eq(0, d1031.buttons().count(), "1031 0 buttons");
+        eq(791, d1030.widths().tablesWidth(), "1030 tables 791");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d1030.mode(), "1030 NO_DETAILS");
+        check(d1030.fallback(), "1030 fallback");
+        eq(3, d1030.buttons().count(), "1030 3 buttons");
+
+        ColorPickerLayoutState.Result d810 = ColorPickerLayoutState.solve(input(true, 810, 1200));
+        ColorPickerLayoutState.Result d809 = ColorPickerLayoutState.solve(input(true, 809, 1200));
+        ColorPickerLayoutState.Result d808 = ColorPickerLayoutState.solve(input(true, 808, 1200));
+        eq(571, d810.widths().tablesWidth(), "810 tables 571");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d810.mode(), "810 NO_DETAILS");
+        eq(570, d809.widths().tablesWidth(), "809 tables 570");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d809.mode(), "809 NO_DETAILS");
+        eq(569, d808.widths().tablesWidth(), "808 tables 569");
+        eq(ColorPickerLayoutState.Mode.HEX_ONLY, d808.mode(), "808 HEX_ONLY");
+        eq(3, d808.buttons().count(), "808 still 3 buttons");
+
+        ColorPickerLayoutState.Widths w569 = ColorPickerLayoutState.widths(true, 569);
+        ColorPickerLayoutState.Widths w570 = ColorPickerLayoutState.widths(true, 570);
+        ColorPickerLayoutState.Widths w568 = ColorPickerLayoutState.widths(true, 568);
+        eq(330, w569.tablesWidth(), "569 tables 330");
+        eq(331, w570.tablesWidth(), "570 tables 331");
+        eq(w569, w568, "below 569 clamped to policy minimum widths");
+
+        ColorPickerLayoutState.Widths c827 = ColorPickerLayoutState.widths(false, 827);
+        ColorPickerLayoutState.Widths c828 = ColorPickerLayoutState.widths(false, 828);
+        eq(791, c827.tablesWidth(), "compact 827 tables 791");
+        eq(792, c828.tablesWidth(), "compact 828 tables 792");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, ColorPickerLayoutState.solve(input(false, 827, 1200)).mode(),
+                "compact 827 NO_DETAILS");
+        eq(ColorPickerLayoutState.Mode.FULL, ColorPickerLayoutState.solve(input(false, 828, 1200)).mode(),
+                "compact 828 FULL");
+
+        int fullH = 272 + 208 + 188 + 210 + 12;
+        ColorPickerLayoutState.Result atThreshold = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 30 + 18 + fullH, 30, 78, 272, 208, 188, 210, true, false));
+        ColorPickerLayoutState.Result belowThreshold = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 30 + 18 + fullH - 1, 30, 78, 272, 208, 188, 210, true, false));
+        ColorPickerLayoutState.Result backAbove = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 30 + 18 + fullH + 1, 30, 78, 272, 208, 188, 210, true, false));
+        check(!atThreshold.heightFallback(), "at fullH threshold no height fallback");
+        eq(fullH, atThreshold.visibleH(), "at threshold visible fullH");
+        check(belowThreshold.heightFallback(), "1 px below fullH enters height fallback");
+        eq(belowThreshold.floorH(), belowThreshold.visibleH(), "degraded visible equals floorH");
+        check(30 + 18 + belowThreshold.floorH() <= atThreshold.requiredContentH(),
+                "fallback required height is at most full height");
+        check(!backAbove.heightFallback(), "1 px above fullH exits height fallback");
+        eq(fullH, backAbove.visibleH(), "exit fallback returns FULL visibleH");
+
+        ColorPickerLayoutState.Result fallbackBefore = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 208, 188, 210, true, false));
+        ColorPickerLayoutState.Result fallbackGrown = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 322, 188, 210, true, false));
+        check(fallbackGrown.requiredContentH() > fallbackBefore.requiredContentH(),
+                "content growth in width fallback increases required height");
+        eq(322 - 208, fallbackGrown.requiredContentH() - fallbackBefore.requiredContentH(),
+                "growth delta equals selected height delta");
+        check(fallbackGrown.minContentH() > fallbackBefore.minContentH(),
+                "fallback min height follows content growth");
+
+        ColorPickerLayoutState.Result compactNoAssign = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(false, 828, 1200, 30, 78, 272, 208, 188, 0, false, false));
+        check(!compactNoAssign.showAssignmentButton(), "SHOW_ASSIGNMENT=false hides assignment button in compact");
+        eq(272 + 208 + 188 + 8, compactNoAssign.fullH(), "SHOW_ASSIGNMENT=false fullH 3 cards + 2 gaps");
     }
 
     private void testDockedColumnsAndStandMin() {
