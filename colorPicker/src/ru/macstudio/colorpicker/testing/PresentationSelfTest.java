@@ -131,7 +131,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
-        test("stand view state: palette, click targets incl. fallback, describe", this::testStandViewState);
+        test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
         test("stand view state: wheel zoom keeps Windows notch step and precise trackpad fractions", this::testWheelZoom);
         test("ColorSlot keyboard: Backspace and Delete both remove a secondary slot, main slot has no remove", this::testSecondarySlotBackspaceRemove);
         test("ClickGesture: trackpad jitter within 4 px still clicks, larger move/outside/right button do not", this::testClickGesture);
@@ -1011,8 +1011,17 @@ public final class PresentationSelfTest extends TestSuite {
             check(!tiles.get(2).isSelected(), "window 3 tile cleared by background click");
             eq(savesBg, h.repo.saves, "background click does not persist");
 
-            host.deliverPick(new StandRenderViewState.Pick(1, StandRenderViewState.clickTarget(1, afterBg)));
+            ClickTarget body = StandRenderViewState.clickTarget(1, afterBg);
+            eq(Kind.MAIN, body.kind(), "body click targets MAIN");
+            eq(MainColorRole.BACKLIGHT, body.role(), "body click edits BACKLIGHT role");
+            int savesBody = h.repo.saves;
+            host.deliverPick(new StandRenderViewState.Pick(1, body));
+            ColorPickerViewModel afterBody = h.controller.viewModel();
+            check(afterBody.mainSelected(), "body click selects MAIN");
+            eq(MainColorRole.BACKLIGHT, afterBody.activeMainRole(), "body click selects BACKLIGHT role");
             eq(-1, card.selectedWindow(), "body click keeps tile highlight cleared");
+            check(!tiles.get(2).isSelected(), "window 3 tile stays cleared after body click");
+            eq(savesBody, h.repo.saves, "body click does not persist");
             eq(List.of(5, 3, 46, 4, 0, 1), reported,
                     "host reports original id for windows, sign, background and body");
 
@@ -3105,8 +3114,14 @@ public final class PresentationSelfTest extends TestSuite {
         eq(Kind.MAIN, StandRenderViewState.clickTarget(46, two).kind(), "sign click targets MAIN");
         eq(MainColorRole.INFINITY, StandRenderViewState.clickTarget(46, two).role(), "sign role");
         eq(MainColorRole.PARTIAL_DERIVATIVE, StandRenderViewState.clickTarget(49, two).role(), "last sign role");
-        for (int id : new int[] {0, 1, 50, -1}) {
-            eq(Kind.NONE, StandRenderViewState.clickTarget(id, two).kind(), "non-cutout click is NONE: " + id);
+        for (int id : new int[] {1, 50, 52, 55, 60, 62, 63}) {
+            ClickTarget glow = StandRenderViewState.clickTarget(id, two);
+            eq(Kind.MAIN, glow.kind(), "glow/slit/body/table click targets MAIN: " + id);
+            eq(MainColorRole.BACKLIGHT, glow.role(), "glow/slit/body/table edit BACKLIGHT: " + id);
+        }
+        for (int id : new int[] {0, -1, 64}) {
+            eq(Kind.NONE, StandRenderViewState.clickTarget(id, two).kind(),
+                    "background/unknown click is NONE: " + id);
         }
         eq(Kind.NONE, StandRenderViewState.clickTarget(2, null).kind(), "no view-model");
         eq("Угол 1 · окно 11", StandRenderViewState.describe(12), "describe window 11 (id 12 = 1 + 11)");

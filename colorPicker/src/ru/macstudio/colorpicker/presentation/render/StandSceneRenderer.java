@@ -51,6 +51,7 @@ public final class StandSceneRenderer {
     private final float[] emissive = new float[3 * StandGeometry.ID_COUNT];
     private IntBuffer pixels = BufferUtils.createIntBuffer(1);
     private float[] idViewProj;
+    private boolean tableVisible = true;
     private boolean bloomEnabled = true;
 
     public StandSceneRenderer(StandGeometry geometry) {
@@ -144,6 +145,7 @@ public final class StandSceneRenderer {
         float baseDistance = StandCamera.fitDistance(boundsMin, boundsMax, FOV_DEG, aspect);
         float distance = Math.max(baseDistance * pose.zoomFactor(), sphere * 1.05f);
         float[] eye = StandCamera.eye(pose, center, distance);
+        tableVisible = eye[1] > StandOverlayMesh.TABLE_Y;
         float[] target = StandCamera.target(center, pose);
         float[] viewProj = StandCamera.viewProj(pose, center, distance, FOV_DEG, aspect);
         idViewProj = viewProj.clone();
@@ -196,7 +198,7 @@ public final class StandSceneRenderer {
         sceneProgram.set("uRibbonY", ribbonY);
         mesh.draw();
         overlay.drawRibbon();
-        if (eye[1] > StandOverlayMesh.TABLE_Y) {
+        if (tableVisible) {
             overlay.drawTable();
         }
 
@@ -297,6 +299,10 @@ public final class StandSceneRenderer {
         idProgram.use();
         idProgram.setMat4("uViewProj", idViewProj);
         mesh.draw();
+        overlay.drawRibbon();
+        if (tableVisible) {
+            overlay.drawTable();
+        }
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
     }
 

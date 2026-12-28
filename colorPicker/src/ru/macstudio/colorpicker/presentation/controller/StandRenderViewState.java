@@ -15,7 +15,10 @@ public final class StandRenderViewState {
 
     public enum Kind { NONE, MAIN, SMALL }
 
-    /** Клик по вырезу: MAIN — править основную роль, SMALL — править цвет списка с индексом colorIndex. */
+    /**
+     * Цель клика по 3D: MAIN — править основную роль (знак или BACKLIGHT для свечения/щели/корпуса/ленты/стола),
+     * SMALL — править цвет списка с индексом colorIndex, NONE — выбор не менять.
+     */
     public record ClickTarget(Kind kind, MainColorRole role, int colorIndex) {
     }
 
@@ -58,12 +61,17 @@ public final class StandRenderViewState {
         return colors;
     }
 
-    /** Что править после клика по части id. */
+    /**
+     * Что править после клика по части id: окна 2..45 — SMALL (или MAIN BACKLIGHT в резервном цикле),
+     * знаки 46..49 — MAIN(роль знака), свечение/щель/корпус/металл/подложки/лента/стол
+     * (1, 50, 52..55, 60, 62, 63) — MAIN BACKLIGHT; фон 0 и неизвестные id — NONE (фон снимает
+     * подсветку плитки без изменения выбора).
+     */
     public static ClickTarget clickTarget(int id, ColorPickerViewModel vm) {
-        if (vm == null || id < StandGeometry.ID_WINDOW_FIRST || id > StandGeometry.ID_SIGN_LAST) {
+        if (vm == null) {
             return new ClickTarget(Kind.NONE, null, -1);
         }
-        if (id <= StandGeometry.ID_WINDOW_LAST) {
+        if (id >= StandGeometry.ID_WINDOW_FIRST && id <= StandGeometry.ID_WINDOW_LAST) {
             if (vm.fallbackCycle()) {
                 return new ClickTarget(Kind.MAIN, MainColorRole.BACKLIGHT, -1);
             }
@@ -74,7 +82,16 @@ public final class StandRenderViewState {
             }
             return new ClickTarget(Kind.SMALL, null, index);
         }
-        return new ClickTarget(Kind.MAIN, StandGeometry.signRole(id), -1);
+        if (id >= StandGeometry.ID_SIGN_FIRST && id <= StandGeometry.ID_SIGN_LAST) {
+            return new ClickTarget(Kind.MAIN, StandGeometry.signRole(id), -1);
+        }
+        if (id == StandGeometry.ID_BODY || id == StandGeometry.ID_METAL
+                || (id >= StandGeometry.ID_BACKING_FIRST && id <= StandGeometry.ID_BACKING_LAST)
+                || id == StandGeometry.ID_BACKLIGHT || id == StandGeometry.ID_RIBBON
+                || id == StandGeometry.ID_TABLE) {
+            return new ClickTarget(Kind.MAIN, MainColorRole.BACKLIGHT, -1);
+        }
+        return new ClickTarget(Kind.NONE, null, -1);
     }
 
     /** Команда для кнопки в текущем состоянии; null для DOCK (док обрабатывает панель, а не движок). */
