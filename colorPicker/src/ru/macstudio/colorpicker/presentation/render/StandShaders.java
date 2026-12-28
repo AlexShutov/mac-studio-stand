@@ -48,7 +48,7 @@ public final class StandShaders {
             uniform vec3 uEmissive[64];
             uniform vec3 uWindowLed[44];
             uniform vec3 uSignLed[96];
-            uniform vec3 uRibbon[24];
+            uniform vec3 uRibbon[32];
             uniform vec4 uSignStart;
             uniform vec4 uSignCount;
             uniform float uHasLighting;
@@ -59,10 +59,12 @@ public final class StandShaders {
             const vec3 GRAPHITE_F0 = vec3(0.040, 0.043, 0.052);
             const float WINDOW_A = 0.3;
             const float WINDOW_SIGMA = 25.0;
-            const float SIGN_A = 0.3;
-            const float SIGN_SIGMA = 3.0;
+            const float SIGN_A = 0.35;
+            const float SIGN_SIGMA = 6.0;
+            const float SIGN_HOT = 0.15;
             const float Z_WINDOW = 4.0;
             const float Z_SIGN = 2.1;
+            const int RIBBON_SEGMENTS = 32;
             const float GLASS_REFL = 0.004;
             const float GLASS_HAZE = 0.0022;
             const float BACKING_GAIN = 0.32;
@@ -129,41 +131,50 @@ public final class StandShaders {
                 float wide = exp(-d2 / (2.0 * sigmaWide * sigmaWide));
                 return aNarrow * narrow + (1.0 - aNarrow) * wide;
             }
-            // Физическая модель нижней подсветки: лента — точечные излучатели внутри корпуса
-            // (r≈135, y=20) за щелью y=0..10; свет идёт только вниз и наружу конусом через щель:
-            // луч должен пройти под внутренней кожей (на y=10) и над наружной губой основания (на y=0).
-            // Поэтому пятно — узкое кольцо у основания, а не освещённый весь стол и стенки.
+            // Физическая модель нижней подсветки по схеме пользователя: светодиодная лента на круговом
+            // креплении со скосом 45° (r≈135, y=13 — глубина 1 см от наружной кожи, высота 2 см от низа)
+            // светит вниз-наружу в щель забора воздуха. Лента непрерывная: интегрируем по 32 сегментам
+            // контура (ближайшая точка сегмента), поэтому вокруг нет полос от дискретных станций.
+            // Луч проходит щель, если на y=10 он внутри внутренней кожи, а на y=0 снаружи губки основания;
+            // пятно на столе равно проекции ширины щели. Затухание обратно-квадратное.
             vec3 ribbonLight(vec3 p, vec3 n) {
                 if (p.y > 10.0) {
                     return vec3(0.0);
                 }
                 vec3 sum = vec3(0.0);
-                for (int i = 0; i < 24; i++) {
-                    vec3 sp = uRibbon[i];
-                    vec3 dvec = p - sp;
+                vec2 ph = p.xz;
+                for (int i = 0; i < RIBBON_SEGMENTS; i++) {
+                    vec3 a = uRibbon[i];
+                    vec3 b = uRibbon[(i + 1) % RIBBON_SEGMENTS];
+                    vec2 ah = a.xz;
+                    vec2 bh = b.xz;
+                    vec2 ab = bh - ah;
+                    float t = clamp(dot(ph - ah, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+                    vec2 qh = ah + ab * t;
+                    vec3 q = vec3(qh.x, 0.5 * (a.y + b.y), qh.y);
+                    vec3 dvec = p - q;
                     if (dvec.y >= -1e-4) {
                         continue;
                     }
-                    float rs = length(sp.xz);
-                    vec3 outDir = normalize(vec3(sp.x, 0.0, sp.z) + vec3(1e-5, 0.0, 0.0));
-                    float fTop = clamp((sp.y - 10.0) / (sp.y - p.y), 0.0, 1.0);
-                    vec3 topP = sp + dvec * fTop;
-                    float rTop = length(topP.xz);
-                    if (rTop > rs + 5.0 + 3.5) {
+                    float rq = length(qh);
+                    vec3 outDir = normalize(vec3(qh.x, 0.0, qh.y) + vec3(1e-5, 0.0, 0.0));
+                    float fTop = clamp((q.y - 10.0) / (q.y - p.y), 0.0, 1.0);
+                    vec3 topP = q + dvec * fTop;
+                    if (length(topP.xz) > rq + 5.0 + 0.75) {
                         continue;
                     }
                     if (p.y < 0.0) {
-                        float fBot = clamp(sp.y / (sp.y - p.y), 0.0, 1.0);
-                        vec3 botP = sp + dvec * fBot;
-                        float rBot = length(botP.xz);
-                        if (rBot < rs + 10.0 - 3.5) {
+                        float fBot = clamp(q.y / (q.y - p.y), 0.0, 1.0);
+                        vec3 botP = q + dvec * fBot;
+                        if (length(botP.xz) < rq + 10.0 - 0.75) {
                             continue;
                         }
                     }
                     float dist2 = dot(dvec, dvec);
                     vec3 dir = dvec * inversesqrt(dist2 + 1e-8);
-                    vec3 stationDir = normalize(outDir * 0.5 + vec3(0.0, -1.0, 0.0));
-                    float emit = max(dot(stationDir, dir), 0.0);
+                    vec3 stationDir = normalize(outDir + vec3(0.0, -1.0, 0.0));
+                    float c = max(dot(stationDir, dir), 0.0);
+                    float emit = c * c;
                     if (emit <= 0.0) {
                         continue;
                     }
@@ -171,7 +182,7 @@ public final class StandShaders {
                     float att = 350.0 / (dist2 + 350.0);
                     sum += vec3(emit * surf * att);
                 }
-                return sum * (RIBBON_POWER / 24.0) * uEmissive[60];
+                return sum * (RIBBON_POWER / float(RIBBON_SEGMENTS)) * uEmissive[60];
             }
             vec3 glassComposite(vec3 glow, vec3 n, vec3 v, vec3 nvDir) {
                 float nv = clamp(dot(nvDir, v), 1e-4, 1.0);
@@ -222,10 +233,23 @@ public final class StandShaders {
                             int start = int(uSignStart[s] + 0.5);
                             int end = start + int(uSignCount[s] + 0.5);
                             float field = 0.0;
+                            float narrowSum = 0.0;
+                            float zzSign = Z_SIGN * Z_SIGN;
                             for (int i = start; i < end; i++) {
-                                field += ledKernel(uSignLed[i], Z_SIGN, vWorld, fn, SIGN_A, SIGN_SIGMA);
+                                vec3 d = vWorld - uSignLed[i];
+                                float r2 = dot(d, d);
+                                float zp = dot(d, fn);
+                                float d2 = max(0.0, r2 - zp * zp);
+                                float narrow = (Z_SIGN * zzSign) / pow(d2 + zzSign, 1.5);
+                                float wide = exp(-d2 / (2.0 * SIGN_SIGMA * SIGN_SIGMA));
+                                field += SIGN_A * narrow + (1.0 - SIGN_A) * wide;
+                                narrowSum += narrow;
                             }
                             glow = field * uEmissive[id];
+                            // Мутный белый PETG: свет рассеян по глифу без тёмных провалов, а у самих LED
+                            // остаются мягкие светлые точки (локальное белое рассеяние/пересвет).
+                            float hot = smoothstep(0.15, 0.70, narrowSum);
+                            glow += vec3(0.90, 0.94, 1.0) * (SIGN_HOT * hot);
                         }
                     } else {
                         glow = uEmissive[id];

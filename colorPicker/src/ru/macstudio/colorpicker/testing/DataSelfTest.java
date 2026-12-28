@@ -52,7 +52,7 @@ public final class DataSelfTest extends TestSuite {
         test("JSON migration: legacy main_color fills all 5 roles; partial main_colors fills missing from legacy", this::testMainColorsMigration);
         test("stand.bin parser: v1/v2 fixtures, lighting block, bad magic, bad version, truncated, CRC mismatch",
                 this::testStandBinParser);
-        test("stand.bin asset: materials id 1/50/52..55, 44 windows + 4 sign inserts, lighting 44+96, K<=4",
+        test("stand.bin asset: materials id 1/50/52..55, 44 windows + 4 sign inserts, lighting 44+96, K<=2.5",
                 this::testStandAsset);
         test("dock state repository: empty, save, round-trip", this::testDockStateRepository);
         test("spacemouse reports: 13/7-byte fixtures, signs, scale 350, clamps, buttons edges, short/foreign reports",
@@ -762,8 +762,8 @@ public final class DataSelfTest extends TestSuite {
         eq(StandLighting.NORMALIZED_COUNT, lighting.contrast.length, "48 K values");
         for (int item = 0; item < StandLighting.NORMALIZED_COUNT; item++) {
             check(Float.isFinite(lighting.contrast[item]) && lighting.contrast[item] > 0f
-                            && lighting.contrast[item] <= 4.0f,
-                    "K within calibrated K_max 4.0 at " + item + ": " + lighting.contrast[item]);
+                            && lighting.contrast[item] <= 2.5f,
+                    "K within K_max 2.5 at " + item + ": " + lighting.contrast[item]);
             for (int channel = 0; channel < 3; channel++) {
                 float gain = lighting.gains[item * 3 + channel];
                 check(Float.isFinite(gain) && gain > 0f, "gain positive at " + item + " channel " + channel);

@@ -20,7 +20,7 @@ public final class StandSceneRenderer {
     private static final float GLOW = 1.0f;
     private static final float BLOOM_STRENGTH = 0.015f;
     private static final float INSERT_CALIBRATION = 0.96f;
-    private static final int RIBBON_UNIFORM_STATIONS = 24;
+    private static final int RIBBON_UNIFORM_STATIONS = 32;
 
     private final StandProgram sceneProgram = new StandProgram(StandShaders.SCENE_VS, StandShaders.SCENE_FS);
     private final StandProgram shadowProgram = new StandProgram(StandShaders.SHADOW_VS, StandShaders.SHADOW_FS);
