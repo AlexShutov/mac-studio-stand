@@ -40,8 +40,8 @@ PASS, 1 — FAIL). Правила перенесены из референса `
 | `ArchitectureGuard` | запреты импортов между слоями, один public top-level класс на файл, отсутствие wildcard-импортов, отсутствие статических сервисов/синглтонов, запрет `System.out`/`System.err` в domain/data/presentation (проверяется текстовое вхождение, включая комментарии) | читает исходники `src`, 0 нарушений |
 | Smoke (вручную/проба) | роль-проба `RoleProbe` (временный `--out`): старт окна 1480×956, минимум 1090×956; 5 ролей на экране (глифы/подписи в тултипах и отрисовка), wide 2 колонки × 3 ряда 136×152, слоты 64×44 на x=0/72, y=0/54/108; клик по роли INFINITY и LAPLACIAN выделяет только её, оба пикера/поля HEX-RGB и `main_colors` меняют только эту роль, зеркало `main_color` = BACKLIGHT не трогается; 19 вторичных цветов при 1480 → vertical 64×260, sequence ширина 1099 против 1027, окно/минимум 1064, карточка 322, пикеры hex 300×204, rect 166/SV 150; очистка → wide 136×152 и минимум высоты 956; сужение до 1090 с 9 слотами → vertical (main 64, sequence 709), расширение до 1480 → wide; палитра 3 колонки, пустой слот pending-split/коммит с немедленным сохранением, ICE-выделение, назначение окон 1–44 (4×11 плиток), `preview.png` через `PrintWindow` на примере (5 ролей + wide) | после сборки |
 
-Актуальное число проверок — **82** (22 `DomainSelfTest`, 14 `DataSelfTest`, 40 `PresentationSelfTest`,
-6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (82/82 tests)` (75 после T3; +3 проверки T5:
+Актуальное число проверок — **85** (22 `DomainSelfTest`, 14 `DataSelfTest`, 43 `PresentationSelfTest`,
+6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (85/85 tests)` (75 после T3; +3 проверки T5:
 `SpaceMouseSample` — неизменяемость, зажим осей в [−1,1], нечисловые→0, маска кнопок 2 бита;
 `SpaceMouseReportParser` — фикстуры 13- и 7-байтовых отчётов, знаки и масштаб 350, зажим,
 кнопки ID3 длиной 2 и 13 (Windows), переходы 0→1 и удержание, короткие/чужие отчёты, фильтр VID/usage;
@@ -57,19 +57,23 @@ GUI-harness (не входит в self-test: `JFrame` требует экран�
 В набор входят также проверки этапа A (macOS-порт, п.28): `wheelZoom` (дробные щелчки
 `getPreciseWheelRotation()` трекпада, natural scrolling не инвертируется), Backspace/Delete на
 `ColorSlot` (`VK_BACK_SPACE` → remove, тултип дополнен), `startupBoundsMacOs` (расчёт стартового окна
-по рабочей области macOS), `StandDockHost.visibleOnScreens` (клампинг восстановленной позиции
-док-окна к подключённым экранам), `appDataPath`/app-режим в `DataSelfTest`
-(`~/Library/Application Support/Mac Studio Color Picker/colors.json` при `colorpicker.app=true`).
+по рабочей области macOS, включая полную высоту правой колонки 1065), `StandDockHost.visibleOnScreens`
+(клампинг восстановленной позиции док-окна к подключённым экранам), `StandDockHost.centerOnScreen`
+(центрирование отстыкованного окна на экране владельца), `StandRenderViewState.grabStopsRotation`
+(первый драг во вращении останавливает авто-вращение), `ColorPickerFrame.screenIndex` (выбор
+запомненного экрана главного окна и откат на экран по умолчанию), `appDataPath`/app-режим в
+`DataSelfTest` (`~/Library/Application Support/Mac Studio Color Picker/colors.json` при
+`colorpicker.app=true`), `loadScreenId`/`saveScreenId` в `testDockStateRepository`.
 
-Запуск `--test` из `.app` (наблюдённое расхождение с ожиданием плана «PASS 82/82 из colorPicker»):
+Запуск `--test` из `.app` (наблюдённое расхождение с ожиданием плана «PASS 85/85 из colorPicker»):
 `JAVA_TOOL_OPTIONS=-Djava.awt.headless=true "mac/dist/Mac Studio Color Picker.app/Contents/MacOS/Mac Studio Color Picker" --test`
-— из папки `colorPicker/` даёт `SELF-TEST RESULT: FAIL (81/82)`, единственный FAIL
+— из папки `colorPicker/` даёт `SELF-TEST RESULT: FAIL (84/85)`, единственный FAIL
 `output path normalization and colorPicker directory target -> default path under cwd`: в `.app`
 задано `-Dcolorpicker.app=true`, поэтому `resolveDefault` → `~/Library/Application Support/Mac Studio
-Color Picker/colors.json`, а не `<cwd>/colors.json`. Из другого cwd (`/tmp`) — `FAIL (80/82)`: тот же
+Color Picker/colors.json`, а не `<cwd>/colors.json`. Из другого cwd (`/tmp`) — `FAIL (83/85)`: тот же
 FAIL плюс `architecture guard: root package contains only ColorPickerApp -> source root not found:
 /.../src/ru/macstudio/colorpicker` (guard читает `src` относительно cwd). На jar вне `.app` `--test`
-даёт `SELF-TEST RESULT: PASS (82/82 tests)`.
+даёт `SELF-TEST RESULT: PASS (85/85 tests)`.
 
 `SelfTest` — агрегатор: печатает `[OK]`/`[FAIL]` для каждой проверки и итог
 `SELF-TEST RESULT: PASS (N/N tests)`.

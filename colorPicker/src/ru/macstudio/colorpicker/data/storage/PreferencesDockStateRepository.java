@@ -49,4 +49,28 @@ public final class PreferencesDockStateRepository implements DockStateRepository
             // Состояние окна не критично: если хранилище недоступно, оно просто не запомнится.
         }
     }
+
+    @Override
+    public Optional<String> loadScreenId() {
+        try {
+            String screenId = preferences.get("screenId", null);
+            return screenId == null || screenId.isBlank() ? Optional.empty() : Optional.of(screenId);
+        } catch (IllegalStateException ex) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public void saveScreenId(String screenId) {
+        try {
+            if (screenId == null || screenId.isBlank()) {
+                preferences.remove("screenId");
+            } else {
+                preferences.put("screenId", screenId);
+            }
+            preferences.flush();
+        } catch (IllegalStateException | BackingStoreException ex) {
+            // Идентификатор экрана не критичен: если хранилище недоступно, он просто не запомнится.
+        }
+    }
 }

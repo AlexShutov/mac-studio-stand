@@ -907,10 +907,15 @@ public final class DataSelfTest extends TestSuite {
         try {
             PreferencesDockStateRepository repository = new PreferencesDockStateRepository(node);
             check(repository.load().isEmpty(), "no saved state");
+            check(repository.loadScreenId().isEmpty(), "no saved screen id");
             repository.save(new DockState(false, 10, 20, 800, 500));
             java.util.Optional<DockState> loaded = repository.load();
             check(loaded.isPresent(), "state saved");
             eq(new DockState(false, 10, 20, 800, 500), loaded.get(), "state round-trip");
+            repository.saveScreenId("DELL U2720D");
+            eq(Optional.of("DELL U2720D"), repository.loadScreenId(), "screen id round-trip");
+            repository.saveScreenId("   ");
+            check(repository.loadScreenId().isEmpty(), "blank screen id clears saved screen");
         } finally {
             node.removeNode();
         }

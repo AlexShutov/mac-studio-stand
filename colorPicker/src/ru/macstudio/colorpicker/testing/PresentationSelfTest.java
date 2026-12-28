@@ -134,6 +134,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
         test("stand grab: first drag stops auto-rotation and orbits immediately", this::testStandGrabStopsRotation);
+        test("ColorPickerFrame: remembered screen id selects its screen, unknown falls back to default", this::testScreenIndex);
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
@@ -762,6 +763,16 @@ public final class PresentationSelfTest extends TestSuite {
         check(!StandRenderViewState.grabStopsRotation(rotating, true), "already stopped -> no repeated stop");
         check(!StandRenderViewState.grabStopsRotation(stopped, false), "stopped state -> no stop");
         check(!StandRenderViewState.grabStopsRotation(null, false), "null state -> no stop");
+    }
+
+    private void testScreenIndex() {
+        String[] ids = {"Color LCD", "DELL U2720Q"};
+        eq(1, ColorPickerFrame.screenIndex(ids, 0, "DELL U2720Q"), "saved second screen -> index 1");
+        eq(0, ColorPickerFrame.screenIndex(ids, 0, "Color LCD"), "saved first screen -> index 0");
+        eq(0, ColorPickerFrame.screenIndex(ids, 0, "Missing"), "unknown saved screen -> default 0");
+        eq(0, ColorPickerFrame.screenIndex(ids, 0, null), "null saved screen -> default 0");
+        eq(1, ColorPickerFrame.screenIndex(ids, 1, "Missing"), "unknown saved screen -> default 1");
+        eq(0, ColorPickerFrame.screenIndex(new String[0], 1, "DELL U2720Q"), "empty screen list -> 0");
     }
 
     private void testAssignmentWindowSelection() throws IOException {

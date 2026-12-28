@@ -3,6 +3,8 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
@@ -50,6 +52,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private ColorTablesPanel tablesPanel;
     private JScrollPane tablesScroll;
     private final StatusBarPanel statusBar;
+    private final DockStateRepository dockRepository;
+    private String lastScreenId;
     private JPanel rootPanel;
     private JPanel headerPanel;
     private JPanel centerPanel;
@@ -75,12 +79,14 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         if (controller == null) {
             throw new IllegalArgumentException("Контроллер не задан");
         }
+        this.dockRepository = dockRepository;
         ColorPickerViewModel vm = controller.viewModel();
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
+                persistScreenId();
                 if (standDockHost != null) {
                     standDockHost.dispose();
                 }
@@ -164,9 +170,14 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         minimumWindowWidth = dockedMinimumWidth;
         setMinimumSize(new Dimension(dockedMinimumWidth, minimumWindowHeight));
 
+        GraphicsConfiguration config = startupConfiguration();
+        String chosenScreenId = config.getDevice() == null ? null : config.getDevice().getIDstring();
+        if (dockRepository != null && chosenScreenId != null && !chosenScreenId.isBlank()) {
+            dockRepository.saveScreenId(chosenScreenId);
+        }
+        lastScreenId = chosenScreenId;
         if (isMacOs()) {
             // macOS: экран уже в логических точках, рамка окна системная — берём рабочую область без меню-бара.
-            GraphicsConfiguration config = getGraphicsConfiguration();
             Rectangle startup = startupBoundsMacOs(config.getBounds(),
                     Toolkit.getDefaultToolkit().getScreenInsets(config), minimumWindowWidth,
                     Math.max(minimumWindowHeight, fullWindowHeight));
@@ -175,25 +186,22 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             dockedDefaultHeight = startup.height;
         } else {
             // Окно занимает почти весь экран: экран в физических пикселях делится на масштаб HiDPI.
+            Rectangle screenBounds = config.getBounds();
             double sx = 1.0;
             double sy = 1.0;
-            GraphicsConfiguration gc = getGraphicsConfiguration();
-            if (gc != null) {
-                AffineTransform transform = gc.getDefaultTransform();
-                if (transform != null) {
-                    sx = Math.max(0.1, transform.getScaleX());
-                    sy = Math.max(0.1, transform.getScaleY());
-                }
+            AffineTransform transform = config.getDefaultTransform();
+            if (transform != null) {
+                sx = Math.max(0.1, transform.getScaleX());
+                sy = Math.max(0.1, transform.getScaleY());
             }
-            Dimension screenPhysical = Toolkit.getDefaultToolkit().getScreenSize();
-            int screenLogicalW = Math.max(1, (int) Math.round(screenPhysical.width / sx));
-            int screenLogicalH = Math.max(1, (int) Math.round(screenPhysical.height / sy));
+            int screenLogicalW = Math.max(1, (int) Math.round(screenBounds.width / sx));
+            int screenLogicalH = Math.max(1, (int) Math.round(screenBounds.height / sy));
             int w = Math.max(minimumWindowWidth, screenLogicalW - 24);
             int h = Math.max(minimumWindowHeight, screenLogicalH - 48);
             setSize(w, h);
             int x = Math.max(0, (screenLogicalW - w) / 2);
             int y = Math.max(0, Math.min(6, screenLogicalH - h));
-            setLocation(x, y);
+            setLocation(screenBounds.x + x, screenBounds.y + y);
             dockedDefaultWidth = w;
             dockedDefaultHeight = h;
         }
@@ -203,6 +211,11 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             public void componentResized(ComponentEvent e) {
                 enforceMinimumSizeFromLayout();
             }
+
+            @Override
+            public void componentMoved(ComponentEvent e) {
+                persistScreenId();
+            }
         });
         if (!standDockHost.isDocked()) {
             applyDockLayout(false);
@@ -211,6 +224,67 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
 
     private static boolean isMacOs() {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
+    }
+
+    /** Индекс сохранённого экрана в списке экранов; иначе индекс экрана по умолчанию (0 для пустого списка). */
+    public static int screenIndex(String[] screenIds, int defaultIndex, String savedId) {
+        if (screenIds == null || screenIds.length == 0) {
+            return 0;
+        }
+        if (savedId != null) {
+            for (int i = 0; i < screenIds.length; i++) {
+                if (savedId.equals(screenIds[i])) {
+                    return i;
+                }
+            }
+        }
+        return defaultIndex;
+    }
+
+    private GraphicsConfiguration startupConfiguration() {
+        try {
+            GraphicsEnvironment env = GraphicsEnvironment.getLocalGraphicsEnvironment();
+            GraphicsDevice[] devices = env.getScreenDevices();
+            if (devices != null && devices.length > 0) {
+                String[] screenIds = new String[devices.length];
+                GraphicsDevice defaultDevice = env.getDefaultScreenDevice();
+                int defaultIndex = 0;
+                for (int i = 0; i < devices.length; i++) {
+                    screenIds[i] = devices[i].getIDstring();
+                    if (defaultDevice != null && (devices[i] == defaultDevice || devices[i].equals(defaultDevice))) {
+                        defaultIndex = i;
+                    }
+                }
+                String savedId = dockRepository == null ? null : dockRepository.loadScreenId().orElse(null);
+                int index = screenIndex(screenIds, defaultIndex, savedId);
+                GraphicsConfiguration chosen = devices[index].getDefaultConfiguration();
+                if (chosen != null) {
+                    return chosen;
+                }
+            }
+        } catch (RuntimeException ex) {
+            // Если список экранов недоступен, падаем на конфигурацию окна / экран по умолчанию.
+        }
+        GraphicsConfiguration fallback = getGraphicsConfiguration();
+        if (fallback != null) {
+            return fallback;
+        }
+        return GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+    }
+
+    private void persistScreenId() {
+        if (dockRepository == null) {
+            return;
+        }
+        GraphicsConfiguration gc = getGraphicsConfiguration();
+        if (gc == null || gc.getDevice() == null) {
+            return;
+        }
+        String id = gc.getDevice().getIDstring();
+        if (id != null && !id.isBlank() && !id.equals(lastScreenId)) {
+            dockRepository.saveScreenId(id);
+            lastScreenId = id;
+        }
     }
 
     /**
