@@ -5,6 +5,7 @@ import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
 import ru.macstudio.colorpicker.domain.model.DockState;
+import ru.macstudio.colorpicker.domain.model.WindowBounds;
 import ru.macstudio.colorpicker.domain.port.DockStateRepository;
 
 /** Состояние пристыковки в Preferences пользователя. */
@@ -71,6 +72,41 @@ public final class PreferencesDockStateRepository implements DockStateRepository
             preferences.flush();
         } catch (IllegalStateException | BackingStoreException ex) {
             // Идентификатор экрана не критичен: если хранилище недоступно, он просто не запомнится.
+        }
+    }
+
+    @Override
+    public Optional<WindowBounds> loadWindowBounds() {
+        try {
+            if (!preferences.getBoolean("mainWindowPresent", false)) {
+                return Optional.empty();
+            }
+            int width = preferences.getInt("mainWindowWidth", 0);
+            int height = preferences.getInt("mainWindowHeight", 0);
+            if (width <= 0 || height <= 0) {
+                return Optional.empty();
+            }
+            return Optional.of(new WindowBounds(preferences.getInt("mainWindowX", 0),
+                    preferences.getInt("mainWindowY", 0), width, height));
+        } catch (IllegalStateException ex) {
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public void saveWindowBounds(WindowBounds bounds) {
+        if (bounds == null) {
+            return;
+        }
+        try {
+            preferences.putBoolean("mainWindowPresent", true);
+            preferences.putInt("mainWindowX", bounds.x());
+            preferences.putInt("mainWindowY", bounds.y());
+            preferences.putInt("mainWindowWidth", bounds.width());
+            preferences.putInt("mainWindowHeight", bounds.height());
+            preferences.flush();
+        } catch (IllegalStateException | BackingStoreException ex) {
+            // Границы главного окна не критичны: если хранилище недоступно, они просто не запомнятся.
         }
     }
 }
