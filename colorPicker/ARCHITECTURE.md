@@ -598,3 +598,38 @@ NORTH с удалением из старого родителя (`buildDockedTr
 - Возврат `null`/`false` как «молчаливой» ошибки записи.
 - Тесты, зависящие от реального пользовательского файла/рабочей папки.
 - Новые зависимости и смена сборки без проверки `build.bat`, `--test` и запуска GUI.
+
+## 10. Адаптивная раскладка, плашка фолбэка и окна карточек (28.12.2026)
+
+- `presentation.controller.ColorPickerLayoutState` — чистая политика без Swing: ширины ячеек/таблиц
+  (`widths(docked, contentW)`, пороги 1634/1031/569 и compact 366), режимы карточки «Цвет»
+  (`FULL ≥ 792`, `NO_DETAILS 570..791`, `HEX_ONLY < 570`), `solve(Input)` → `Result` с видимостью карточек,
+  фолбэком (`tablesWidth < 792 || availableH < fullH`), кнопками плашки и метриками
+  (`buttonW=floor((tablesWidth−24−8·(n−1))/n)`, высота 24..40, шрифт 9..13, `pagerH=16+H`), высотами
+  `fullH/visibleH/floorH` и границами `requiredContentH/requiredFullContentH/minContentH` (docked
+  `status+18+max(visible, header+189)`, compact `header+18+visible+status`). `detailsOpen` только при
+  `fallback && mode != FULL`; выход из фолбэка возвращает FULL без осцилляции.
+- Замеры высот без побочных эффектов: `ColorTablesPanel.measureHeights(width)` измеряет все четыре карточки
+  (скрытые тоже) через `preferredHeightForWidth`; `ColorTablesPanel.FULL_WIDTH=792`, `MIN_WIDTH=330`, preferred
+  width остаётся max(792,…). `ColorPickerCard` (`setMode`, `Mode`) идемпотентно перестраивает раскладку
+  без пересоздания полей/пикеров; `SelectedColorsCard`/`AssignmentCard` измеряются временным размером и
+  раскладкой самой карточки; шапка `HeaderPanel` (<260 только BrandMark, <450 короткий MAC STUDIO, <720 без
+  подзаголовка, высота 78); `SelectedColorsCard` при ширине <430 переносит заголовок и «Очистить список» в
+  две строки.
+- Фолбэк-плашка `FallbackButtonsPanel` (последняя в колонке таблиц) из `TranslucentButton` (полупрозрачная
+  отрисовка через AlphaComposite по токенам UiTheme, состояния normal/hover/pressed/active/disabled,
+  масштабируемые метрики, ellipsis, мышь/Space/Enter).
+- Окна карточек `CardWindowHost`: по одному немодальному `JDialog` на карточку («Цвет», «Палитра проекта»,
+  «Назначение цветов окон 1–44»), внешние поля 12 px, карточка ровно 792 px шириной и высотой по раскладке
+  на 792 (`PaletteCard` 10 колонок × 3 ряда ~187 px, не 236); `DO_NOTHING_ON_CLOSE` скрывает окно без
+  `dispose`, крестик/повторное нажатие/программное закрытие идут через `setOpen(boolean)` с колбэком
+  активности; `dispose` вызывается при закрытии главного окна. `ColorPickerFrame.syncCardWindows`
+  синхронизирует дубликаты (цвет/HSV, палитра → `onPaletteColorPicked`, назначение 44 плиток; клик 3D
+  подсвечивает окно в основной и диалоговой карточке).
+- Главное окно: `DockedColumnsLayout` вместо GridLayout (ячейки из политики, preferred 1634, минимум 569),
+  `StandRenderPanel.MIN_SIDE=189` (5 см), визуализация/таблицы/статус прежние; `ColorPickerFrame` применяет
+  `updateResponsiveLayout(contentChanged)` (видимость, метрики, active кнопок, `minContentW/minContentH`,
+  рост при `contentChanged`: предыдущий полный режим + ширина ≥792 → `requiredFullContentH`, иначе
+  `requiredContentH`, без роста на старте/ресайзе; старт восстанавливает сохранённые сжатые границы с
+  адаптивным минимумом по фактической ширине; dock↔undock сохраняет фактический размер docked в
+  `dockedWindowBounds`; старый `enforceMinimumSizeFromLayout` удалён).
