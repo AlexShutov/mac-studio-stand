@@ -27,6 +27,7 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
@@ -34,6 +35,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pic
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.render.StandEngineListener;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /**
@@ -41,6 +43,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * Потокобезопасность: колбэки движка приходят в потоке GL и переключаются на EDT; команды движку — через send().
  */
 public final class StandRenderPanel extends JPanel {
+    public static final int MIN_SIDE = ColorPickerLayoutState.VIEW_MIN;
     private static final DirectColorModel MODEL =
             new DirectColorModel(32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
     private static final int[] MASKS = {0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000};
@@ -64,9 +67,11 @@ public final class StandRenderPanel extends JPanel {
     private volatile String message;
     private volatile StandRotationState rotationState = new StandRotationState(true, true, 0f, 15f);
     private volatile ColorPickerViewModel viewModel;
+    private SceneTheme sceneTheme;
 
     private boolean pressed;
     private boolean dragged;
+    private boolean dragStopped;
     private int pressX;
     private int pressY;
     private int lastX;
@@ -74,10 +79,16 @@ public final class StandRenderPanel extends JPanel {
     private long pressTime;
 
     public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick) {
+        this(geometry, unavailableReason, onPick, SceneTheme.defaults());
+    }
+
+    public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick,
+                            SceneTheme sceneTheme) {
         this.onPick = onPick;
+        this.sceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
         setOpaque(false);
         setPreferredSize(new Dimension(480, 420));
-        setMinimumSize(new Dimension(280, 240));
+        setMinimumSize(new Dimension(MIN_SIDE, MIN_SIDE));
         if (geometry == null) {
             engine = null;
             message = unavailableReason == null ? "Визуализация недоступна" : unavailableReason;
@@ -85,7 +96,7 @@ public final class StandRenderPanel extends JPanel {
             engine = null;
             message = "Визуализация недоступна без экрана";
         } else {
-            engine = new StandRenderEngine(geometry, new EdtListener());
+            engine = new StandRenderEngine(geometry, new EdtListener(), this.sceneTheme);
             message = "Загрузка визуализации…";
         }
         addComponentListener(new ComponentAdapter() {
@@ -100,6 +111,7 @@ public final class StandRenderPanel extends JPanel {
                 if (e.getButton() == MouseEvent.BUTTON1 && engine != null) {
                     pressed = true;
                     dragged = false;
+                    dragStopped = false;
                     pressX = e.getX();
                     pressY = e.getY();
                     lastX = pressX;
@@ -114,24 +126,21 @@ public final class StandRenderPanel extends JPanel {
                     return;
                 }
                 pressed = false;
-                if (engine != null && !dragged
+                boolean click = engine != null && !dragged
                         && StandRenderViewState.isClick(e.getX() - pressX, e.getY() - pressY,
-                        System.currentTimeMillis() - pressTime)) {
+                        System.currentTimeMillis() - pressTime);
+                if (click) {
                     engine.send(new StandCommand.Pick(bufferX(e.getX()), bufferY(e.getY())));
-                }
-            }
-
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (engine != null && e.getClickCount() == 2 && !rotationState.rotating()) {
-                    engine.send(new StandCommand.ResetView());
+                    if (e.getClickCount() == 2 && !rotationState.rotating()) {
+                        engine.send(new StandCommand.ResetView());
+                    }
                 }
             }
         });
         addMouseMotionListener(new MouseMotionAdapter() {
             @Override
             public void mouseDragged(MouseEvent e) {
-                if (!pressed || engine == null || rotationState.rotating()) {
+                if (!pressed || engine == null) {
                     return;
                 }
                 int dx = e.getX() - lastX;
@@ -140,6 +149,10 @@ public final class StandRenderPanel extends JPanel {
                     return;
                 }
                 dragged = true;
+                if (StandRenderViewState.grabStopsRotation(rotationState, dragStopped)) {
+                    dragStopped = true;
+                    engine.send(new StandCommand.Stop());
+                }
                 if (e.isShiftDown()) {
                     engine.send(new StandCommand.Manipulate(0f, 0f, 0f, -dx, dy, 0f));
                 } else {
@@ -156,7 +169,7 @@ public final class StandRenderPanel extends JPanel {
                     return;
                 }
                 if (engine != null && !rotationState.rotating()) {
-                    engine.send(new StandCommand.Manipulate(0f, 0f, 0f, 0f, 0f, e.getWheelRotation() * 0.15f));
+                    engine.send(StandRenderViewState.wheelZoom(e.getPreciseWheelRotation()));
                 }
             }
         });
@@ -188,6 +201,15 @@ public final class StandRenderPanel extends JPanel {
 
     public StandRotationState rotationState() {
         return rotationState;
+    }
+
+    /** Смена 3D-темы: движок получает команду SetTheme и перерисовывает кадр. */
+    public void applyTheme(SceneTheme theme) {
+        sceneTheme = theme == null ? SceneTheme.defaults() : theme;
+        if (engine != null) {
+            engine.send(new StandCommand.SetTheme(sceneTheme));
+        }
+        repaint();
     }
 
     public StandRenderEngine engine() {
@@ -230,7 +252,7 @@ public final class StandRenderPanel extends JPanel {
         super.paintComponent(g);
         BufferedImage current = image;
         if (current == null) {
-            g.setColor(UiTheme.TEXT_MUTED);
+            g.setColor(UiTheme.textMuted());
             g.setFont(UiTheme.font(Font.PLAIN, 13));
             g.drawString(message == null ? "" : message, 12, Math.max(16, getHeight() / 2));
             return;
@@ -243,7 +265,7 @@ public final class StandRenderPanel extends JPanel {
             g2.setRenderingHints(hints);
         }
         g.setFont(UiTheme.font(Font.PLAIN, 11));
-        g.setColor(UiTheme.TEXT_SOFT);
+        g.setColor(UiTheme.textSoft());
         String hint = spaceMouseHint ? HINT + SPACE_MOUSE_HINT : HINT;
         g.drawString(hint, Math.max(6, getWidth() - g.getFontMetrics().stringWidth(hint) - 10), 16);
     }

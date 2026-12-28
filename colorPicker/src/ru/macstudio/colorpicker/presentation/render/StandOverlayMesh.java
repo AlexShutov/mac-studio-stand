@@ -15,7 +15,8 @@ import ru.macstudio.colorpicker.domain.model.StandLighting;
 /**
  * Синтетический меш визуализации вне ассета: лента нижней подсветки (id 62, по 96 станциям
  * StandLighting) и стол (id 63, диск r=360 мм на y=−7,2 с плавным краем). Тот же формат вершин
- * (pos xyz, normal xyz, id), что у основного меша; в тень и ID-проход не входит.
+ * (pos xyz, normal xyz, id), что у основного меша; в тень не входит, в ID-проходе участвует
+ * для кликов (лента id 62, стол id 63).
  */
 public final class StandOverlayMesh {
     public static final float TABLE_Y = -7.2f;

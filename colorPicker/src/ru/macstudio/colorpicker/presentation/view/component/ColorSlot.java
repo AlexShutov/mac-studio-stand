@@ -22,6 +22,7 @@ import javax.swing.KeyStroke;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /**
@@ -31,7 +32,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * ICE-обводкой, hover, split pending-состояние пустого слота) и механизмы выбора:
  * ЛКМ, Enter/Space, Esc, ПКМ-меню перемещения/удаления для второстепенных слотов.
  */
-public final class ColorSlot extends JComponent {
+public final class ColorSlot extends JComponent implements ThemeAware {
 
     public enum Kind { MAIN, SECONDARY, EMPTY }
 
@@ -56,6 +57,7 @@ public final class ColorSlot extends JComponent {
     private boolean selected;
     private boolean pending;
     private boolean hover;
+    private final ClickGesture click = new ClickGesture();
 
     private ColorSlot(Kind kind, MainColorRole mainRole, int index, int total, AppColor color, Runnable onClick,
                       Runnable onCommit, Runnable onCancel,
@@ -92,9 +94,14 @@ public final class ColorSlot extends JComponent {
             }
 
             @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getButton() == MouseEvent.BUTTON1) {
-                    activate(e.getX());
+            public void mousePressed(MouseEvent e) {
+                click.pressed(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (click.released(e)) {
+                    activate(click.pressX());
                 }
             }
         };
@@ -122,6 +129,7 @@ public final class ColorSlot extends JComponent {
         if (kind == Kind.SECONDARY) {
             installSecondaryMenu();
             getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "remove");
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "remove");
             getActionMap().put("remove", new AbstractAction() {
                 @Override
                 public void actionPerformed(ActionEvent e) {
@@ -290,10 +298,10 @@ public final class ColorSlot extends JComponent {
             if (pending) {
                 String info = color == null ? "" : color.fullLabel() + " · " + color.hex() + " · RGB " + color.rgbText() + "<br>";
                 html = "<html><b>Новый цвет</b><br>" + info
-                        + "<span style='color:#8E7AA6'>ЛКМ по левой половине или Enter/Space — добавить цвет в список и выделить его<br>"
+                        + "<span style='color:"+UiTheme.hex(UiTheme.textMuted())+"'>ЛКМ по левой половине или Enter/Space — добавить цвет в список и выделить его<br>"
                         + "ЛКМ по правой половине или Esc — отменить выбор</span></html>";
             } else {
-                html = "<html><b>Новый цвет</b><br><span style='color:#8E7AA6'>"
+                html = "<html><b>Новый цвет</b><br><span style='color:"+UiTheme.hex(UiTheme.textMuted())+"'>"
                         + "ЛКМ — выбрать новый цвет (пикер покажет цвет предыдущего элемента или активной роли; в список пока не добавляется)</span></html>";
             }
         } else if (kind == Kind.MAIN) {
@@ -302,14 +310,20 @@ public final class ColorSlot extends JComponent {
             String colorInfo = color == null ? ""
                     : color.fullLabel() + " · " + color.hex() + "<br>RGB " + color.rgbText() + "<br>";
             html = "<html><b>" + glyph + " · " + roleTitle + "</b><br>" + colorInfo
-                    + "<span style='color:#8E7AA6'>Основная роль · ЛКМ — выделить для правки в пикере</span></html>";
+                    + "<span style='color:"+UiTheme.hex(UiTheme.textMuted())+"'>Основная роль · ЛКМ — выделить для правки в пикере</span></html>";
         } else {
             html = "<html><b>Позиция " + (index + 1) + " из " + total + "</b><br>"
                     + color.fullLabel() + " · " + color.hex() + "<br>RGB " + color.rgbText()
-                    + "<br><span style='color:#8E7AA6'>ЛКМ — выделить для правки в пикере · "
-                    + "ПКМ — переместить / удалить</span></html>";
+                    + "<br><span style='color:"+UiTheme.hex(UiTheme.textMuted())+"'>ЛКМ — выделить для правки в пикере · "
+                    + "ПКМ — переместить / удалить · Del или Backspace — удалить</span></html>";
         }
         setToolTipText(html);
+    }
+
+    /** Переустановка тематизированного тултипа после смены темы (цвета только из токенов). */
+    public void applyTheme() {
+        updateTooltip();
+        repaint();
     }
 
     @Override
@@ -364,7 +378,7 @@ public final class ColorSlot extends JComponent {
         g2.setFont(font);
         g2.setColor(darkText ? UiTheme.alpha(Color.WHITE, 140) : UiTheme.alpha(Color.BLACK, 150));
         g2.drawString(glyph, x + 1, baseline + 1);
-        g2.setColor(darkText ? new Color(0x0B0614) : Color.WHITE);
+        g2.setColor(darkText ? UiTheme.onColorDark() : UiTheme.onColorLight());
         g2.drawString(glyph, x, baseline);
     }
 
@@ -381,7 +395,7 @@ public final class ColorSlot extends JComponent {
         int inset = 4;
         double radius = 9;
         Shape shape = PaintUtils.rr(inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset), radius);
-        g2.setColor(new Color(176, 182, 198, hover ? 62 : 44));
+        g2.setColor(UiTheme.alpha(UiTheme.slotNeutral(), hover ? 62 : 44));
         g2.fill(shape);
         if (color != null) {
             Graphics2D clip = (Graphics2D) g2.create();
@@ -405,9 +419,9 @@ public final class ColorSlot extends JComponent {
         int inset = 4;
         double radius = 9;
         Shape shape = PaintUtils.rr(inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset), radius);
-        g2.setColor(new Color(176, 182, 198, hover ? 62 : 44));
+        g2.setColor(UiTheme.alpha(UiTheme.slotNeutral(), hover ? 62 : 44));
         g2.fill(shape);
-        g2.setColor(hover ? UiTheme.alpha(UiTheme.ICE, 200) : UiTheme.alpha(UiTheme.ICE, 135));
+        g2.setColor(hover ? UiTheme.alpha(UiTheme.ice(), 200) : UiTheme.alpha(UiTheme.ice(), 135));
         g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g2.draw(shape);
     }

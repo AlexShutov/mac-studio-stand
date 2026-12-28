@@ -4,7 +4,8 @@ package ru.macstudio.colorpicker.presentation.view.component;
  * Детерминированное правило wide↔vertical без осцилляции.
  *
  * Порог привязан к ёмкости одной строки второстепенных слотов при wide-основном контейнере
- * (ширина 136 px): availableWide = contentWidth − 136 − 19; colsWide = max(1, (availableWide + 8) / 72).
+ * (ширина 136 px): availableWide = contentWidth − 136 − 19; colsWide = max(1, (availableWide + 4) / 68)
+ * (шаг последовательности 64 + 4 = 68 px).
  * Если число вторичных слотов (selectedColors.size() + 1 пустой) больше colsWide, контейнер
  * основных ролей переходит в vertical (ширина 64 px) и отдаёт ширину списку; пока слотов больше
  * colsWide, он остаётся vertical, а когда слотов ≤ colsWide (список снова помещается в одну строку
@@ -16,7 +17,7 @@ public final class CapacityOrientationStrategy implements ColorsOrientationStrat
     public static final int WIDE_MAIN_WIDTH = MainColorsContainer.WIDE_WIDTH;
     public static final int VERTICAL_MAIN_WIDTH = MainColorsContainer.VERTICAL_WIDTH;
     public static final int MAIN_TO_LIST_GAP = ColorSequence.MAIN_TO_LIST_GAP;
-    public static final int HGAP = ColorGridContainer.HGAP;
+    public static final int HGAP = ColorSequence.HGAP;
     public static final int SLOT_WIDTH = ColorSlot.SMALL_W;
 
     @Override
@@ -39,7 +40,7 @@ public final class CapacityOrientationStrategy implements ColorsOrientationStrat
         return columnsForAvailable(availableVertical);
     }
 
-    /** Колонки сетки 64×44 с шагом 8 px при доступной ширине (как ColorGridContainer/ColorSequence). */
+    /** Колонки сетки 64×44 с шагом последовательности 4 px при доступной ширине (как ColorSequence). */
     public static int columnsForAvailable(int availableWidth) {
         int step = SLOT_WIDTH + HGAP;
         return Math.max(1, (Math.max(0, availableWidth) + HGAP) / step);

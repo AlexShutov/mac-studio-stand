@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.view.component;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -10,17 +11,18 @@ import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.Graphics;
+import java.util.function.Supplier;
 
-public final class AccentButton extends JButton {
-    private final Color c1;
-    private final Color c2;
+public final class AccentButton extends JButton implements ThemeAware {
+    private final Supplier<Color> c1;
+    private final Supplier<Color> c2;
 
-    public AccentButton(String text, Color c1, Color c2) {
+    public AccentButton(String text, Supplier<Color> c1, Supplier<Color> c2) {
         super(text);
         this.c1 = c1;
         this.c2 = c2;
         setFont(UiTheme.font(Font.BOLD, 13));
-        setForeground(Color.WHITE);
+        setForeground(UiTheme.onAccent());
         setContentAreaFilled(false);
         setBorderPainted(false);
         setFocusPainted(false);
@@ -28,6 +30,12 @@ public final class AccentButton extends JButton {
         setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setRolloverEnabled(true);
+    }
+
+    /** Переустановка кэшированного цвета текста кнопки под текущий токен onAccent. */
+    public void applyTheme() {
+        setForeground(UiTheme.onAccent());
+        repaint();
     }
 
     @Override
@@ -38,15 +46,16 @@ public final class AccentButton extends JButton {
         int h = getHeight();
         boolean hover = getModel().isRollover();
         boolean pressed = getModel().isPressed();
-        Color a = UiTheme.mix(c1, Color.WHITE, hover ? 0.16 : 0.0);
-        Color b = UiTheme.mix(c2, Color.WHITE, hover ? 0.16 : 0.0);
+        setForeground(UiTheme.onAccent());
+        Color a = UiTheme.mix(c1.get(), Color.WHITE, hover ? 0.16 : 0.0);
+        Color b = UiTheme.mix(c2.get(), Color.WHITE, hover ? 0.16 : 0.0);
         if (pressed) {
             a = UiTheme.mix(a, Color.BLACK, 0.18);
             b = UiTheme.mix(b, Color.BLACK, 0.18);
         }
         if (!isEnabled()) {
-            a = UiTheme.mix(a, UiTheme.SURFACE, 0.55);
-            b = UiTheme.mix(b, UiTheme.SURFACE, 0.55);
+            a = UiTheme.mix(a, UiTheme.surface(), 0.55);
+            b = UiTheme.mix(b, UiTheme.surface(), 0.55);
         }
         int arc = 16;
         if (isEnabled()) {
@@ -63,7 +72,7 @@ public final class AccentButton extends JButton {
         g2.setStroke(new BasicStroke(1.1f));
         g2.draw(PaintUtils.rr(1.2, 1.2, w - 2.4, h - 2.4, arc));
         if (isFocusOwner()) {
-            g2.setColor(UiTheme.alpha(UiTheme.ICE, 210));
+            g2.setColor(UiTheme.alpha(UiTheme.ice(), 210));
             g2.setStroke(new BasicStroke(1.6f));
             g2.draw(PaintUtils.rr(3.5, 3.5, w - 7, h - 7, arc - 3));
         }

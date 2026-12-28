@@ -84,7 +84,9 @@
 | `*Host`, `*Window` | `presentation.view` | хосты и отдельные окна Swing (пристыковка/отстыковка визуализации) |
 | `*View`, `*Frame`, `*Panel`, `*Card`, `*Bar`, `*Factory` | `presentation.view` | Swing-окно/панель/карточка/диалог |
 | кнопки, свотчи, плитки, layout-панели, `*Container`, `*Strategy`, `*Layout` | `presentation.view.component` | переиспользуемые визуальные элементы и политики раскладки (один public-класс на файл): `ColorGridContainer`, `ColorSequence`, `MainColorsContainer`, `SelectedColorsPanel`, `AdaptiveColorsLayout`, `ColumnStrategy`/`WidthColumnsStrategy`/`FixedColumnsStrategy`, `ColorsOrientationStrategy`/`CapacityOrientationStrategy` |
-| `*Theme`, `PaintUtils` | `presentation.theme` / `presentation.view.component` | тема, шрифты, отрисовка; адаптация домен-цвета к типам Swing |
+| `*Theme`, `PaintUtils`, `ThemeAware`, `ThemeRefresh`, `SceneTheme`, `UiTheme` | `presentation.theme` / `presentation.view.component` | тема, токены/шрифты/3D-палитра, рантайм-обновление; `UiTheme` без mutable static, `ThemeRefresh` один рекурсивный проход `applyTheme()` |
+| `ThemeModel`, `ThemeCatalogModel`, `ThemeSource`, `ThemeRepository`, `ThemeException` | `domain.model` / `domain.port` / `domain.exception` | тема и каталог тем (неизменяемо), порты загрузки/сохранения выбора, unchecked-ошибка темы |
+| `*ThemeSource`, `*ThemeRepository` | `data.theme` / `data.storage` | адаптеры тем: `PropertiesThemeSource` (classpath `assets/themes/*`, валидация/предупреждения) и `PreferencesThemeRepository` (`macstudio/colorpicker/theme/themeId`) |
 | `*Test` / `SelfTest` / `ArchitectureGuard` | `testing` | самопроверки без GUI |
 
 Правила имён:
@@ -153,27 +155,63 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Интерфейс адаптивный: при растягивании окна по ширине растёт только прямоугольный пикер; hex
   (300×204), EAST-превью/поля (232), HEX-поле (116×40) и кнопка (196×40) постоянны. По вертикали
   размеры постоянны (карточки не растягиваются; hex в BoxLayout.Y-обёртке 300×204, rect 166/SV 150,
-  EAST 84/110). Минимум окна: фактические декорации фиксируются при создании после `pack()`
-  (14×38, `decorationWidth/Height`), ширина контента = max(pref `center`/`header`) = 1076, высота
-  preferred корня после `root.validate()` на этой ширине — 918 для wide-ролей → стартовое окно
-  1480×956 и `setMinimumSize(1090×956)` ДО показа окна (для 5 ролей карточка списка выросла на 86 px:
-  было тело 66 → стало 152). После показа `ComponentListener`/`render` пересчитывают минимум от
-  текущего preferred-размера корня: в wide минимальная высота 956, при переходе ролей в vertical
-  (высота ролей 260 → карточка 322) и переносах списка минимум растёт (до 1064 для 260), при очистке
-  возвращается к 956; меньше минимума окно не сжимается. Прежняя формула декораций
-  `height окна − height корня` во время динамического роста давала раздувание минимума — исправлено.
+  EAST 84/110). Окно стартует по полному preferred контенту **без какого-либо `JScrollPane`**:
+  правые таблицы (`ColorTablesPanel.MIN_WIDTH=792`, `VerticalColumnLayout` с зазорами 4 px)
+  добавляются в `centerPanel` напрямую, палитра — `PaletteStrip` без `Scrollable` и без
+  скроллбаров (в окне полос прокрутки нет); `PaletteCard.TITLE_GAP=4`, высота палитры на полной
+  ширине ~187–188 px (узкая 8 рядов ~439). Контентные размеры (`COLUMN_SIDE_INSET_TOTAL=36`,
+  `HALF_GAP=14`, `COLUMN_TOP_INSET=10`, `COLUMN_BOTTOM_INSET=8`): пристыковано
+  `dockedContentWidth = 36 + 14 + 2·max(tablesPreferredWidth, standPref)` (1634 при 792/480),
+  ячейка левой/правой колонки 810; левая колонка — `leftColumn` (NORTH шапка 78 px, CENTER
+  `standPane` с `EmptyBorder(10,18,8,0)` → визуализация x=18, ширина 792, верх 88), правая —
+  `tablesPane` с `EmptyBorder(10,0,8,18)` → таблицы ширина 792, x=824, верх 10 px (без пустой
+  полосы над правой колонкой); `centerPanel` — `GridLayout(1,2,14,0)` без своего Border.
+  Высота пристыкованного контента = `statusHeight() + 18 + max(tablesHeightForWidth(halfWidth),
+  headerHeight() + standPreferredHeight())` (`ColorPickerFrame.dockedContentHeight(...)`) ≈
+  30+18+max(925, 78+420) = 973, окно с декорациями ~1001 (помещается в рабочую область 1079).
+  Компактно `compactContentWidth = 36 + tablesPreferredWidth` = 828 (таблицы 792, x=18), шапка
+  сверху на всю ширину окна над таблицами (верх таблиц = 78+10=88), высота
+  `headerHeight() + 18 + tablesHeightForWidth(tablesWidth) + statusHeight()` ≈ 1051, окно ~1079.
+  На экране 1728×1117 (рабочая область 1079 при меню-баре 38) обе высоты помещаются без обрезки.
+  Минимум окна = контентный размер + фактические декорации (фиксируются при создании после
+  `pack()`, `decorationWidth/Height`), окно может только увеличиваться;
+  `enforceMinimumSizeFromLayout` пересчитывает требуемую высоту по эффективной ширине контента не
+  меньше базовой ширины режима (`effectiveContentWidth = max(baseContentWidth,
+  rootPanel.getWidth())`, таблицы не «толстеют» при live-resize и минимум не прыгает): docked —
+  `status + 18 + max(tablesHeight, headerHeight + standPreferredHeight)`, compact —
+  `headerHeight + 18 + tablesHeight + status`; поэтому при росте контента (vertical-роли 260,
+  добавление цветов в список) окно автоматически подрастает без полос прокрутки, а меньше
+  стартового контентного минимума не сжимается. Прежняя формула декораций
+  `height окна − height корня` во время динамического роста давала раздувание минимума —
+  исправлено. Шапка (`HeaderPanel` с необязательным `IntSupplier fillWidth`) в пристыкованном
+  режиме — NORTH `leftColumn` шириной 810, `headerFillWidth()` возвращает `Integer.MAX_VALUE`
+  (HeaderPanel зажимает к своей ширине и рисует фон/свечения/линии на всю ширину компонента);
+  в отстыкованном — `-1`/fallback по ширине бренда; при смене режима шапка переносится между
+  `leftColumn` и `centerPanel` NORTH с удалением из старого родителя; перерисовывается при resize
+  окна и смене режима стыковки.
+- Персистентность окон: `domain.model.WindowBounds(x, y, width, height)` + default-методы
+  `DockStateRepository.loadWindowBounds()`/`saveWindowBounds(...)`; в `PreferencesDockStateRepository`
+  ключи `mainWindowPresent/mainWindowX/mainWindowY/mainWindowWidth/mainWindowHeight` в системном
+  `java.util.prefs.Preferences` (macOS plist, Windows реестр; самодельных файлов нет).
+  `ColorPickerFrame` сохраняет границы debounce-таймером 350 мс при `componentMoved`/
+  `componentResized` и в `windowClosed`; при старте `restoreBoundsOnScreen(...)` (не меньше
+  контентного минимума, прижатие к экрану; неизвестный экран → `startupConfiguration()` берёт
+  default/главный) или `contentBoundsOnScreen(...)` по рабочей области
+  `GraphicsConfiguration`/`Toolkit.getScreenInsets` (HiDPI: деление на `getDefaultTransform()`).
+  Отдельное окно визуализации хранит `DockState` (docked + x/y/w/h) в том же Preferences; экран
+  главного окна — `screenId`.
 - Слоты выбранных цветов: отрисовка и механизмы выбора одного слота (цвет, глиф роли, ICE-обводка,
   hover, ЛКМ/клавиши/ПКМ, hit-test половин `x < width/2` и `x >= width/2`) — в одном классе `ColorSlot`
   (`MAIN(role)` 64×44 / `SECONDARY` 64×44 / `EMPTY` 64×44; прежний большой слот 96×66 удалён).
   Все три вида используют один общий грид-контейнер `ColorGridContainer` (Composite + Template
-  Method: wrap-grid 64×44 с шагами 8/10, высота wrap_content при resize; Strategy колонок
+  Method: wrap-grid 64×44 (шаги основных ролей 8/10, у `ColorSequence` свои 4/6), высота wrap_content при resize; Strategy колонок
   `ColumnStrategy`: `WidthColumnsStrategy` у `ColorSequence`, `FixedColumnsStrategy` у
   `MainColorsContainer`). `MainColorsContainer`: 5 ролевых слотов, wide — 2 колонки × 3 ряда
   (2+2+1, 136×152), vertical — 1 колонка × 5 рядов (64×260); клик по слоту — `MAIN(role)` и ICE
   только на этой роли. `SelectedColorsCard` держит композит верхнего уровня `SelectedColorsPanel`
   (слева основные роли, через зазор 19 px справа `ColorSequence`; высота тела max(mainH, seqH));
   `AdaptiveColorsLayout` + `ColorsOrientationStrategy`/`CapacityOrientationStrategy`: при
-  `slots > colsWide = max(1,(contentWidth−136−19+8)/72)` роли переходят в vertical (отдают ширину
+  `slots > colsWide = max(1,(contentWidth−136−19+4)/68)` роли переходят в vertical (отдают ширину
   списку), при `slots ≤ colsWide` возвращаются в wide; порог не зависит от текущей ориентации —
   осцилляции нет. Пустой `ColorSlot` всегда последний в `ColorSequence` (даже при пустом списке) и
   работает в два шага: в покое серый с обводкой, клик выбирает `NEW` (начальный pending-цвет —
@@ -199,16 +237,22 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 78 проверок: 22 доменная — включая `SpaceMouseSample`
-  (зажим осей, маска кнопок), 14 данных — включая парсер `stand.bin` на фикстурах v1/v2 и настоящий
-  ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты) и `SpaceMouseReportParser`
-  (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage),
-  36 presentation — включая тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 108 проверок: 22 доменная — включая `SpaceMouseSample`
+  (зажим осей, маска кнопок), 15 данных — включая темы (каталог, обе темы, валидация/битые файлы,
+  Preferences round-trip) и парсер `stand.bin` на фикстурах v1/v2 и настоящий
+  ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
+  (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
+  и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
+  65 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
+  `ThemeController` приоритет/отказы/пустые потоки, `ThemeRefresh` пиксели/HTML/тултипы/иконки, совместимость
+  плашки/фолбэк-карточек/`CardWindowHost` и синхронизация), общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
   `hasMotion`/`applyManipulate`), view-state
-  визуализации (палитра 64 цветов с цветом нижней подсветки 60), маппинг кнопок, направление
-  перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку/прокрутку плитки окна и
-  репозиторий дока, 6 ArchitectureGuard; PASS 78/78). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  визуализации (палитра 64 цветов с цветом нижней подсветки 60, цели клика свечение/щель → MAIN BACKLIGHT,
+  hit-test знаков `nearbySignId`/`signPickRadius`), маппинг кнопок, направление
+  перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
+  репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
+  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 108/108). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -267,31 +311,55 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 закрыто/принято. Открыт только пункт `MAC-CHECK-T7` — прогон пользователем на Apple Silicon
 по `tools/mac_check.md` (Mac в сессии недоступен); `MAC-CHECK-T0`/`MAC-CHECK-T5` перенесены в него.
 
-Что появилось в приложении (актуальная компоновка после доработки 27.12.2026 — вкладок нет):
-- Главное окно занимает почти весь экран (1683×912 логических при экране 1707×960 @150%;
-  2524×1368 физических; минимум 900×765) и разделено пополам `GridLayout(1, 2, 14, 0)`:
-  **слева половина окна — 3D-визуализация** (`StandDockHost` + `StandRenderPanel` + полоса кнопок,
-  809×747 логических) — окно/цикл LibGDX 1.14.2, GL напрямую LWJGL 3.3.3: вращение 9°/с, кнопки
+Что появилось в приложении (актуальная компоновка после доработки 28.12.2026 — вкладок нет):
+- Главное окно стартует по полному preferred контенту без полос прокрутки и разделено пополам
+  `GridLayout(1, 2, 14, 0)` без своего Border: контентная ширина докеда = `2·max(792, preferred
+  визуализации) + 14 + 36` (1634 px при `ColorTablesPanel.MIN_WIDTH=792`, ячейка 810); левая
+  колонка `leftColumn` — NORTH шапка 78 px, CENTER `standPane` (`EmptyBorder(10,18,8,0)` →
+  визуализация x=18, ширина 792, верх 88); правая `tablesPane` (`EmptyBorder(10,0,8,18)` →
+  таблицы ширина 792, x=824, верх 10 px, пустой полосы над правой колонкой нет). Высота
+  пристыкованного контента = `statusHeight() + 18 + max(tablesHeightForWidth(правая половина),
+  headerHeight() + standPreferredHeight())` ≈ 30+18+max(925, 78+420) = 973, окно с декорациями
+  ~1001 (на 1728×1117 помещается в рабочую область 1079); компактная раскладка — шапка сверху на
+  всю ширину окна над таблицами, контент ≈1051, окно ~1079. Минимум = контентный размер +
+  декорации, окно только увеличивается и автоматически подрастает при росте контента
+  (добавление цветов, vertical-роли); при перетаскивании угла минимум считается по эффективной
+  ширине не меньше базовой. Шапка в пристыкованном режиме — в левой колонке шириной 810 и
+  закрашивает всю ширину компонента (`Integer.MAX_VALUE`), в отстыкованном — fallback по ширине
+  бренда.
+  **слева половина окна — 3D-визуализация** (`StandDockHost` + `StandRenderPanel` + полоса кнопок) —
+  окно/цикл LibGDX 1.14.2, GL напрямую LWJGL 3.3.3: вращение 9°/с, кнопки
   «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать», подпись «кадр N мс»
-  (обновляется раз в 500 мс; в остановке не меняется); **справа половина — прокручиваемая колонка
-  таблиц цветов** (`ColorTablesPanel` + `VerticalColumnLayout`): `ColorPickerCard` (809×272),
-  `SelectedColorsCard` (полная ширина ~797×208), под ним `PaletteCard` **той же ширины** (~797×163,
-  сетка свотчей перестраивает колонки: 12 колонок × 2 ряда на полной ширине, `PaletteCard.columnsFor`),
-  затем `AssignmentCard` (полная ширина, ~249, прокручивается). `StandTabsCard` и `StandPlaceholderPanel`
-  удалены.
+  (обновляется раз в 500 мс; в остановке не меняется); **справа половина — колонка таблиц цветов**
+  (`ColorTablesPanel` + `VerticalColumnLayout(4)`, без `JScrollPane`): `ColorPickerCard` (272 px),
+  `SelectedColorsCard` (208 px wide, 322 при vertical), под ним `PaletteCard` **той же ширины**
+  (сетка свотчей 64×44 перестраивает колонки: 10–11 колонок × 3 ряда на полной ширине,
+  `PaletteCard.columnsFor`; `PaletteStrip` без `Scrollable`, скроллбаров внутри окна нет,
+  `TITLE_GAP=4`, высота палитры на полной ширине ~187–188), затем `AssignmentCard` (полная ширина).
+  `StandTabsCard` и `StandPlaceholderPanel` удалены.
 - Состояния `AUTO`/`STOPPED` (`StandRotationState`), команды через `StandRenderEngine.send`;
   пристыковка через `DockStateRepository` (`PreferencesDockStateRepository`), отдельное окно
   «Mac Studio · Визуализация» (`StandDockHost`), закрытие окна возвращает панель в левую половину
   окна. При отстыковке заглушки/надписи в главном окне нет: `ColorPickerFrame.applyDockLayout(false)`
-  убирает хост из половины, ставит таблицы на всю ширину и сжимает окно до 860×765; при пристыковке
-  восстанавливаются прежние размер и позиция (1683×912). При свёрнутом окне кадры не рисуются, после
-  разворачивания вращение и кадры возобновляются.
+  убирает хост из половины, ставит таблицы на всю ширину и сжимает окно до компактного контента
+  (`MIN_WIDTH + поля 36`); при пристыковке восстанавливает прежние размер и позицию
+  (`dockedWindowBounds`/`dockedDefaultBounds`). Размер/позиция главного окна сохраняются в Preferences
+  (`WindowBounds`, ключи `mainWindow*`), отдельного окна визуализации — в `DockState` там же; экран
+  главного окна — `screenId`; при старте сохранённые границы валидируются по экрану
+  (`restoreBoundsOnScreen`, неизвестный экран → default/главный, прижатие в экран). При свёрнутом
+  окне кадры не рисуются, после разворачивания вращение и кадры возобновляются.
   Поток GL всегда continuous (`foregroundFPS` 60), кадр рисуется только при `rotating || dirty`
   (без `setContinuousRendering(false)`/`glfwWaitEvents` — сворачивание не может заморозить/закрыть
   движок, см. `BUG-T8-01`).
-- Клик по окну/знаку (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 → слот `SMALL`,
-  знаки id 46..49 → `MAIN(role)`; во вращении клик останавливает вращение. Клик по окну дополнительно
-  подсвечивает и прокручивает плитку окна в «Назначении цветов окнам 1–44» (`StandDockHost.setOnPickId`
+- Клик по 3D (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 → слот `SMALL` (в резервном
+  цикле — `MAIN(BACKLIGHT)`), знаки id 46..49 → `MAIN(role)`; свечение нижней подсветки/щель/корпус/металл/
+  подложки/лента/стол (id 1, 50, 52..55, 60, 62, 63) → `MAIN(BACKLIGHT)` (основной цвет справа); фон
+  (id 0) и неизвестные id → `NONE` (фон снимает подсветку плитки без изменения выбора); во вращении клик
+  останавливает вращение. `StandSceneRenderer.pick` читает регион буфера id радиусом
+  `StandRenderViewState.signPickRadius(w, h)` (8..24 px, ~min(w,h)/50) и вызывает `nearbySignId`: окна 2..45
+  и центральный знак 46..49 приоритетны, иначе ближайший знак 46..49 в радиусе (заполняет дыры глифа и даёт
+  запас вокруг символа; при равном расстоянии — меньший id). Клик по окну дополнительно
+  подсвечивает плитку окна в «Назначении цветов окнам 1–44» (`StandDockHost.setOnPickId`
   → `StandRenderViewState.windowNumber` → `AssignmentCard.selectWindow`); клик вне окна снимает подсветку.
   Таблица поведения — в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
   `StandRenderViewState.dragOrbit(dx, dy)` → `Orbit(−dx·0.5, dy·0.3)` применяется как `orbitScreen` позы
@@ -312,9 +380,12 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   константы), дымка стекла цвета `glow` (без белой добавки), Fresnel на скользящих углах; калибровка
   усилений `INSERT_CALIBRATION=0,96` даёт медиану цвета слота (`BUG-T3-10`).
   Нижняя подсветка (роль `↓`, id 60): лента внутри корпуса по периметру выше прорези забора воздуха —
+  те же 96 точечных станций освещают и часть внутреннего дна (y≈0), видимую через щель: внутри полости под
+  лентой (nd < ~5 мм от контура внутренней кожи) нижняя полусфера (`emitIn = max(-dir.y, 0)`, без апертуры
+  щели), снаружи (nd ≥ ~5 мм) прежний луч через щель в конусе cos²; металл у дна (id 50) учитывает y > −1,0 мм;
   глубина 10 мм от наружной кожи (смещение 5 мм внутрь от внутренней кожи r=140, на flats r≈135),
   высота y=20 при прорези y=0..10; синтетические лента id 62 и стол id 63 (`StandOverlayMesh`, вне
-  тени и ID-прохода): стол — тёмный матовый диск r=360 мм на y=−7,2 с мягким краем, цветным кольцом
+  тени, но в ID-проходе для кликов): стол — тёмный матовый диск r=360 мм на y=−7,2 с мягким краем, цветным кольцом
   от ленты — модель по схеме пользователя `photo_2026-12-28_03-05-45.jpg` (`BUG-T3-07`, `BUG-T3-08`):
   светодиодная лента на круговом креплении со скосом 45° внутри на r≈135, y=13 (глубина 1 см от наружной
   кожи, высота 2 см от низа основания y=−7) светит вниз-наружу под 45° в щель; свет считается непрерывно
@@ -437,17 +508,18 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   зазоры 10, вертикальные бордеры 10/10/8 — минимальная ширина карточки 792, чтобы половина окна ≈809
   вмещала её без обрезки. Тесты размеров карточки и счётчик обновлены (71 → 73).
 
-Доработка 2 после приёмки 27.12.2026 (без git-коммитов; self-test PASS 73/73; harness T8 44/44 + T9 FAIL=0):
+Доработка 2 после приёмки 27.12.2026 (историческая запись; заменена доработкой MAC-17 28.12.2026 —
+`JScrollPane`/прокрутка таблиц и старые фиксированные минимумы больше не используются; self-test PASS 73/73; harness T8 44/44 + T9 FAIL=0):
 - Палитра под списком той же ширины (`BUG-T9-01`): правая колонка — не GridBag, а прокручиваемая
   `ColorTablesPanel implements Scrollable` с `VerticalColumnLayout(8)`; порядок карточек: `ColorPickerCard`,
   `SelectedColorsCard`, `PaletteCard`, `AssignmentCard`. `PaletteCard` растягивается на всю ширину колонки;
   сетка свотчей перестраивает колонки в `doLayout()` по `PaletteCard.columnsFor(width)`:
-  206→3, 792→12, 809→13 колонок (24 пресета → 2 ряда); высота карточки считается по числу рядов для текущей
-  ширины (на полной ширине ~163 вместо 208), `getPreferredSize().width` остаётся 206 (тест/базовый ориентир).
+  236→3, 792→10, 809→11 колонок (24 пресета → 3 ряда); высота карточки считается по числу рядов для текущей
+  ширины (на полной ширине ~193 вместо 208 прежней узкой сетки), `getPreferredSize().width` остаётся 236 (тест/базовый ориентир).
   Вьюпорт: `ColorTablesPanel.getPreferredScrollableViewportSize()=(792, 600)`, трекинг ширины только если
   вьюпорт ≥792, иначе горизонтальная прокрутка; вертикальная прокрутка при нехватке высоты. Проверено:
   у списка и палитры ширина 797/797, палитра ниже списка (y 496 при нижней границе списка 488),
-  12 колонок, высота 163; на скриншоте реального окна палитра — сетка 12×2 под списком.
+  11 колонок, высота ~193; на скриншоте реального окна палитра — сетка 11×3 под списком.
 - Уменьшение окна: зависание/серая панель (`BUG-T9-02`, P1). Причины: (1) минимум окна пересчитывался
   в `enforceMinimumSizeFromLayout` из preferred-размера растянутого `GridBagLayout` (его columnWidths
   кэшируются равными фактической ширине → pref рос до 1598 и окно «сопротивлялось»/прыгало при сжатии);
@@ -473,3 +545,156 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   из `Scrollable.getPreferredScrollableViewportSize()` — фиксированные 600 px делают минимум окна
   стабильным; `setMinimumSize` менять ДО `setSize` при смене режима окна (иначе нативный peer прижимает
   к старому минимуму).
+
+Доработка 28.12.2026 (MAC-17; окно по контенту и персистентность границ; сборка/self-test/GUI не запускались по просьбе пользователя):
+- Убран внешний `JScrollPane` таблиц: `ColorTablesPanel` больше не `Scrollable`, удалены
+  `PREFERRED_VIEWPORT_HEIGHT`/`UNIT_INCREMENT` и scroll-методы, `tablesScroll` удалён, таблицы
+  добавляются в `centerPanel` напрямую.
+- `ColorPickerFrame`: `tablesHeightForWidth(width)`/`tablesPreferredWidth()`, контентные размеры
+  (пристыковано `dockedContentWidth = centerLR(36) + HALF_GAP(14) + 2·max(tablesPref, standPref)` = 1634 при
+  `MIN_WIDTH=792`; компактно `compactContentWidth = 36 + tablesPref` = 828; высоты = header + center
+  insets + `tablesHeightForWidth(...)` + status), `startupPhase`, `dockedDefaultBounds`,
+  `startupSavedBounds`; старт/восстановление через `contentBoundsOnScreen(...)`/
+  `restoreBoundsOnScreen(...)`; `enforceMinimumSizeFromLayout` считает минимум от текущей ширины
+  контента (только рост, подрастает при добавлении цветов/vertical-ролях); старые `MIN_DOCKED_WIDTH`/
+  `SCROLLBAR_ALLOWANCE`/`dockedMinimumWidth`/`compactMinimumWidth`/`minimumWindowWidth/Height`/
+  `dockedDefaultWidth/Height`/`startupBoundsMacOs`/`isMacOs` удалены.
+- `domain.model.WindowBounds(x,y,width,height)` + default-методы `DockStateRepository.loadWindowBounds()/
+  saveWindowBounds(...)` + ключи `mainWindowPresent/mainWindowX/mainWindowY/mainWindowWidth/
+  mainWindowHeight` в `PreferencesDockStateRepository`; сохранение debounce 350 мс в
+  `componentMoved/componentResized` и в `windowClosed`; `screenId` и `DockState` отдельного окна
+  сохранены; детали — в `ARCHITECTURE.md` и `docs/BUGS.md` (MAC-17).
+- Тесты: `PresentationSelfTest.testContentBoundsOnScreen` (полный контент, центрирование, insets,
+  oversize; при `new Insets(0,0,60,80)` → `Rectangle(1888,6,2160,1200)`, 3000×1200 → `(1728,6,3000,1200)`)
+  и `testRestoreBoundsOnScreen` (сохранение, минимум, прижатие, отсутствующий экран), старый
+  `testStartupBoundsMacOs` удалён; `DataSelfTest.testDockStateRepository` — `WindowBounds`
+  пусто/round-trip/перезапись. Итого 92 проверкиа: 22 Domain, 14 Data, 50 Presentation,
+  6 ArchitectureGuard; ожидаемый запуск — `SELF-TEST RESULT: PASS (92/92 tests)` (не запускался в сессии).
+
+Доработка 28.12.2026 (MAC-18/MAC-19; сборка/self-test/GUI не запускались по просьбе пользователя):
+- Убран внутренний скролл палитры: `PaletteCard` добавляет `new PaletteStrip(grid)` в CENTER без
+  `JScrollPane`, `PaletteStrip` больше не `Scrollable` (простой `JPanel(BorderLayout)`, сетка в
+  WEST); константа `SCROLLBAR_WIDTH=12` оставлена как правый запас ширины/бывший скроллбар
+  (`CARD_WIDTH=236`, `columnsFor` 236→3, 792→10, 809→11 не изменились). `PaletteCard.TITLE_GAP=4`,
+  `ColorPickerFrame.TABLES_GAP=4`: высота палитры на полной ширине ~187–188 px (было ~191–192),
+  узкая 8 рядов ~439; полная высота окна на экране 1728×1117 уменьшилась с 1095 до 1079 и
+  помещается в рабочую область 1079 (меню-бар 38). `enforceMinimumSizeFromLayout` считает высоту
+  таблиц по `effectiveContentWidth = max(baseContentWidth, rootPanel.getWidth())`, поэтому live-resize
+  не даёт таблицам временно «толстеть» и минимум не прыгает; окно не уходит ниже контентного
+  минимума и только подрастает.
+- Шапка до правой границы левой панели визуализации: `HeaderPanel(IntSupplier fillWidth)` (конструктор
+  без аргументов — fallback по ширине бренда), в `paintComponent` ширина заливки/свечений/линий
+  ограничена `leftW` (ничего правее не рисуется); `ColorPickerFrame` передаёт
+  `this::headerFillWidth` (левый отступ `centerPanel` + ширина левой ячейки GridLayout; в
+  отстыкованном режиме — −1/fallback) и вызывает `headerPanel.repaint()` при `componentResized` и
+  в `applyDockLayout`.
+- Тесты: `PresentationSelfTest.testHeaderPanelLeftWidth` дополнен режимом supplier (500 px:
+  alpha 499>0, 500==0 на фоне и акцентной линии, правый край прозрачен); проверки палитры
+  (CARD_WIDTH 236, колонки, диапазон 170..220, narrow>360) остаются валидными. Итого 92 проверкиа
+  (22 Domain, 14 Data, 50 Presentation, 6 Guard). Документы: `AGENTS.md`, `README.md`, `BUILD.md`,
+  `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md` (MAC-18/MAC-19).
+
+Доработка 28.12.2026 (MAC-22; шапка над левой колонкой и поднятая правая колонка; сборка/self-test/GUI не запускались по просьбе пользователя):
+- `ColorPickerFrame`: root по-прежнему `BorderLayout` (CENTER `centerPanel`, SOUTH `statusBar`), но
+  шапка больше не в root NORTH. В пристыкованном режиме `centerPanel` — `GridLayout(1,2,HALF_GAP,0)`
+  без своего Border; `leftColumn` (BorderLayout) = NORTH `headerPanel` (высота 78, ширина на всю
+  левую ячейку 810) + CENTER `standPane` (`EmptyBorder(10,18,8,0)`), внутри `standDockHost`
+  (визуализация x=18, ширина 792, верх 88); `tablesPane` (`EmptyBorder(10,0,8,18)`) с
+  `tablesPanel` (ширина 792, x=824, верх 10 px — правая колонка поднялась на 78 px, пустой полосы
+  сверху нет). В компактном режиме `centerPanel` — BorderLayout: NORTH `headerPanel` на всю ширину
+  окна, CENTER `tablesPane` с `EmptyBorder(10,18,8,18)` (таблицы 792, верх 88, контент 828×~1051).
+  Новые поля `leftColumn`/`standPane`/`tablesPane`, методы `buildDockedTree()`/`buildCompactTree()`
+  (вызываются из конструктора до `pack()` и из `applyDockLayout`), константы
+  `COLUMN_SIDE_INSET_TOTAL=36`/`COLUMN_SIDE_INSET=18`/`COLUMN_TOP_INSET=10`/`COLUMN_BOTTOM_INSET=8`;
+  чистый `public static int dockedContentHeight(tablesHeight, headerHeight, standPreferredHeight,
+  statusHeight, verticalInset) = statusHeight + verticalInset + max(tablesHeight,
+  headerHeight + standPreferredHeight)`; `computeContentSizes`/`enforceMinimumSizeFromLayout`
+  используют его для пристыкованного режима (compact — `headerHeight + 18 + tablesHeight + status`);
+  `headerFillWidth()` в пристыкованном режиме возвращает `Integer.MAX_VALUE` (HeaderPanel зажимает
+  к ширине компонента 810), в отстыкованном — −1/fallback по бренду; шапка удаляется из старого
+  родителя при смене режима. Стартовые bounds/минимум/restore логика сохранены.
+- Фактические числа по формулам кода: `dockedContentWidth=36+14+2·max(792,480)=1634` (ячейка 810,
+  визуализация/таблицы 792), `dockedContentHeight=30+18+max(925, 78+420)=973` (окно с декорациями
+  ~1001; `StandDockHost.getPreferredSize().height` по коду ~420: панель 420 в OverlayLayout, полоса
+  кнопок ниже), `compactContentWidth=36+792=828`, `compactContentHeight=78+18+925+30=1051`
+  (окно ~1079). В тесте-хелпере используется фикстура standPref=452 (78+452=530).
+- Тесты: зарегистрирован `PresentationSelfTest` «ColorPickerFrame: docked content height puts
+  header above left pane only, right tables start at top» (`dockedContentHeight(925,78,452,30,18)=973`,
+  `(500,78,452,30,18)=578`, `(925,78,0,30,18)=973`, `(50,78,0,30,18)=126`); в
+  `testHeaderPanelLeftWidth` добавлена проверка `Integer.MAX_VALUE` (заливка и линия до x=1199).
+  Итого 92 проверкиа: 22 Domain, 14 Data, 50 Presentation, 6 ArchitectureGuard; ожидаемый запуск —
+  `SELF-TEST RESULT: PASS (92/92 tests)` (не запускался в сессии). Документы: `AGENTS.md`,
+  `README.md`, `ARCHITECTURE.md`, `BUILD.md`, `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md`
+  (MAC-22).
+
+Доработка 28.12.2026 (блок A — адаптивное сжатие; ветка `agent/2026-12-28-responsive-themes`):
+- Чистая политика `presentation.controller.ColorPickerLayoutState` (без Swing): `widths(docked, contentW)` — docked 1634→ячейки 810/810, 1200→tables 792/view 358, 1031→tables 792/view 189, 1030→tables 791, 900→661, 809/808→570/569, 569→330 (левая ячейка 207, view 189); compact 828→792, 827→791, 366→330; минимум ширины окна 569 docked / 366 compact. Пороги режимов карточки «Цвет»: FULL ≥792, NO_DETAILS 570..791, HEX_ONLY <570. Фолбэк = `tablesWidth < 792 || availableH < fullH`; кнопки плашки `n = палитра + назначение(если SHOW_ASSIGNMENT) + детали(если mode != FULL)`, метрики `buttonW=floor((tablesWidth−24−8·(n−1))/n)`, высота 24..40 и шрифт 9..13 от базы 380×40/13, `pagerH=16+buttonH`; `fullH` (карточки+зазоры 4), `visibleH` (фолбэк: цвет+список+плашка+8; детали: плашка), `floorH` (деградированное состояние; для FULL — цвет+список+плашка без деталей+8), `requiredContentH/requiredFullContentH/minContentH` (docked `status+18+max(..., header+189)`, compact `header+18+...+status`). Детали открываются только при `fallback && mode != FULL`.
+- Замер высот без побочных эффектов: `ColorTablesPanel.measureHeights(width)` по всем карточкам (скрытые тоже), `FULL_WIDTH=792`, `MIN_WIDTH=330`, preferred width max(792,…), минимум 330; `preferredHeightForWidth` у карточек (`SelectedColorsCard`/`AssignmentCard` — временный размер и layout самой карточки; `PaletteCard` — формула колонок; `ColorPickerCard` — по режиму).
+- `ColorPickerCard.setMode(Mode)` идемпотентно меняет layout/видимость без пересоздания полей/пикеров: FULL 792×272 (hex 300 + rect + EAST 212), NO_DETAILS 570×~269 (заголовок/подзаголовок, hex, rect; controls и EAST скрыты), HEX_ONLY 330×224 (только hex по центру в GridBag-обёртке); `Preferred/MinimumSize` зависят от режима.
+- Плашка `FallbackButtonsPanel` (в колонке последней) на полупрозрачных `TranslucentButton` (AlphaComposite по токенам, состояния normal/hover/pressed/active/disabled, масштабируемые метрики, ellipsis по FontMetrics, клик/мышь+Space/Enter, active сильнее normal).
+- Окна карточек: `CardWindowHost` — одно немодальное `JDialog` на карточку (`Цвет`, `Палитра проекта`, `Назначение цветов окон 1–44`), внешние поля 12 px, карточка ровно 792 px и высота по раскладке на 792 (палитра 10×3 ряда ~187 px), `DO_NOTHING_ON_CLOSE`→hide без dispose, один путь `setOpen/toggle/closeRequested` с колбэком активности, `dispose` только при закрытии главного окна; дубликаты синхронизируются в `ColorPickerFrame.syncCardWindows` (цвет/HSV, палитра→`onPaletteColorPicked`, назначение 44 плиток, клик 3D подсвечивает плитку в основной и диалоговой карточках).
+- Главное окно: `DockedColumnsLayout` (ячейки из политики, preferred 1634, минимум 569), `StandRenderPanel.MIN_SIDE=189` (5 см), шапка адаптивна (<260 только BrandMark, <450 короткий `MAC STUDIO`, <720 без подзаголовка, высота 78), `SelectedColorsCard` при ширине <430 переводит заголовок и «Очистить список» в две строки. `ColorPickerFrame.updateResponsiveLayout(contentChanged)` применяет видимость карточек/плашки/окон, метрики, active кнопок, минимум `minContentW/minContentH` и рост при `contentChanged` (предыдущий полный режим + ширина ≥792 → `requiredFullContentH`, иначе `requiredContentH`), без роста на старте/ресайзе; старт восстанавливает сохранённые сжатые границы с адаптивным минимумом по фактической ширине; dock↔undock сохраняет фактический размер docked в `dockedWindowBounds`. Старый `enforceMinimumSizeFromLayout`/`syncRootToWindowWidth` удалены.
+- Тесты: `PresentationSelfTest` +10 проверок (политика ширин/фолбэка/метрик, высоты/детали, замеры, режимы карточки, плашка, хосты, docked layout/min side, адаптивные шапки, синхронизация диалогов, границы ±1 и рост); итог `SELF-TEST RESULT: PASS (102/102 tests)` (22 Domain, 14 Data, 60 Presentation, 6 Guard). Документы и ручные GUI-пункты: `README.md`, `ARCHITECTURE.md`, `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md` (BUG-A-01 — принято, раздел багхунтинга A).
+
+## 10. Темы UI + 3D (блок B, 29.12.2026)
+
+- **Дефолт — `wildberries`** (`assets/themes/wildberries.properties`), встроенная `dark` —
+  прежняя схема 1:1 (`assets/themes/dark.properties`); каталог `assets/themes/catalog.txt`
+  (`wildberries`, `dark`). Все цвета UI/3D — только из токенов темы (`MacStudio.<name>Color`
+  и `MacStudio.render.<name>`); хардкоды палитры в presentation запрещены, алгоритмические
+  белые/чёрные alpha-тени/блики и радужная HSV-математика допустимы. Fallback-константы
+  `UiTheme` равны WB (headless/до `apply`).
+- **Роли темы.** Домен: `ThemeModel` (id/displayName/упорядоченная Map), `ThemeCatalogModel`
+  (темы + предупреждения), порты `ThemeSource.loadCatalog()` и `ThemeRepository` (load/save id),
+  `ThemeException`. Данные: `PropertiesThemeSource` (UTF-8 `.properties`, проверка `@baseTheme`,
+  стандартных ключей, `MacStudio.*Color`, render-троек; битый/отсутствующий файл и плохой id →
+  предупреждение и пропуск, каталог недоступен → пустой + предупреждение) и
+  `PreferencesThemeRepository` (узел `macstudio/colorpicker/theme`, ключ `themeId`). Presentation:
+  `ThemeController` (только EDT для UI; `themes/currentTheme/currentSceneTheme/warnings`,
+  `addListener/removeListener`, `switchTheme`, `applyStartup`, `resolvePosterTheme`; без консоли и
+  static mutable), `UiTheme` (геттеры токенов из `UIManager` с WB-fallback, `hex/iconResource`,
+  `apply`/`applyFallback`, без mutable static), `SceneTheme` (17 троек float, `parse/defaults`,
+  defensive copy), `ThemeAware.applyTheme()` и `ThemeRefresh.apply(root)` (один рекурсивный проход,
+  без static state).
+- **Правила применения.** `UiTheme.apply`: pre-validation цветов (раскрытие `@переменных` и
+  `FlatLaf.parseDefaultsValue` до setup — ошибки не пишут лог FlatLaf в stderr), затем
+  `FlatPropertiesLaf` получает только UI-часть (`@baseTheme`, переменные, стандартные ключи и
+  `MacStudio.*Color`, **не** `MacStudio.render.*` и **не** `MacStudio.iconResource`), после setup —
+  нецветные дуги/инсеты/шрифты, декорации окон и `MacStudio.iconResource`; проверка обязательных
+  цветов через `UIManager.getColor`. `applyFallback()` = `FlatDarkLaf` + WB-токены/геометрия.
+  Старт GUI: валидный `--theme` → Preferences → `wildberries` → первая валидная → fallback; при
+  ошибке текущая тема/Preferences сохраняются, LAF откатывается, предупреждение возвращается
+  вызывающему (контроллер не печатает; печатают только app/CLI). Успешный явный выбор сохраняется.
+  Постеры игнорируют Preferences (`--theme` или WB). CLI: `--theme id`, `--theme=id`; пустой или
+  пропущенный id — ошибка CLI.
+- **Рантайм-обновление.** Компоненты с кэшем/HTML/тултипами/явными `setForeground/setBorder`
+  реализуют `ThemeAware` и переустанавливают токены (`HeaderPanel`, `StatusBarPanel`, `CardPanel`,
+  `ColorPickerCard`, `PaletteCard`, `SelectedColorsCard`, `AssignmentCard`, `ColorSlot`,
+  `StandControlsBar`, `BrandMark`, `AccentButton`, `RoundButton`, `PillLabel`, `TranslucentButton`);
+  читающие токены только в `paintComponent` перерисовываются автоматически. `AccentButton`,
+  `RoundButton`, `PillLabel` не хранят готовых `Color` (поставщики/токены, чтение в paint/applyTheme).
+  `ColorPickerFrame.applyThemeAndRefresh()` обновляет дерево (`updateComponentTreeUI(this)` и все
+  owned-окна), сбрасывает фоны корневых панелей на `bgDeep`, обновляет `ThemeRefresh`, иконки
+  frame/диалогов, вызывает `standDockHost.applyThemeAndRefresh(scene)` и `updateResponsiveLayout(true)`
+  (пересчёт раскладки как `contentChanged`), подписан на `ThemeController` и отписывается в
+  `windowClosed`. `CardWindowHost` обновляет содержимое/иконку и сохраняет синхронизацию дубликатов.
+- **Иконка.** `AppIconFactory.createAppIcon(size)`/`createWindowIcons()` берут `UiTheme.iconResource()`
+  (`/assets/app_icon.png` dark, `/assets/app_icon_wb.png` WB), при отсутствии/ошибке ресурса —
+  векторная иконка из текущих токенов `pink/purple/cyan/ice/onAccent` без падения; `BrandMark`
+  перегенерирует кэш в `applyTheme`, окна/диалоги обновляют `setIconImages`.
+- **3D.** `SceneTheme.parse` валидирует тройки (`Locale.ROOT`, конечные неотрицательные);
+  `StandShaders` использует uniforms (`uMetalBase…`, `uBgInner/uBgOuter/uBgGlow`), старых цветовых
+  литералов нет; `StandSceneRenderer` выставляет uniforms каждый кадр; `SetTheme` на GL-потоке
+  обновляет renderer и ставит `dirty=true` (перерисовка в остановке и после возврата из свёрнутого
+  окна); начальная тема передаётся движку/панели/хосту конструктором (первый кадр не тёмный).
+  `StandRenderPanel`/`StandDockHost` не входят в `ThemeAware` — только явный
+  `applyTheme(SceneTheme)`/`applyThemeAndRefresh(scene)`.
+- **Проверки и документы.** Итог `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data,
+  65 Presentation, 6 ArchitectureGuard); WB/dark постеры `Color check: 48/48 OK`,
+  `White clip check: OK`; эталоны старой схемы совпадают по хешам. Дефекты багхунта:
+  `BUG-B-01` (невалидный цвет UI-токена логировался FlatLaf в stderr — pre-validation до setup,
+  коммит `0684ce6`), `BUG-B-02` (guard ловил `System.out.` только с точкой — проверка текста
+  `System.out/err` без точки в комментариях, коммит `9865a36`). Подробности формата и инструкция
+  «Как добавить тему» — в `README.md` раздел 11, архитектура — `ARCHITECTURE.md` раздел 11,
+  проверки и ручные пункты — `TESTING.md` раздел 7 и `tools/mac_check.md` (раздел «Проверка тем»,
+  статус ручных пунктов «ждёт пользователя»), журнал — `docs/BUGS.md`.

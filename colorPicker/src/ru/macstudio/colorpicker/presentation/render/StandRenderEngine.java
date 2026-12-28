@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.render;
 
+import java.awt.EventQueue;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Queue;
@@ -12,12 +13,14 @@ import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
+import com.sun.jna.Function;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 
 /**
  * Движок визуализации. Потокобезопасны только send(), close(), start() и frameTimeMs();
@@ -51,10 +54,17 @@ public final class StandRenderEngine {
     private int[] frameA = new int[0];
     private int[] frameB = new int[0];
     private boolean flip;
+    private volatile long macAwtDelegate;
+    private SceneTheme theme;
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener) {
+        this(geometry, listener, SceneTheme.defaults());
+    }
+
+    public StandRenderEngine(StandGeometry geometry, StandEngineListener listener, SceneTheme theme) {
         this.geometry = Objects.requireNonNull(geometry, "geometry");
         this.listener = Objects.requireNonNull(listener, "listener");
+        this.theme = theme == null ? SceneTheme.defaults() : theme;
     }
 
     /** Запускает поток GL (демон). */
@@ -112,6 +122,7 @@ public final class StandRenderEngine {
         try {
             if (isMac()) {
                 Lwjgl3ApplicationConfiguration.useGlfwAsync();
+                EventQueue.invokeAndWait(() -> macAwtDelegate = currentAppDelegate());
             }
             Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
             config.setTitle("stand-render");
@@ -129,13 +140,54 @@ public final class StandRenderEngine {
         }
     }
 
+    private static final String OBJC_LIBRARY = "/usr/lib/libobjc.A.dylib";
+
+    /** macOS, только EDT: делегат NSApplication (объект AWT), который GLFW подменяет своим при glfwInit. */
+    private static long currentAppDelegate() {
+        Function msgSend = Function.getFunction(OBJC_LIBRARY, "objc_msgSend");
+        Function getClass = Function.getFunction(OBJC_LIBRARY, "objc_getClass");
+        Function selector = Function.getFunction(OBJC_LIBRARY, "sel_registerName");
+        long app = msgSend.invokeLong(new Object[]{getClass.invokeLong(new Object[]{"NSApplication"}),
+                selector.invokeLong(new Object[]{"sharedApplication"})});
+        long delegate = msgSend.invokeLong(new Object[]{app, selector.invokeLong(new Object[]{"delegate"})});
+        if (delegate != 0) {
+            msgSend.invokeLong(new Object[]{delegate, selector.invokeLong(new Object[]{"retain"})});
+        }
+        return delegate;
+    }
+
+    /** macOS, только EDT: вернуть делегат AWT после инициализации GLFW, иначе Cmd+Q закрывает только скрытое окно GLFW. */
+    private static void restoreAppDelegate(long delegate) {
+        Function msgSend = Function.getFunction(OBJC_LIBRARY, "objc_msgSend");
+        Function getClass = Function.getFunction(OBJC_LIBRARY, "objc_getClass");
+        Function selector = Function.getFunction(OBJC_LIBRARY, "sel_registerName");
+        long app = msgSend.invokeLong(new Object[]{getClass.invokeLong(new Object[]{"NSApplication"}),
+                selector.invokeLong(new Object[]{"sharedApplication"})});
+        msgSend.invokeLong(new Object[]{app, selector.invokeLong(new Object[]{"setDelegate:"}), delegate});
+        activateApp();
+    }
+
+    /** macOS, только EDT: вернуть фокус приложения после GLFW, иначе первый клик уходит на активацию окна. */
+    private static void activateApp() {
+        Function msgSend = Function.getFunction(OBJC_LIBRARY, "objc_msgSend");
+        Function getClass = Function.getFunction(OBJC_LIBRARY, "objc_getClass");
+        Function selector = Function.getFunction(OBJC_LIBRARY, "sel_registerName");
+        long app = msgSend.invokeLong(new Object[]{getClass.invokeLong(new Object[]{"NSApplication"}),
+                selector.invokeLong(new Object[]{"sharedApplication"})});
+        msgSend.invokeInt(new Object[]{app, selector.invokeLong(new Object[]{"activateIgnoringOtherApps:"}), 1});
+    }
+
     private final class GlListener implements ApplicationListener {
         @Override
         public void create() {
             Gdx.app.setApplicationLogger(new StandEngineLogger(listener));
             GL11.glDisable(GL11.GL_CULL_FACE);
-            renderer = new StandSceneRenderer(geometry);
+            renderer = new StandSceneRenderer(geometry, theme);
             renderer.setBloomEnabled(bloomEnabled);
+            if (macAwtDelegate != 0) {
+                final long delegate = macAwtDelegate;
+                EventQueue.invokeLater(() -> restoreAppDelegate(delegate));
+            }
             glReady.set(true);
             publishState();
         }
@@ -251,6 +303,12 @@ public final class StandRenderEngine {
             }
         } else if (command instanceof StandCommand.SetPalette set) {
             System.arraycopy(set.colors(), 0, palette, 0, Math.min(palette.length, set.colors().length));
+            dirty = true;
+        } else if (command instanceof StandCommand.SetTheme setTheme) {
+            theme = setTheme.theme() == null ? SceneTheme.defaults() : setTheme.theme();
+            if (renderer != null) {
+                renderer.setTheme(theme);
+            }
             dirty = true;
         } else if (command instanceof StandCommand.Pick pick) {
             int id = renderer == null ? 0 : renderer.pick(pick.x(), pick.y());

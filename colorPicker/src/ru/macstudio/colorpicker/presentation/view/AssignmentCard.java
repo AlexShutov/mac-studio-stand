@@ -3,13 +3,17 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
+import javax.swing.JComponent;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
@@ -18,6 +22,7 @@ import javax.swing.JPanel;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.CornerLabel;
@@ -28,11 +33,13 @@ import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
  * Карточка «Назначение цветов окнам 1–44»: плитки 4 групп по 11 окон и сводка цикла.
  * Обновляется из снимка контроллера при каждом изменении цикла.
  */
-public final class AssignmentCard extends CardPanel {
+public final class AssignmentCard extends CardPanel implements ThemeAware {
 
+    private final JLabel title;
     private final PillLabel cyclePill;
     private final JLabel assignmentSubtitle;
     private final List<WindowTile> windowTiles = new ArrayList<>();
+    private ColorPickerViewModel lastVm;
     private int selectedWindow = -1;
 
     public AssignmentCard(ColorPickerViewModel vm) {
@@ -46,17 +53,17 @@ public final class AssignmentCard extends CardPanel {
         JPanel titles = new JPanel();
         titles.setOpaque(false);
         titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel("Назначение цветов окнам 1–44");
+        title = new JLabel("Назначение цветов окнам 1–44");
         title.setFont(UiTheme.font(Font.BOLD, 15));
-        title.setForeground(UiTheme.TEXT);
+        title.setForeground(UiTheme.text());
         assignmentSubtitle = new JLabel("Цвета назначаются по кругу: окно N получает цвет с индексом (N − 1) mod M");
         assignmentSubtitle.setFont(UiTheme.font(Font.PLAIN, 12));
-        assignmentSubtitle.setForeground(UiTheme.TEXT_MUTED);
+        assignmentSubtitle.setForeground(UiTheme.textMuted());
         titles.add(title);
         titles.add(Box.createVerticalStrut(2));
         titles.add(assignmentSubtitle);
         header.add(titles, BorderLayout.WEST);
-        cyclePill = new PillLabel("Цикл: 1 цвет", UiTheme.CYAN, UiTheme.ICE);
+        cyclePill = new PillLabel("Цикл: 1 цвет", UiTheme::cyan, UiTheme::ice);
         JPanel pillWrap = new JPanel(new BorderLayout());
         pillWrap.setOpaque(false);
         pillWrap.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
@@ -65,7 +72,8 @@ public final class AssignmentCard extends CardPanel {
         inner.add(header, BorderLayout.NORTH);
 
         List<Assignment.Entry> initial = vm.assignment();
-        Color[] accents = {UiTheme.CYAN, UiTheme.PINK, UiTheme.CORAL, new Color(0x9678BE)};
+        @SuppressWarnings("unchecked")
+        Supplier<Color>[] accents = new Supplier[] {UiTheme::cyan, UiTheme::pink, UiTheme::coral, UiTheme::lavender};
         JPanel groups = new JPanel();
         groups.setOpaque(false);
         groups.setLayout(new BoxLayout(groups, BoxLayout.Y_AXIS));
@@ -100,8 +108,42 @@ public final class AssignmentCard extends CardPanel {
         update(vm);
     }
 
+    /** Высота карточки при заданной ширине: временный размер и раскладка без смены видимости. */
+    public int preferredHeightForWidth(int width) {
+        Dimension old = getSize();
+        setSize(Math.max(1, width), Math.max(100, old.height > 0 ? old.height : 600));
+        try {
+            layoutTree(this);
+            return getPreferredSize().height;
+        } finally {
+            setSize(old);
+        }
+    }
+
+    private static void layoutTree(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) {
+            if (child instanceof Container nested) {
+                layoutTree(nested);
+            }
+        }
+    }
+
+    /** Переустановка подписей, пилюли и плиток под текущие токены темы. */
+    public void applyTheme() {
+        title.setForeground(UiTheme.text());
+        assignmentSubtitle.setForeground(UiTheme.textMuted());
+        if (lastVm != null) {
+            update(lastVm);
+        } else {
+            cyclePill.set("Цикл: 1 цвет", UiTheme::cyan, UiTheme::ice);
+        }
+        repaint();
+    }
+
     /** Обновление плиток 44 окон и сводки цикла по снимку контроллера. */
     public void update(ColorPickerViewModel vm) {
+        lastVm = vm;
         List<Assignment.Entry> entries = vm.assignment();
         boolean fallback = vm.fallbackCycle();
         for (int i = 0; i < windowTiles.size() && i < entries.size(); i++) {
@@ -109,10 +151,10 @@ public final class AssignmentCard extends CardPanel {
         }
         int m = vm.cycleLength();
         if (fallback) {
-            cyclePill.set("Резерв: роль «Нижняя подсветка»", UiTheme.CORAL, Color.WHITE);
+            cyclePill.set("Резерв: роль «Нижняя подсветка»", UiTheme::coral, UiTheme::onAccent);
             assignmentSubtitle.setText("Список пуст → цвет роли «Нижняя подсветка» для всех 44 окон");
         } else {
-            cyclePill.set("Цикл: " + m + " " + RussianPlural.colorsWord(m) + " · 44 окна", UiTheme.CYAN, UiTheme.ICE);
+            cyclePill.set("Цикл: " + m + " " + RussianPlural.colorsWord(m) + " · 44 окна", UiTheme::cyan, UiTheme::ice);
             assignmentSubtitle.setText("Цвета назначаются по кругу: окно N получает цвет с индексом (N − 1) mod " + m
                     + " (порядок — как в списке)");
         }
@@ -132,7 +174,7 @@ public final class AssignmentCard extends CardPanel {
             }
         }
         if (target != null) {
-            target.scrollRectToVisible(target.getBounds());
+            target.scrollRectToVisible(new Rectangle(0, 0, target.getWidth(), target.getHeight()));
         }
         repaint();
     }

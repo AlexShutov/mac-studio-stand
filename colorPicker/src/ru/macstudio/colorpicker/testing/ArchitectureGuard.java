@@ -42,7 +42,8 @@ public final class ArchitectureGuard extends TestSuite {
         test("architecture guard: one public top-level class per file, name matches file", this::checkSinglePublicClass);
         test("architecture guard: no wildcard imports", this::checkWildcardImports);
         test("architecture guard: no static services/singletons or mutable static state", this::checkStaticServices);
-        test("architecture guard: domain/data do not print to System.out/err", this::checkNoConsoleOutput);
+        test("architecture guard: no System.out/err text in domain/data/presentation (including comments)",
+                this::checkNoConsoleOutput);
         test("architecture guard: root package contains only ColorPickerApp", this::checkRootPackage);
     }
 
@@ -87,6 +88,31 @@ public final class ArchitectureGuard extends TestSuite {
         List<String> v = new ArrayList<>();
         collectConsoleViolations(sourceRoot, v);
         check(v.isEmpty(), "console output violations:\n" + String.join("\n", v));
+        Path fixture = null;
+        try {
+            fixture = Files.createTempDirectory("cp-guard-console-");
+            Path dir = fixture.resolve("presentation");
+            Files.createDirectories(dir);
+            Path file = dir.resolve("CommentOnly.java");
+            Files.writeString(file, "package x;\n// System.out и System.err в комментарии\npublic class CommentOnly {\n}\n",
+                    StandardCharsets.UTF_8);
+            List<String> fixtureViolations = new ArrayList<>();
+            collectConsoleViolations(fixture, fixtureViolations);
+            check(!fixtureViolations.isEmpty(),
+                    "presentation comment text System.out/err must be detected: " + fixtureViolations);
+        } catch (IOException ex) {
+            check(false, "cannot create guard console fixture: " + ex.getMessage());
+        } finally {
+            if (fixture != null) {
+                try {
+                    Path dir = fixture.resolve("presentation");
+                    Files.deleteIfExists(dir.resolve("CommentOnly.java"));
+                    Files.deleteIfExists(dir);
+                    Files.deleteIfExists(fixture);
+                } catch (IOException ignored) {
+                }
+            }
+        }
     }
 
     private void checkRootPackage() {
@@ -196,8 +222,8 @@ public final class ArchitectureGuard extends TestSuite {
                 continue;
             }
             String text = read(file);
-            if (text.contains("System.out.") || text.contains("System.err.")) {
-                v.add(rel + ": System.out/err in " + layer + " layer");
+            if (text.contains("System.out") || text.contains("System.err")) {
+                v.add(rel + ": System.out/err text in " + layer + " layer");
             }
         }
     }

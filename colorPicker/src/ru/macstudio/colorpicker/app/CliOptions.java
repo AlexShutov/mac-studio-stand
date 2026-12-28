@@ -3,12 +3,12 @@ package ru.macstudio.colorpicker.app;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Разбор аргументов: --test/--selftest, --example, --out, --stand-poster, --stand-spike, --test-geometry, --spacemouse-probe, --help. */
+/** Разбор аргументов: --test/--selftest, --example, --out, --theme, --stand-poster, --stand-spike, --test-geometry, --spacemouse-probe, --help. */
 public record CliOptions(boolean test, boolean example, boolean help, boolean standSpike, boolean testGeometry,
                          boolean posterNoBloom, boolean spaceMouseProbe, String spaceMouseSeconds,
                          String outArg, String posterPath, String posterSize,
                          String posterColors, String posterYaw, String posterPitch, String posterRoll,
-                         String posterZoom, String posterReport, List<String> errors) {
+                         String posterZoom, String posterReport, String themeArg, List<String> errors) {
 
     public CliOptions {
         spaceMouseSeconds = orNull(spaceMouseSeconds);
@@ -21,6 +21,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         posterRoll = orNull(posterRoll);
         posterZoom = orNull(posterZoom);
         posterReport = orNull(posterReport);
+        themeArg = orNull(themeArg);
         errors = errors == null ? List.of() : List.copyOf(errors);
     }
 
@@ -46,6 +47,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         String posterRoll = null;
         String posterZoom = null;
         String posterReport = null;
+        String themeArg = null;
         List<String> errors = new ArrayList<>();
         if (args != null) {
             for (int i = 0; i < args.length; i++) {
@@ -65,6 +67,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                     case "--roll" -> posterRoll = value(args, ++i, "--roll", errors);
                     case "--zoom" -> posterZoom = value(args, ++i, "--zoom", errors);
                     case "--report" -> posterReport = value(args, ++i, "--report", errors);
+                    case "--theme" -> themeArg = themeValue(args, ++i, errors);
                     case "--no-bloom" -> posterNoBloom = true;
                     case "--spacemouse-probe" -> {
                         spaceMouseProbe = true;
@@ -85,6 +88,13 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                             posterRoll = a.substring("--roll=".length());
                         } else if (a.startsWith("--zoom=")) {
                             posterZoom = a.substring("--zoom=".length());
+                        } else if (a.startsWith("--theme=")) {
+                            String id = a.substring("--theme=".length());
+                            if (id.isBlank()) {
+                                errors.add("Аргумент --theme= требует непустой id темы");
+                            } else {
+                                themeArg = id.trim();
+                            }
                         } else if (a.startsWith("--spacemouse-probe=")) {
                             spaceMouseProbe = true;
                             spaceMouseSeconds = a.substring("--spacemouse-probe=".length());
@@ -97,7 +107,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         }
         return new CliOptions(test, example, help, standSpike, testGeometry, posterNoBloom, spaceMouseProbe,
                 spaceMouseSeconds, outArg, posterPath, posterSize, posterColors, posterYaw, posterPitch,
-                posterRoll, posterZoom, posterReport, errors);
+                posterRoll, posterZoom, posterReport, themeArg, errors);
     }
 
     private static boolean isNumberToken(String token) {
@@ -117,6 +127,19 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
             }
         }
         return digit;
+    }
+
+    private static String themeValue(String[] args, int index, List<String> errors) {
+        if (index >= args.length) {
+            errors.add("Аргумент --theme требует значение");
+            return null;
+        }
+        String id = args[index];
+        if (id == null || id.isBlank() || id.startsWith("--")) {
+            errors.add("Аргумент --theme требует непустой id темы");
+            return null;
+        }
+        return id.trim();
     }
 
     private static String value(String[] args, int index, String option, List<String> errors) {

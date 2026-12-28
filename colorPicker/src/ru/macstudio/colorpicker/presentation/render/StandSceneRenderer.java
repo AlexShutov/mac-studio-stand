@@ -14,7 +14,9 @@ import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.StandLighting;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
+import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 
 /** Один кадр: тень → HDR-сцена → bloom → композит; ID-проход для кликов. Все методы — только в потоке GL. */
 public final class StandSceneRenderer {
@@ -51,9 +53,16 @@ public final class StandSceneRenderer {
     private final float[] emissive = new float[3 * StandGeometry.ID_COUNT];
     private IntBuffer pixels = BufferUtils.createIntBuffer(1);
     private float[] idViewProj;
+    private boolean tableVisible = true;
     private boolean bloomEnabled = true;
+    private SceneTheme theme;
 
     public StandSceneRenderer(StandGeometry geometry) {
+        this(geometry, SceneTheme.defaults());
+    }
+
+    public StandSceneRenderer(StandGeometry geometry, SceneTheme theme) {
+        this.theme = theme == null ? SceneTheme.defaults() : theme;
         boundsMin = geometry.boundsMin;
         boundsMax = geometry.boundsMax;
         center = StandCamera.center(boundsMin, boundsMax);
@@ -76,6 +85,15 @@ public final class StandSceneRenderer {
                 signCountUniform[i] = lighting.signCounts[i];
             }
         }
+    }
+
+    /** Смена темы: uniforms читаются каждый кадр, поэтому достаточно сохранить объект. */
+    public void setTheme(SceneTheme theme) {
+        this.theme = theme == null ? SceneTheme.defaults() : theme;
+    }
+
+    private static void setVec3(StandProgram program, String name, float[] v) {
+        program.set(name, v[0], v[1], v[2]);
     }
 
     /** Текстура 96×1 RGBA32F: точка контура (x,z) и наружная горизонтальная нормаль (nx,nz). */
@@ -144,6 +162,7 @@ public final class StandSceneRenderer {
         float baseDistance = StandCamera.fitDistance(boundsMin, boundsMax, FOV_DEG, aspect);
         float distance = Math.max(baseDistance * pose.zoomFactor(), sphere * 1.05f);
         float[] eye = StandCamera.eye(pose, center, distance);
+        tableVisible = eye[1] > StandOverlayMesh.TABLE_Y;
         float[] target = StandCamera.target(center, pose);
         float[] viewProj = StandCamera.viewProj(pose, center, distance, FOV_DEG, aspect);
         idViewProj = viewProj.clone();
@@ -194,9 +213,24 @@ public final class StandSceneRenderer {
         bindTexture(1, ribbonTex);
         sceneProgram.set("uRibbonTex", 1);
         sceneProgram.set("uRibbonY", ribbonY);
+        SceneTheme scene = theme;
+        setVec3(sceneProgram, "uMetalBase", scene.metalBase());
+        setVec3(sceneProgram, "uGraphiteAlbedo", scene.graphiteAlbedo());
+        setVec3(sceneProgram, "uGraphiteF0", scene.graphiteF0());
+        setVec3(sceneProgram, "uTableAlbedo", scene.tableAlbedo());
+        setVec3(sceneProgram, "uTableF0", scene.tableF0());
+        setVec3(sceneProgram, "uKeyLightColor", scene.keyLight());
+        setVec3(sceneProgram, "uFillLightColor", scene.fillLight());
+        setVec3(sceneProgram, "uRimLightColor", scene.rimLight());
+        setVec3(sceneProgram, "uEnvLow", scene.envLow());
+        setVec3(sceneProgram, "uEnvMid", scene.envMid());
+        setVec3(sceneProgram, "uEnvHigh", scene.envHigh());
+        setVec3(sceneProgram, "uSoftboxKey", scene.softboxKey());
+        setVec3(sceneProgram, "uSoftboxFill", scene.softboxFill());
+        setVec3(sceneProgram, "uSoftboxRim", scene.softboxRim());
         mesh.draw();
         overlay.drawRibbon();
-        if (eye[1] > StandOverlayMesh.TABLE_Y) {
+        if (tableVisible) {
             overlay.drawTable();
         }
 
@@ -237,6 +271,9 @@ public final class StandSceneRenderer {
         compositeProgram.set("uBloomB", 2);
         compositeProgram.set("uResolution", (float) w, (float) h);
         compositeProgram.set("uBloomStrength", bloomEnabled ? BLOOM_STRENGTH : 0f);
+        setVec3(compositeProgram, "uBgInner", scene.bgInner());
+        setVec3(compositeProgram, "uBgOuter", scene.bgOuter());
+        setVec3(compositeProgram, "uBgGlow", scene.bgGlow());
         renderTo(targets.finalFbo, w, h);
 
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
@@ -254,16 +291,35 @@ public final class StandSceneRenderer {
         readFrom(targets.idFbo, outIds);
     }
 
-    /** Какая часть видна в пикселе (x вправо, y вниз от верха кадра); 0 = фон. */
+    /**
+     * Какая часть видна в пикселе (x вправо, y вниз от верха кадра); 0 = фон.
+     * Окна и центральный знак имеют приоритет, иначе ищется ближайший знак в радиусе
+     * {@link StandRenderViewState#signPickRadius(int, int)} вокруг клика.
+     */
     public int pick(int x, int y) {
         drawIdPass();
         GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, targets.idFbo);
-        ByteBuffer one = BufferUtils.createByteBuffer(4);
-        int px = Math.max(0, Math.min(targets.width - 1, x));
-        int py = Math.max(0, Math.min(targets.height - 1, y));
-        GL11.glReadPixels(px, py, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, one);
+        int w = targets.width;
+        int h = targets.height;
+        int px = Math.max(0, Math.min(w - 1, x));
+        int py = Math.max(0, Math.min(h - 1, y));
+        int radius = StandRenderViewState.signPickRadius(w, h);
+        int x0 = Math.max(0, px - radius);
+        int y0 = Math.max(0, py - radius);
+        int x1 = Math.min(w - 1, px + radius);
+        int y1 = Math.min(h - 1, py + radius);
+        int rw = x1 - x0 + 1;
+        int rh = y1 - y0 + 1;
+        ByteBuffer buf = BufferUtils.createByteBuffer(rw * rh * 4);
+        GL11.glReadPixels(x0, y0, rw, rh, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
-        return one.get(0) & 0xFF;
+        int[] ids = new int[rw * rh];
+        for (int i = 0; i < ids.length; i++) {
+            ids[i] = buf.get(i * 4) & 0xFF;
+        }
+        int cx = px - x0;
+        int cy = py - y0;
+        return StandRenderViewState.nearbySignId(ids[cy * rw + cx], ids, rw, rh, cx, cy, radius);
     }
 
     public void dispose() {
@@ -297,6 +353,10 @@ public final class StandSceneRenderer {
         idProgram.use();
         idProgram.setMat4("uViewProj", idViewProj);
         mesh.draw();
+        overlay.drawRibbon();
+        if (tableVisible) {
+            overlay.drawTable();
+        }
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
     }
 

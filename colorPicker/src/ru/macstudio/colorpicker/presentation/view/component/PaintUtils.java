@@ -61,7 +61,7 @@ public final class PaintUtils {
 
     /** Чистая светло-синяя обводка выделенного свотча: одна рамка ~2.4 px без свечения и колец. */
     public static void paintSelectionOutline(Graphics2D g, double x, double y, double w, double h, double radius) {
-        g.setColor(UiTheme.ICE);
+        g.setColor(UiTheme.ice());
         g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(rr(x, y, w, h, radius));
     }

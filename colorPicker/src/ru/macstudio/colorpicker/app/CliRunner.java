@@ -12,6 +12,8 @@ import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
+import ru.macstudio.colorpicker.presentation.controller.ThemeController;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.testing.SelfTest;
 
 /**
@@ -22,12 +24,18 @@ public final class CliRunner {
     public static final String VERSION = "1.0";
 
     private final PaletteService paletteService;
+    private final ThemeController themeController;
 
     public CliRunner(PaletteService paletteService) {
+        this(paletteService, null);
+    }
+
+    public CliRunner(PaletteService paletteService, ThemeController themeController) {
         if (paletteService == null) {
             throw new IllegalArgumentException("Сервис палитры не задан");
         }
         this.paletteService = paletteService;
+        this.themeController = themeController;
     }
 
     /** Код выхода для CLI-режима; null означает обычный запуск GUI. */
@@ -50,7 +58,14 @@ public final class CliRunner {
             return writeExample(options.outArg(), out, err);
         }
         if (options.posterPath() != null) {
-            return new StandPosterRunner(paletteService).run(options, out, err);
+            SceneTheme sceneTheme = SceneTheme.defaults();
+            if (themeController != null) {
+                sceneTheme = themeController.resolvePosterTheme(options.themeArg());
+                for (String warning : themeController.warnings()) {
+                    err.println("Тема: " + warning);
+                }
+            }
+            return new StandPosterRunner(paletteService, sceneTheme).run(options, out, err);
         }
         if (options.spaceMouseProbe()) {
             return new SpaceMouseProbeRunner().run(options, out, err);
@@ -89,6 +104,8 @@ public final class CliRunner {
         out.println("  java -jar color-picker.jar --test          автономные проверки логики (без GUI)");
         out.println("  java -jar color-picker.jar --example       записать пример colors.example.json (5 ролей и 3 цвета цикла)");
         out.println("  java -jar color-picker.jar --out <путь>    сохранять в указанный .json или папку");
+        out.println("  java -jar color-picker.jar --theme <id>    тема интерфейса и 3D: wildberries (по умолчанию), dark");
+        out.println("  java -jar color-picker.jar --theme=<id>    то же в форме --theme=id");
         out.println("  java -jar color-picker.jar --stand-poster <png> [--size ШxВ] [--colors colors.json] [--yaw град]");
         out.println("      [--pitch град] [--roll град] [--zoom множитель] [--no-bloom] [--report файл]");
         out.println("                                             кадр рендера подставки без GUI (по умолчанию --size 1210x250, pitch 15, zoom 1)");

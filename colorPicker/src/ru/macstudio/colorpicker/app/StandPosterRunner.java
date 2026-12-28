@@ -33,13 +33,20 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.render.StandEngineListener;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 
 /** CLI-режим --stand-poster: кадры рендера в PNG и отчёт о цвете вырезов, без окна. */
 public final class StandPosterRunner {
     private final PaletteService paletteService;
+    private final SceneTheme sceneTheme;
 
     public StandPosterRunner(PaletteService paletteService) {
+        this(paletteService, SceneTheme.defaults());
+    }
+
+    public StandPosterRunner(PaletteService paletteService, SceneTheme sceneTheme) {
         this.paletteService = paletteService;
+        this.sceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
     }
 
     public int run(CliOptions options, PrintStream out, PrintStream err) {
@@ -48,7 +55,7 @@ public final class StandPosterRunner {
             int[] size = parseSize(options.posterSize());
             int[] palette = loadPalette(options);
             StandGeometry geometry = loadGeometry(options);
-            StandRenderEngine engine = new StandRenderEngine(geometry, listener);
+            StandRenderEngine engine = new StandRenderEngine(geometry, listener, sceneTheme);
             engine.setBloomEnabled(!options.posterNoBloom());
             if (!GraphicsEnvironment.isHeadless()) {
                 SwingUtilities.invokeAndWait(() -> Toolkit.getDefaultToolkit());

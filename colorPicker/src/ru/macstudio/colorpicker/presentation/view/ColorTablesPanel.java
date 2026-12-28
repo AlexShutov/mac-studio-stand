@@ -1,66 +1,59 @@
 package ru.macstudio.colorpicker.presentation.view;
 
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.LayoutManager;
-import java.awt.Rectangle;
 
 import javax.swing.JPanel;
-import javax.swing.Scrollable;
 
 /**
- * Колонка таблиц цветов внутри прокрутки: ширина карточек следует ширине вьюпорта
- * (палитра под списком — той же ширины, что и список), но не уже минимальной ширины
- * карточки «Цвет» (792 px) — при меньшем вьюпорте включается горизонтальная прокрутка.
- * Высота вьюпорта предпочтительная — компактная (600 px), чтобы окно могло уменьшаться
- * по высоте, а лишние карточки прокручивались.
+ * Колонка таблиц цветов: полная ширина карточек 792 px, минимальная ширина 330 px.
+ * Высота — сумма preferred-высот видимых карточек ({@code VerticalColumnLayout});
+ * замер высот ведётся по всем карточкам без изменения видимости.
  */
-public final class ColorTablesPanel extends JPanel implements Scrollable {
-    public static final int MIN_WIDTH = 792;
-    public static final int PREFERRED_VIEWPORT_HEIGHT = 600;
-    private static final int UNIT_INCREMENT = 18;
+public final class ColorTablesPanel extends JPanel {
+    public static final int FULL_WIDTH = 792;
+    public static final int MIN_WIDTH = 330;
 
     public ColorTablesPanel(LayoutManager layout) {
         super(layout);
         setOpaque(false);
     }
 
+    /** Высоты карточек [Цвет, Список, Палитра, Назначение] при ширине width (скрытые тоже измеряются). */
+    public int[] measureHeights(int width) {
+        ColorPickerCard color = null;
+        SelectedColorsCard selected = null;
+        PaletteCard palette = null;
+        AssignmentCard assignment = null;
+        for (Component child : getComponents()) {
+            if (child instanceof ColorPickerCard c && color == null) {
+                color = c;
+            } else if (child instanceof SelectedColorsCard s && selected == null) {
+                selected = s;
+            } else if (child instanceof PaletteCard p && palette == null) {
+                palette = p;
+            } else if (child instanceof AssignmentCard a && assignment == null) {
+                assignment = a;
+            }
+        }
+        int w = Math.max(1, width);
+        return new int[] {
+                color == null ? 0 : color.preferredHeightForWidth(w),
+                selected == null ? 0 : selected.preferredHeightForWidth(w),
+                palette == null ? 0 : palette.preferredHeightForWidth(w),
+                assignment == null ? 0 : assignment.preferredHeightForWidth(w)};
+    }
+
     @Override
     public Dimension getPreferredSize() {
         Dimension base = super.getPreferredSize();
-        return new Dimension(Math.max(MIN_WIDTH, base.width), base.height);
+        return new Dimension(Math.max(FULL_WIDTH, base.width), base.height);
     }
 
     @Override
     public Dimension getMinimumSize() {
         Dimension base = super.getMinimumSize();
-        return new Dimension(Math.max(MIN_WIDTH, base.width), base.height);
-    }
-
-    @Override
-    public Dimension getPreferredScrollableViewportSize() {
-        return new Dimension(MIN_WIDTH, PREFERRED_VIEWPORT_HEIGHT);
-    }
-
-    @Override
-    public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
-        return UNIT_INCREMENT;
-    }
-
-    @Override
-    public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
-        return Math.max(UNIT_INCREMENT, visibleRect.height - UNIT_INCREMENT);
-    }
-
-    @Override
-    public boolean getScrollableTracksViewportWidth() {
-        if (getParent() == null) {
-            return false;
-        }
-        return getParent().getWidth() >= getPreferredSize().width;
-    }
-
-    @Override
-    public boolean getScrollableTracksViewportHeight() {
-        return false;
+        return new Dimension(MIN_WIDTH, base.height);
     }
 }

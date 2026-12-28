@@ -1,16 +1,24 @@
 package ru.macstudio.colorpicker.testing;
 
 import java.awt.Color;
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,15 +26,27 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.Optional;
+import java.util.Properties;
 
 import javax.swing.JComponent;
+import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 
+import ru.macstudio.colorpicker.app.CliOptions;
 import ru.macstudio.colorpicker.data.json.Json;
+import ru.macstudio.colorpicker.domain.model.StandGeometry;
+import ru.macstudio.colorpicker.domain.exception.ThemeException;
+import ru.macstudio.colorpicker.domain.model.ThemeCatalogModel;
+import ru.macstudio.colorpicker.domain.model.ThemeModel;
+import ru.macstudio.colorpicker.domain.port.ThemeRepository;
+import ru.macstudio.colorpicker.domain.port.ThemeSource;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
@@ -44,29 +64,53 @@ import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.controller.ColorInputParser;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.controller.SpaceMouseMapper;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
+import ru.macstudio.colorpicker.presentation.render.StandShaders;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
+import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.ThemeController;
+import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
+import ru.macstudio.colorpicker.presentation.render.StandShaders;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
+import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.AppIconFactory;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
+import ru.macstudio.colorpicker.presentation.view.BrandMark;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
+import ru.macstudio.colorpicker.presentation.view.CardWindowHost;
+import ru.macstudio.colorpicker.presentation.view.DockedColumnsLayout;
+import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
+import ru.macstudio.colorpicker.presentation.view.StatusBarPanel;
+import ru.macstudio.colorpicker.presentation.view.ColorTablesPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
+import ru.macstudio.colorpicker.presentation.view.FallbackButtonsPanel;
+import ru.macstudio.colorpicker.presentation.view.StandRenderPanel;
+import ru.macstudio.colorpicker.presentation.view.HeaderPanel;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
 import ru.macstudio.colorpicker.presentation.view.StandDockHost;
 import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
+import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
+import ru.macstudio.colorpicker.presentation.view.component.PillLabel;
 import ru.macstudio.colorpicker.presentation.view.component.CapacityOrientationStrategy;
+import ru.macstudio.colorpicker.presentation.view.component.ClickGesture;
 import ru.macstudio.colorpicker.presentation.view.component.ColorGridContainer;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
@@ -79,7 +123,10 @@ import ru.macstudio.colorpicker.presentation.view.component.MainColorsContainer;
 import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
+import ru.macstudio.colorpicker.presentation.view.component.TranslucentButton;
 import ru.macstudio.colorpicker.presentation.view.component.WidthColumnsStrategy;
+import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
+import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /** Проверки слоя представления без Swing-окна: контроллер+фейковая view, парсеры, отрисовка, раскладка. */
@@ -96,7 +143,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("MainColorsContainer: wide 2 cols x 3 rows 136x152, vertical 1 col x 5 rows 64x260, role slots/glyphs/clicks", this::testMainColorsContainerOrientations);
         test("environment: adaptive coordinator wide<->vertical threshold, no oscillation, bounds, wrap height", this::testCoordinatorAdaptiveOrientation);
         test("SelectedColorsCard: hosts 5 role slots + sequence with 19 px gap, adaptive orientation, wrap height", this::testSelectedColorsCardIntegration);
-        test("palette strip: 3 swatches (206 px) baseline, columns follow width (12 at 792), swatch 54 px", this::testPaletteStripWidth);
+        test("HeaderPanel: left brand width fallback / fixed fill width via supplier, right side transparent", this::testHeaderPanelLeftWidth);
+        test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("assignment card selection: window click selects slot + highlights tile, sign/background clears, scrolls into viewport", this::testAssignmentWindowSelection);
@@ -122,10 +170,42 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
-        test("stand view state: palette, click targets incl. fallback, describe", this::testStandViewState);
+        test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
+        test("stand sign hit area: nearby sign within radius including glyph holes/around, windows/center sign priority", this::testStandSignHitArea);
+        test("stand view state: wheel zoom keeps Windows notch step and precise trackpad fractions", this::testWheelZoom);
+        test("ColorSlot keyboard: Backspace and Delete both remove a secondary slot, main slot has no remove", this::testSecondarySlotBackspaceRemove);
+        test("ClickGesture: trackpad jitter within 4 px still clicks, larger move/outside/right button do not", this::testClickGesture);
+        test("ColorSlot/PaletteSwatch click works with press/release jitter (macOS mouseClicked not needed)",
+                this::testClickJitterSlots);
+        test("layout state: widths table, modes, fallback and button metrics at threshold widths", this::testLayoutStateWidthsFallbackButtons);
+        test("layout state: height fallback floorH < fullH, details open/close, SHOW_ASSIGNMENT=false", this::testLayoutStateHeightDetails);
+        test("tables measurement: preferred heights at width without visibility changes or tables preferred size", this::testTablesMeasureHeights);
+        test("ColorPickerCard modes: FULL/NO_DETAILS/HEX_ONLY sizes, visibility, clicks and round-trip", this::testPickerCardModes);
+        test("fallback plaque: button composition, metrics, active, clicks, ellipsis and translucent paint", this::testFallbackButtons);
+        test("card window host: fixed 792 card width, heights, toggle/setOpen idempotent and open callbacks", this::testCardWindowHost);
+        test("docked columns layout: policy widths, full preferred 1634 and min 569; stand panel min side 189", this::testDockedColumnsAndStandMin);
+        test("responsive header and selected card header rows: 207/348/366/810 and narrow 330", this::testResponsiveHeaderAndSelectedCard);
+        test("dialog card duplicates sync color/HSV/palette/assignment from view-model", this::testDialogCardSync);
+        test("layout boundaries ±1 px: modes, fallback, buttons switch once; height threshold and growth in fallback", this::testLayoutBoundariesAndGrowth);
+        test("ui theme facade: WB fallback, apply/FlatLaf functions, tokens/HTML/pixels, missing key ThemeException", this::testUiThemeFacadeAndThemeApply);
+        test("SceneTheme parse defaults/dark/WB/invalid, shader uniforms replace old constants, renderer/panel/host API", this::testSceneThemeAndShaders);
+        test("ThemeController priority/refusals/switch/poster plus CLI --theme parsing, stdout/stderr empty", this::testThemeControllerCliAndPoster);
+        test("theme refresh: recursive ThemeRefresh updates pixels/HTML/tooltips/buttons, icon theme swap and vector fallback",
+                this::testThemeRefreshRuntimeAndIcon);
+        test("fallback theme compatibility: WB plaque, translucent buttons, fallback cards and CardWindowHost refresh/sync",
+                this::testFallbackAndCardHostThemes);
+        test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
+        test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
+        test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
+        test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
+        test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
+        test("stand grab: first drag stops auto-rotation and orbits immediately", this::testStandGrabStopsRotation);
+        test("ColorPickerFrame: remembered screen id selects its screen, unknown falls back to default", this::testScreenIndex);
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
+        test("stand shader: ribbon lights inner bottom in cavity (through slit) and exterior slit/table",
+                this::testRibbonInnerBottomShader);
         test("spacemouse mapper: deadzone, linear curve, smoothing/dt cap, stale zero, Orca axes and pose manipulation",
                 this::testSpaceMouseMapper);
     }
@@ -141,8 +221,8 @@ public final class PresentationSelfTest extends TestSuite {
         eq(ColorSlot.SMALL_H, ColorSlot.MAIN_H, "main height equals 44");
         eq(19, ColorSequence.MAIN_TO_LIST_GAP, "0.5 cm at 96 dpi is 19 px");
         eq(19, ColorSequence.cmToPx(0.5), "cm to px converter");
-        eq(8, ColorSequence.HGAP, "sequence horizontal gap");
-        eq(10, ColorSequence.VGAP, "sequence vertical gap");
+        eq(4, ColorSequence.HGAP, "sequence horizontal gap 4 px");
+        eq(6, ColorSequence.VGAP, "sequence vertical gap 6 px");
 
         AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
         ColorSequence sequence = new ColorSequence();
@@ -259,8 +339,8 @@ public final class PresentationSelfTest extends TestSuite {
         eq(11, sequence.columnsForWidth(800), "sequence width strategy at 800 -> 11 columns");
         eq(sequence.contentHeightForWidth(800), sequence.getPreferredSize().height,
                 "sequence height from shared grid template");
-        eq(2 * ColorSlot.SMALL_H + ColorGridContainer.VGAP, sequence.contentHeightForWidth(800),
-                "13 slots at 11 columns -> 2 rows wrap height 98");
+        eq(2 * ColorSlot.SMALL_H + ColorSequence.VGAP, sequence.contentHeightForWidth(800),
+                "13 slots at 11 columns -> 2 rows wrap height 94 (44+44+6)");
         for (ColorSlot slot : sequence.getSlots()) {
             eq(ColorSlot.SMALL_W, slot.getPreferredSize().width, "shared grid slot width 64");
             eq(ColorSlot.SMALL_H, slot.getPreferredSize().height, "shared grid slot height 44");
@@ -416,7 +496,7 @@ public final class PresentationSelfTest extends TestSuite {
         eq(64, CapacityOrientationStrategy.VERTICAL_MAIN_WIDTH, "policy vertical main width 64");
         eq(19, CapacityOrientationStrategy.MAIN_TO_LIST_GAP, "policy main-to-list gap 19");
         CapacityOrientationStrategy policy = new CapacityOrientationStrategy();
-        // contentWidth 800 -> availableWide = 800-136-19=645 -> colsWide=(645+8)/72=9
+        // contentWidth 800 -> availableWide = 800-136-19=645 -> colsWide=(645+4)/68=9
         eq(9, CapacityOrientationStrategy.wideColumnsForContentWidth(800), "wide line capacity at 800 is 9");
         eq(10, CapacityOrientationStrategy.verticalColumnsForContentWidth(800),
                 "vertical line capacity at 800 is 10 (more width for secondary)");
@@ -466,7 +546,7 @@ public final class PresentationSelfTest extends TestSuite {
         eq(260, panel.contentHeightForWidth(800), "body height max(main 260, seq 44) = 260");
         eq(260, panel.getPreferredSize().height, "panel preferred height 260 in vertical");
         eq(0, sequence.getSlots().get(9).getY(), "empty slot last in vertical single row");
-        eq(9 * (64 + 8), sequence.getSlots().get(9).getX(), "empty slot last at column 9 of wider secondary");
+        eq(9 * (64 + 4), sequence.getSlots().get(9).getX(), "empty slot last at column 9 of wider secondary");
 
         // Детерминированное правило без осцилляции: повторные раскладки не меняют ориентацию.
         for (int repeat = 0; repeat < 6; repeat++) {
@@ -491,12 +571,12 @@ public final class PresentationSelfTest extends TestSuite {
         setSecondaryCount(sequence, empty, 3); // 4 slots
         panel.setSize(400, 260);
         layoutTree(panel);
-        // at 400 colsWide=(400-155+8)/72=3 -> 4 > 3 -> vertical
+        // at 400 colsWide=(400-155+4)/68=3 -> 4 > 3 -> vertical
         eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "width 400: 4 slots force vertical");
         eq(64, main.getWidth(), "width 400 vertical main width 64");
         panel.setSize(700, 152);
         layoutTree(panel);
-        // at 700 colsWide=(700-155+8)/72=7 -> 4 <= 7 -> wide
+        // at 700 colsWide=(700-155+4)/68=8 -> 4 <= 8 -> wide
         eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "width 700: 4 slots fit wide -> wide");
         eq(136, main.getWidth(), "width 700 wide main width 136");
 
@@ -505,17 +585,17 @@ public final class PresentationSelfTest extends TestSuite {
         panel.setSize(400, 400);
         layoutTree(panel);
         eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "31 slots narrow stay vertical (multi-row)");
-        // vertical at 400 -> seqW=400-64-19=317 -> cols=4 -> rows=8 -> 8*44+7*10=422
+        // vertical at 400 -> seqW=400-64-19=317 -> cols=(317+4)/68=4 -> rows=8 -> 8*44+7*6=394
         eq(4, CapacityOrientationStrategy.columnsForAvailable(400 - 64 - 19), "vertical capacity at 400 is 4");
-        eq(422, panel.contentHeightForWidth(400), "31 slots at width 400 wrap to 422 high body");
-        eq(422, sequence.getHeight(), "sequence height 422 after layout");
+        eq(394, panel.contentHeightForWidth(400), "31 slots at width 400 wrap to 394 high body");
+        eq(394, sequence.getHeight(), "sequence height 394 after layout");
         eq(260, main.getHeight(), "vertical main height 260 not clipped by taller sequence");
-        eq(422, panel.getPreferredSize().height, "panel wrap height follows taller secondary grid");
+        eq(394, panel.getPreferredSize().height, "panel wrap height follows taller secondary grid");
         panel.setSize(800, 280);
         layoutTree(panel);
         eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "31 slots wide still vertical");
-        eq(260, panel.contentHeightForWidth(800), "31 slots at 800: seq rows 4 (206) < main 260 -> body 260");
-        eq(206, sequence.getHeight(), "31 slots at 800 vertical sequence height 4 rows = 206");
+        eq(260, panel.contentHeightForWidth(800), "31 slots at 800: seq rows 4 (194) < main 260 -> body 260");
+        eq(194, sequence.getHeight(), "31 slots at 800 vertical sequence height 4 rows = 194");
     }
 
     private void testSelectedColorsCardIntegration() throws IOException {
@@ -559,7 +639,7 @@ public final class PresentationSelfTest extends TestSuite {
             check(main.slotFor(MainColorRole.BACKLIGHT).getColor().sameRgb(PALETTE_SERVICE.all().get(6)),
                     "BACKLIGHT slot unchanged by LAPLACIAN edit");
 
-            // Сужаем карточку: при 13 слотах и ширине 820 порог wide-строки 8 -> vertical, высота растёт.
+            // Сужаем карточку: при 13 слотах и ширине 820 (контент 792) порог wide-строки 9 -> vertical, высота растёт.
             card.setSize(820, 600);
             layoutTree(card);
             eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "narrow card switches roles to vertical");
@@ -584,6 +664,64 @@ public final class PresentationSelfTest extends TestSuite {
         }
     }
 
+    private void testHeaderPanelLeftWidth() {
+        HeaderPanel header = new HeaderPanel();
+        header.setSize(1200, 78);
+        BufferedImage img = new BufferedImage(1200, 78, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            header.paint(g);
+        } finally {
+            g.dispose();
+        }
+        check(alphaAt(img, 10, 40) > 0, "header paints background at left x=10");
+        check(alphaAt(img, 1190, 40) == 0, "header right side stays transparent at x=1190");
+        check(alphaAt(img, 10, 76) > 0, "accent line painted at left h-2");
+        check(alphaAt(img, 1190, 76) == 0, "accent line not painted at right h-2");
+        int rightmostPainted = -1;
+        for (int x = 1199; x >= 0; x--) {
+            if (alphaAt(img, x, 40) > 0) {
+                rightmostPainted = x;
+                break;
+            }
+        }
+        check(rightmostPainted > 0 && rightmostPainted < 900,
+                "header painted only in left brand width: " + rightmostPainted);
+
+        HeaderPanel fixed = new HeaderPanel(() -> 500);
+        fixed.setSize(1200, 78);
+        BufferedImage fixedImg = new BufferedImage(1200, 78, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fg = fixedImg.createGraphics();
+        try {
+            fixed.paint(fg);
+        } finally {
+            fg.dispose();
+        }
+        check(alphaAt(fixedImg, 499, 40) > 0, "header supplier fill paints background up to x=499");
+        check(alphaAt(fixedImg, 500, 40) == 0, "header supplier fill stops at x=500");
+        check(alphaAt(fixedImg, 10, 76) > 0, "header supplier fill paints accent line at left h-2");
+        check(alphaAt(fixedImg, 499, 76) > 0, "header supplier fill paints accent line up to x=499");
+        check(alphaAt(fixedImg, 500, 76) == 0, "header supplier fill accent line stops at x=500");
+        check(alphaAt(fixedImg, 1190, 40) == 0, "header supplier fill leaves right edge transparent");
+
+        HeaderPanel full = new HeaderPanel(() -> Integer.MAX_VALUE);
+        full.setSize(1200, 78);
+        BufferedImage fullImg = new BufferedImage(1200, 78, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fullG = fullImg.createGraphics();
+        try {
+            full.paint(fullG);
+        } finally {
+            fullG.dispose();
+        }
+        check(alphaAt(fullImg, 0, 40) > 0, "header max fill paints left edge");
+        check(alphaAt(fullImg, 1199, 40) > 0, "header max fill clamps to component width");
+        check(alphaAt(fullImg, 1199, 76) > 0, "header max fill paints accent line at right edge");
+    }
+
+    private static int alphaAt(BufferedImage img, int x, int y) {
+        return (img.getRGB(x, y) >>> 24) & 0xFF;
+    }
+
     private static <T> T findComponent(Container root, Class<T> type) {
         if (type.isInstance(root)) {
             return type.cast(root);
@@ -602,22 +740,34 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testPaletteStripWidth() {
-        eq(54, PaletteSwatch.SIZE, "palette swatch size");
-        eq(206, PaletteCard.CARD_WIDTH, "palette card narrow width = 3 swatches + gaps + padding + scrollbar");
+        eq(64, PaletteSwatch.WIDTH, "palette swatch width 64");
+        eq(44, PaletteSwatch.HEIGHT, "palette swatch height 44");
+        eq(64, ColorSlot.SMALL_W, "palette swatch width matches selected color slot");
+        eq(44, ColorSlot.SMALL_H, "palette swatch height matches selected color slot");
+        eq(236, PaletteCard.CARD_WIDTH, "palette card narrow width = 3 swatches 64 + gaps + padding + former scrollbar allowance");
         PaletteCard card = new PaletteCard(PALETTE_SERVICE.all());
-        eq(206, card.getPreferredSize().width, "palette card preferred width stays narrow baseline");
+        eq(236, card.getPreferredSize().width, "palette card preferred width stays narrow baseline 236");
         eq(24, PALETTE_SERVICE.all().size(), "24 presets in palette strip (4 themes)");
         check(card instanceof ColorPicker, "PaletteCard implements ColorPicker contract");
-        eq(3, PaletteCard.columnsFor(206), "narrow palette card has 3 columns");
-        eq(12, PaletteCard.columnsFor(792), "full-width palette 792 has 12 columns");
-        eq(13, PaletteCard.columnsFor(809), "full-width palette 809 has 13 columns");
+        eq(3, PaletteCard.columnsFor(236), "narrow palette card 236 has 3 columns");
+        eq(10, PaletteCard.columnsFor(792), "full-width palette 792 has 10 columns");
+        eq(11, PaletteCard.columnsFor(809), "full-width palette 809 has 11 columns");
         PaletteCard wide = new PaletteCard(PALETTE_SERVICE.all());
         wide.setSize(792, 100);
         java.awt.Dimension widePref = wide.getPreferredSize();
-        eq(206, widePref.width, "wide palette preferred width stays reference 206");
-        check(widePref.height >= 140 && widePref.height <= 220,
-                "wide palette height is compact 2 rows: " + widePref.height);
-        check(widePref.height < 300, "wide palette is much shorter than narrow 8-row strip");
+        eq(236, widePref.width, "wide palette preferred width stays reference 236");
+        eq(3, (24 + PaletteCard.columnsFor(792) - 1) / PaletteCard.columnsFor(792),
+                "24 presets at 792 (10 columns) wrap into 3 rows");
+        check(widePref.height >= 170 && widePref.height <= 220,
+                "wide palette height is compact 3 rows: " + widePref.height);
+        PaletteCard narrow = new PaletteCard(PALETTE_SERVICE.all());
+        narrow.setSize(PaletteCard.CARD_WIDTH, 100);
+        java.awt.Dimension narrowPref = narrow.getPreferredSize();
+        eq(8, (24 + PaletteCard.columnsFor(236) - 1) / PaletteCard.columnsFor(236),
+                "24 presets at narrow 236 (3 columns) wrap into 8 rows");
+        check(narrowPref.height > 360, "narrow palette 8 rows is taller than 360: " + narrowPref.height);
+        check(widePref.height < narrowPref.height,
+                "wide compact 3-row palette shorter than narrow 8-row: " + widePref.height + " < " + narrowPref.height);
     }
 
     private void testPaletteCardColorPicker() {
@@ -651,8 +801,8 @@ public final class PresentationSelfTest extends TestSuite {
             }
         }
         check(target != null, "B2 swatch present");
-        target.setSize(PaletteSwatch.SIZE, PaletteSwatch.SIZE);
-        dispatchClick(target, PaletteSwatch.SIZE / 2, PaletteSwatch.SIZE / 2);
+        target.setSize(PaletteSwatch.WIDTH, PaletteSwatch.HEIGHT);
+        dispatchClick(target, PaletteSwatch.WIDTH / 2, PaletteSwatch.HEIGHT / 2);
         eq(1, events[0], "palette swatch click emits one ColorPicker event");
         eq(b2, emitted[0], "emitted color is clicked palette preset");
         check(emittedHsv[0] != null && Math.abs(emittedHsv[0].saturation() - HsvColor.rgbToHsv(b2.r, b2.g, b2.b)[1]) < 1e-6f,
@@ -683,6 +833,383 @@ public final class PresentationSelfTest extends TestSuite {
         } finally {
             deleteTree(tmpDir(h));
         }
+    }
+
+    private void testWheelZoom() {
+        eq(0.15f, StandRenderViewState.wheelZoom(1).zoomLog(), "one notch up zooms in by 0.15");
+        eq(-0.3f, StandRenderViewState.wheelZoom(-2).zoomLog(), "two notches down zoom out");
+        check(!StandRenderEngine.hasMotion(StandRenderViewState.wheelZoom(0)), "zero rotation gives no motion");
+        check(Math.abs(StandRenderViewState.wheelZoom(0.25).zoomLog() - 0.0375f) < 1e-6f,
+                "precise trackpad rotation keeps fraction");
+    }
+
+    private void testSecondarySlotBackspaceRemove() {
+        int[] removed = {0};
+        ColorSlot slot = ColorSlot.secondary(0, 2, AppColor.rgb(10, 20, 30), () -> { }, () -> { }, () -> { },
+                () -> removed[0]++);
+        eq("remove", slot.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0)),
+                "Backspace is bound to remove on a secondary slot");
+        eq("remove", slot.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0)),
+                "Delete stays bound to remove on a secondary slot");
+        javax.swing.Action remove = slot.getActionMap().get("remove");
+        check(remove != null, "remove action exists");
+        remove.actionPerformed(null);
+        eq(1, removed[0], "remove action removes the secondary slot");
+        ColorSlot main = ColorSlot.main(MainColorRole.BACKLIGHT, AppColor.rgb(1, 2, 3), () -> { });
+        eq(null, main.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0)),
+                "main slot has no Backspace binding");
+        ColorSlot empty = ColorSlot.empty(() -> { }, () -> { }, () -> { });
+        eq(null, empty.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0)),
+                "empty slot has no Backspace binding");
+    }
+
+    private void testClickGesture() {
+        JPanel component = new JPanel();
+        component.setSize(100, 100);
+        ClickGesture gesture = new ClickGesture();
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+        eq(10, gesture.pressX(), "pressX remembers press point");
+        eq(10, gesture.pressY(), "pressY remembers press point");
+        check(gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 13, 12,
+                MouseEvent.BUTTON1, 0)), "trackpad jitter 3x2 px within 4 px still clicks");
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+        check(!gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 15, 10,
+                MouseEvent.BUTTON1, 0)), "5 px move is not a click");
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON3, MouseEvent.BUTTON3_DOWN_MASK));
+        check(!gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 10, 10,
+                MouseEvent.BUTTON3, 0)), "right button press/release is not a left click");
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+        check(gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 10, 10,
+                MouseEvent.BUTTON1, 0)), "release inside component at press point clicks");
+
+        gesture.pressed(mouseEvent(component, MouseEvent.MOUSE_PRESSED, 10, 10,
+                MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+        check(!gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 150, 150,
+                MouseEvent.BUTTON1, 0)), "release outside component does not click");
+        check(!gesture.released(mouseEvent(component, MouseEvent.MOUSE_RELEASED, 10, 10,
+                MouseEvent.BUTTON1, 0)), "release after failed release without new press does not click");
+    }
+
+    private void testClickJitterSlots() {
+        int[] selected = {0};
+        ColorSlot slot = ColorSlot.secondary(0, 1, PALETTE_SERVICE.all().get(0), () -> selected[0]++,
+                () -> { }, () -> { }, () -> { });
+        slot.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+        dispatchPressRelease(slot, 32, 22, 35, 23);
+        eq(1, selected[0], "secondary ColorSlot jitter 3x1 px selects");
+        dispatchPressRelease(slot, 32, 22, 45, 22);
+        eq(1, selected[0], "secondary ColorSlot 13 px move does not select");
+
+        int[] swatchClicks = {0};
+        PaletteSwatch swatch = new PaletteSwatch(PALETTE_SERVICE.all().get(0), () -> swatchClicks[0]++);
+        swatch.setSize(PaletteSwatch.WIDTH, PaletteSwatch.HEIGHT);
+        dispatchPressRelease(swatch, 20, 20, 22, 21);
+        eq(1, swatchClicks[0], "PaletteSwatch jitter 2x1 px clicks");
+        dispatchPressRelease(swatch, 20, 20, 20, 30);
+        eq(1, swatchClicks[0], "PaletteSwatch 10 px move does not click");
+
+        int[] commits = {0};
+        int[] cancels = {0};
+        ColorSlot pending = ColorSlot.empty(() -> { }, () -> commits[0]++, () -> cancels[0]++);
+        pending.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+        pending.setPending(true, PALETTE_SERVICE.all().get(0));
+        dispatchPressRelease(pending, 31, 22, 34, 22);
+        eq(1, commits[0], "pending slot activates by press point (left half at x=31)");
+        eq(0, cancels[0], "pending slot uses pressX, not release x=34 of right half");
+    }
+
+    private void testTablesMeasureHeights() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorTablesPanel col = new ColorTablesPanel(new VerticalColumnLayout(4));
+            ColorPickerCard color = new ColorPickerCard(h.controller);
+            SelectedColorsCard selected = new SelectedColorsCard(h.controller);
+            PaletteCard palette = new PaletteCard(PALETTE_SERVICE.all());
+            AssignmentCard assignment = new AssignmentCard(h.controller.viewModel());
+            col.add(color);
+            col.add(selected);
+            col.add(palette);
+            col.add(assignment);
+            col.setSize(792, 100);
+            boolean[] before = {color.isVisible(), selected.isVisible(), palette.isVisible(), assignment.isVisible(),
+                    col.isVisible()};
+            int[] heights792 = col.measureHeights(792);
+            eq(4, heights792.length, "measureHeights returns 4 heights");
+            boolean[] after = {color.isVisible(), selected.isVisible(), palette.isVisible(), assignment.isVisible(),
+                    col.isVisible()};
+            for (int i = 0; i < before.length; i++) {
+                eq(before[i], after[i], "visibility unchanged by measurement " + i);
+            }
+            check(heights792[0] >= 272, "color FULL height >= 272: " + heights792[0]);
+            eq(selected.preferredHeightForWidth(792), heights792[1], "selected height measured at width 792");
+            eq(palette.preferredHeightForWidth(792), heights792[2], "palette height measured at width 792");
+            eq(assignment.preferredHeightForWidth(792), heights792[3], "assignment height measured at width 792");
+            check(heights792[2] >= 170 && heights792[2] <= 220, "palette at 792 wraps into 3 rows: " + heights792[2]);
+
+            palette.setVisible(false);
+            int[] hiddenHeights = col.measureHeights(330);
+            check(!palette.isVisible(), "measurement keeps hidden palette hidden");
+            check(hiddenHeights[2] > heights792[2], "hidden palette still measured at 330 (more rows): "
+                    + hiddenHeights[2] + " > " + heights792[2]);
+            eq(palette.preferredHeightForWidth(330), hiddenHeights[2], "hidden palette height at 330");
+            palette.setVisible(true);
+
+            eq(ColorTablesPanel.FULL_WIDTH, 792, "tables full width constant 792");
+            eq(ColorTablesPanel.MIN_WIDTH, 330, "tables minimum width constant 330");
+            col.setSize(330, 100);
+            eq(792, col.getPreferredSize().width, "tables preferred width stays max(792, ...)");
+            eq(330, col.getMinimumSize().width, "tables minimum width is 330, not hardcoded 792");
+            int[] heights330 = col.measureHeights(330);
+            eq(palette.preferredHeightForWidth(330), heights330[2], "palette at 330 measured without tables preferred size");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testLayoutStateWidthsFallbackButtons() {
+        ColorPickerLayoutState.Widths w1634 = ColorPickerLayoutState.widths(true, 1634);
+        eq(810, w1634.leftCell(), "1634 left cell 810");
+        eq(810, w1634.rightCell(), "1634 right cell 810");
+        eq(792, w1634.tablesWidth(), "1634 tables 792");
+        eq(792, w1634.viewWidth(), "1634 view 792");
+        ColorPickerLayoutState.Result r1634 = ColorPickerLayoutState.solve(input(true, 1634, 1200));
+        eq(ColorPickerLayoutState.Mode.FULL, r1634.mode(), "1634 mode FULL");
+        check(!r1634.fallback(), "1634 no fallback");
+        ColorPickerLayoutState.Widths w1200 = ColorPickerLayoutState.widths(true, 1200);
+        eq(792, w1200.tablesWidth(), "1200 tables 792");
+        eq(358, w1200.viewWidth(), "1200 view 358");
+        ColorPickerLayoutState.Widths w1031 = ColorPickerLayoutState.widths(true, 1031);
+        eq(189, w1031.viewWidth(), "1031 view 189");
+        eq(792, w1031.tablesWidth(), "1031 tables 792");
+        ColorPickerLayoutState.Widths w1030 = ColorPickerLayoutState.widths(true, 1030);
+        eq(791, w1030.tablesWidth(), "1030 tables 791");
+        ColorPickerLayoutState.Result r1030 = ColorPickerLayoutState.solve(input(true, 1030, 1200));
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, r1030.mode(), "1030 mode NO_DETAILS");
+        check(r1030.fallback(), "1030 fallback true");
+        eq(3, r1030.buttons().count(), "1030 three buttons");
+        ColorPickerLayoutState.Widths w900 = ColorPickerLayoutState.widths(true, 900);
+        eq(661, w900.tablesWidth(), "900 tables 661");
+        ColorPickerLayoutState.Widths w809 = ColorPickerLayoutState.widths(true, 809);
+        eq(570, w809.tablesWidth(), "809 tables 570");
+        ColorPickerLayoutState.Widths w808 = ColorPickerLayoutState.widths(true, 808);
+        eq(569, w808.tablesWidth(), "808 tables 569");
+        ColorPickerLayoutState.Widths w800 = ColorPickerLayoutState.widths(true, 800);
+        eq(561, w800.tablesWidth(), "800 tables 561");
+        ColorPickerLayoutState.Result r800 = ColorPickerLayoutState.solve(input(true, 800, 1200));
+        eq(ColorPickerLayoutState.Mode.HEX_ONLY, r800.mode(), "800 mode HEX_ONLY");
+        ColorPickerLayoutState.Widths w569 = ColorPickerLayoutState.widths(true, 569);
+        eq(330, w569.tablesWidth(), "569 tables 330");
+        eq(207, w569.leftCell(), "569 left cell 207");
+        eq(189, w569.viewWidth(), "569 view 189");
+        ColorPickerLayoutState.Widths wCompact828 = ColorPickerLayoutState.widths(false, 828);
+        eq(792, wCompact828.tablesWidth(), "compact 828 tables 792");
+        ColorPickerLayoutState.Widths wCompact827 = ColorPickerLayoutState.widths(false, 827);
+        eq(791, wCompact827.tablesWidth(), "compact 827 tables 791");
+        ColorPickerLayoutState.Widths wCompact366 = ColorPickerLayoutState.widths(false, 366);
+        eq(330, wCompact366.tablesWidth(), "compact 366 tables 330");
+
+        ColorPickerLayoutState.ButtonMetrics m2 = ColorPickerLayoutState.solve(input(true, 1634, 1200, false)).buttons();
+        eq(0, m2.count(), "full mode has no fallback buttons");
+
+        ColorPickerLayoutState.Result rf792 = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 400, 30, 78, 272, 208, 188, 210, true, false));
+        check(rf792.fallback(), "height fallback at small content height");
+        ColorPickerLayoutState.ButtonMetrics b792Two = rf792.buttons();
+        eq(2, b792Two.count(), "full-height fallback has palette + assignment buttons");
+        eq(380, b792Two.buttonWidth(), "792/2 button width 380");
+        eq(40, b792Two.buttonHeight(), "792/2 button height 40");
+        eq(13, b792Two.fontSize(), "792/2 font 13");
+        eq(56, b792Two.pagerHeight(), "792/2 pager height 56");
+
+        ColorPickerLayoutState.Result rf1030 = ColorPickerLayoutState.solve(input(true, 1030, 1200));
+        ColorPickerLayoutState.ButtonMetrics b792Three = rf1030.buttons();
+        eq(3, b792Three.count(), "1030 fallback pager 3 buttons");
+        eq(250, b792Three.buttonWidth(), "792/3-ish button width 250");
+        eq(26, b792Three.buttonHeight(), "792/3-ish button height 26");
+        eq(9, b792Three.fontSize(), "792/3-ish font 9");
+
+        ColorPickerLayoutState.Result rf569 = ColorPickerLayoutState.solve(input(true, 569, 1200));
+        ColorPickerLayoutState.ButtonMetrics b330Three = rf569.buttons();
+        eq(3, b330Three.count(), "330 pager 3 buttons");
+        eq(96, b330Three.buttonWidth(), "330/3 button width 96");
+        eq(24, b330Three.buttonHeight(), "330/3 button height 24");
+        eq(9, b330Three.fontSize(), "330/3 font 9");
+
+        ColorPickerLayoutState.Result rfNoAssign = ColorPickerLayoutState.solve(input(true, 569, 1200, false));
+        ColorPickerLayoutState.ButtonMetrics b330Two = rfNoAssign.buttons();
+        eq(2, b330Two.count(), "SHOW_ASSIGNMENT=false pager 2 buttons");
+        eq(149, b330Two.buttonWidth(), "330/2 button width 149");
+        eq(24, b330Two.buttonHeight(), "330/2 button height 24");
+        eq(9, b330Two.fontSize(), "330/2 font 9");
+        check(!rfNoAssign.showAssignmentButton(), "no assignment button when hidden");
+    }
+
+    private void testLayoutStateHeightDetails() {
+        ColorPickerLayoutState.Result full = ColorPickerLayoutState.solve(input(true, 1634, 1200));
+        eq(272 + 208 + 188 + 210 + 4 * 3, full.fullH(), "fullH sums cards and 4 px gaps");
+        check(full.floorH() < full.fullH(), "floorH smaller than fullH at full width");
+        eq(272 + 208 + 56 + 8, full.floorH(), "full-width floorH 272+208+pager56+8");
+        check(!full.heightFallback(), "tall content no height fallback");
+
+        ColorPickerLayoutState.Result shortContent = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 700, 30, 78, 272, 208, 188, 210, true, false));
+        check(shortContent.heightFallback(), "available height below fullH enters height fallback");
+        check(shortContent.fallback(), "height fallback implies fallback");
+        check(!shortContent.showPalette(), "fallback hides palette card");
+        check(!shortContent.showAssignment(), "fallback hides assignment card");
+        check(shortContent.showColor() && shortContent.showSelected(), "fallback keeps color and selected cards");
+        check(shortContent.showFallback(), "fallback pager visible");
+        eq(shortContent.floorH(), shortContent.visibleH(), "in degraded FULL state visibleH equals floorH");
+        ColorPickerLayoutState.Result taller = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 1000, 30, 78, 272, 208, 188, 210, true, false));
+        check(!taller.heightFallback(), "available height above fullH exits fallback");
+        eq(taller.fullH(), taller.visibleH(), "exit fallback returns visibleH to fullH");
+
+        ColorPickerLayoutState.Result noDetails = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 208, 188, 210, true, false));
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, noDetails.mode(), "1030 no details mode");
+        check(!noDetails.detailsOpen(), "details not open without request");
+        check(noDetails.showDetailsButton(), "details button offered in fallback with non-FULL mode");
+        ColorPickerLayoutState.Result details = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 208, 188, 210, true, true));
+        check(details.detailsOpen(), "details open in fallback non-FULL");
+        check(!details.showColor() && !details.showSelected(), "details hide color and selected cards in main window");
+        eq(details.buttons().pagerHeight(), details.visibleH(), "details window content is pager only");
+        eq(details.buttons().pagerHeight(), details.floorH(), "details floor is pager height");
+        eq(269 + 208 + details.buttons().pagerHeight() + 8, noDetails.floorH(),
+                "closed details floor keeps color+selected+pager+8");
+        ColorPickerLayoutState.Result detailsNoFallback = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 1200, 30, 78, 272, 208, 188, 210, true, true));
+        check(!detailsNoFallback.detailsOpen(), "details do not open at FULL width without fallback");
+        ColorPickerLayoutState.Result detailsFull = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 700, 30, 78, 272, 208, 188, 210, true, true));
+        check(!detailsFull.detailsOpen(), "details do not open in FULL mode even in height fallback");
+
+        ColorPickerLayoutState.Result fullWidthDocked = ColorPickerLayoutState.solve(input(true, 1634, 1200));
+        eq(30 + 18 + Math.max(fullWidthDocked.visibleH(), 78 + 189), fullWidthDocked.requiredContentH(),
+                "docked requiredContentH uses status+18+max(visible, header+189)");
+        eq(30 + 18 + Math.max(fullWidthDocked.fullH(), 78 + 189), fullWidthDocked.requiredFullContentH(),
+                "docked requiredFullContentH uses fullH");
+        eq(30 + 18 + Math.max(fullWidthDocked.floorH(), 78 + 189), fullWidthDocked.minContentH(),
+                "docked minContentH uses floorH");
+        eq(569, fullWidthDocked.minContentW(), "docked min width 569");
+        ColorPickerLayoutState.Result compact = ColorPickerLayoutState.solve(input(false, 828, 1200));
+        eq(78 + 18 + compact.visibleH() + 30, compact.requiredContentH(), "compact requiredContentH");
+        eq(366, compact.minContentW(), "compact min width 366");
+        ColorPickerLayoutState.Result noAssign = ColorPickerLayoutState.solve(input(true, 1030, 1200, false));
+        eq(2, noAssign.buttons().count(), "no assignment -> 2 buttons");
+        eq(272 + 208 + 188 + 4 * 2, ColorPickerLayoutState.solve(input(true, 1634, 1200, false)).fullH(),
+                "SHOW_ASSIGNMENT=false fullH uses 3 cards");
+    }
+
+    private static ColorPickerLayoutState.Input input(boolean docked, int contentW, int contentH) {
+        return input(docked, contentW, contentH, true);
+    }
+
+    private static ColorPickerLayoutState.Input input(boolean docked, int contentW, int contentH, boolean allowAssignment) {
+        return new ColorPickerLayoutState.Input(docked, contentW, contentH, 30, 78, 272, 208, 188, 210,
+                allowAssignment, false);
+    }
+
+    private void testContentBoundsOnScreen() {
+        Insets menuBar = new Insets(38, 0, 0, 0);
+        eq(new Rectangle(47, 38, 1634, 1095),
+                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(0, 0, 1728, 1117), menuBar, 1634, 1095),
+                "content taller than work area keeps size and pins below menu bar");
+        eq(new Rectangle(264, 44, 1200, 800),
+                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(0, 0, 1728, 1117), menuBar, 1200, 800),
+                "content fitting work area is centered and top-aligned with 6 px margin");
+        Insets rightBottom = new Insets(0, 0, 60, 80);
+        eq(new Rectangle(1888, 6, 2160, 1200),
+                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(1728, 0, 2560, 1440), rightBottom, 2160, 1200),
+                "second screen with right/bottom insets centers within usable width");
+        eq(new Rectangle(1728, 6, 3000, 1200),
+                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(1728, 0, 2560, 1440), new Insets(0, 0, 60, 80),
+                        3000, 1200),
+                "content wider than usable area is not clipped and pins to left");
+    }
+
+    private void testRestoreBoundsOnScreen() {
+        Rectangle screen = new Rectangle(1728, 0, 2560, 1440);
+        eq(new Rectangle(1800, 100, 1500, 900),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(1800, 100, 1500, 900), screen, 1200, 800),
+                "saved bounds inside screen are kept unchanged");
+        eq(new Rectangle(100, 120, 1200, 800),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(100, 120, 900, 600),
+                        new Rectangle(0, 0, 1920, 1080), 1200, 800),
+                "saved bounds smaller than minimum expand to content minimum at same position");
+        eq(new Rectangle(0, 0, 1200, 800),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(-500, -300, 1200, 800),
+                        new Rectangle(0, 0, 1920, 1080), 1000, 700),
+                "saved bounds left/above screen clamp to screen origin");
+        eq(new Rectangle(720, 280, 1200, 800),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(5000, 3000, 1200, 800),
+                        new Rectangle(0, 0, 1920, 1080), 1000, 700),
+                "saved bounds right/below screen clamp to screen bottom-right");
+        eq(new Rectangle(0, 0, 2200, 1200),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(100, 100, 2200, 1200),
+                        new Rectangle(0, 0, 1920, 1080), 1000, 700),
+                "saved bounds larger than screen keep size and pin to screen origin");
+        eq(new Rectangle(420, 100, 1500, 900),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(2000, 100, 1500, 900),
+                        new Rectangle(0, 0, 1920, 1080), 1200, 800),
+                "missing saved screen falls back to default screen and clamps bounds into it");
+    }
+
+    private void testDockedContentHeight() {
+        eq(973, ColorPickerFrame.dockedContentHeight(925, 78, 452, 30, 18),
+                "tables dominate: 30 + 18 + max(925, 78+452=530) = 973");
+        eq(578, ColorPickerFrame.dockedContentHeight(500, 78, 452, 30, 18),
+                "left column header+stand dominates: 30 + 18 + max(500, 530) = 578");
+        eq(973, ColorPickerFrame.dockedContentHeight(925, 78, 0, 30, 18),
+                "zero stand preferred keeps tables height: 30 + 18 + max(925, 78) = 973");
+        eq(126, ColorPickerFrame.dockedContentHeight(50, 78, 0, 30, 18),
+                "header alone counts when stand is 0 and tables are smaller: 30 + 18 + 78");
+    }
+
+    private void testDockWindowVisible() {
+        Rectangle[] screens = {new Rectangle(0, 38, 1728, 1079), new Rectangle(1728, 0, 2560, 1440)};
+        check(StandDockHost.visibleOnScreens(200, 200, screens), "position on main screen kept");
+        check(StandDockHost.visibleOnScreens(2000, 100, screens), "position on second screen kept");
+        check(!StandDockHost.visibleOnScreens(-1900, 200, screens), "position of disconnected monitor rejected");
+        check(!StandDockHost.visibleOnScreens(5000, 5000, screens), "far off-screen position rejected");
+    }
+
+    private void testDockCenterOnScreen() {
+        Rectangle first = new Rectangle(0, 0, 1728, 1117);
+        Rectangle second = new Rectangle(1728, 0, 2560, 1440);
+        Dimension window = new Dimension(960, 640);
+        eq(new Point(2528, 400), StandDockHost.centerOnScreen(second, window), "window centered on second screen");
+        eq(new Point(384, 238), StandDockHost.centerOnScreen(first, window), "window centered on first screen");
+        eq(new Point(100, 50), StandDockHost.centerOnScreen(new Rectangle(100, 50, 400, 300), window),
+                "window larger than screen pins to screen origin");
+    }
+
+    private void testStandGrabStopsRotation() {
+        StandRotationState rotating = new StandRotationState(true, true, 0f, 15f);
+        StandRotationState stopped = new StandRotationState(false, true, 0f, 15f);
+        check(StandRenderViewState.grabStopsRotation(rotating, false), "rotating and not stopped -> grab stops rotation");
+        check(!StandRenderViewState.grabStopsRotation(rotating, true), "already stopped -> no repeated stop");
+        check(!StandRenderViewState.grabStopsRotation(stopped, false), "stopped state -> no stop");
+        check(!StandRenderViewState.grabStopsRotation(null, false), "null state -> no stop");
+    }
+
+    private void testScreenIndex() {
+        String[] ids = {"Color LCD", "DELL U2720Q"};
+        eq(1, ColorPickerFrame.screenIndex(ids, 0, "DELL U2720Q"), "saved second screen -> index 1");
+        eq(0, ColorPickerFrame.screenIndex(ids, 0, "Color LCD"), "saved first screen -> index 0");
+        eq(0, ColorPickerFrame.screenIndex(ids, 0, "Missing"), "unknown saved screen -> default 0");
+        eq(0, ColorPickerFrame.screenIndex(ids, 0, null), "null saved screen -> default 0");
+        eq(1, ColorPickerFrame.screenIndex(ids, 1, "Missing"), "unknown saved screen -> default 1");
+        eq(0, ColorPickerFrame.screenIndex(new String[0], 1, "DELL U2720Q"), "empty screen list -> 0");
     }
 
     private void testAssignmentWindowSelection() throws IOException {
@@ -761,8 +1288,17 @@ public final class PresentationSelfTest extends TestSuite {
             check(!tiles.get(2).isSelected(), "window 3 tile cleared by background click");
             eq(savesBg, h.repo.saves, "background click does not persist");
 
-            host.deliverPick(new StandRenderViewState.Pick(1, StandRenderViewState.clickTarget(1, afterBg)));
+            ClickTarget body = StandRenderViewState.clickTarget(1, afterBg);
+            eq(Kind.MAIN, body.kind(), "body click targets MAIN");
+            eq(MainColorRole.BACKLIGHT, body.role(), "body click edits BACKLIGHT role");
+            int savesBody = h.repo.saves;
+            host.deliverPick(new StandRenderViewState.Pick(1, body));
+            ColorPickerViewModel afterBody = h.controller.viewModel();
+            check(afterBody.mainSelected(), "body click selects MAIN");
+            eq(MainColorRole.BACKLIGHT, afterBody.activeMainRole(), "body click selects BACKLIGHT role");
             eq(-1, card.selectedWindow(), "body click keeps tile highlight cleared");
+            check(!tiles.get(2).isSelected(), "window 3 tile stays cleared after body click");
+            eq(savesBody, h.repo.saves, "body click does not persist");
             eq(List.of(5, 3, 46, 4, 0, 1), reported,
                     "host reports original id for windows, sign, background and body");
 
@@ -771,14 +1307,15 @@ public final class PresentationSelfTest extends TestSuite {
             layoutTree(scroll);
             JViewport viewport = scroll.getViewport();
             WindowTile tile17 = tiles.get(16);
-            Rectangle beforeRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport);
+            Rectangle beforeRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport.getView());
             check(!viewport.getViewRect().contains(beforeRect),
                     "window 17 tile starts outside visible viewport: tile=" + beforeRect + " view=" + viewport.getViewRect());
             int savesScroll = h.repo.saves;
             card.selectWindow(17);
-            Rectangle afterRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport);
+            Rectangle afterRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport.getView());
             check(viewport.getViewRect().contains(afterRect),
                     "selectWindow(17) scrolls tile into viewport: tile=" + afterRect + " view=" + viewport.getViewRect());
+            eq(0, viewport.getViewPosition().x, "selectWindow does not scroll horizontally");
             eq(17, card.selectedWindow(), "selectWindow stores window 17");
             check(tile17.isSelected(), "window 17 highlighted after selectWindow");
             int selectedCount = 0;
@@ -894,9 +1431,17 @@ public final class PresentationSelfTest extends TestSuite {
         check(cr >= 25 && cg >= 25 && cb >= 25 && Math.abs(cr - cg) <= 25 && Math.abs(cb - cg) <= 25,
                 "empty slot center is translucent gray, got " + hexColor(center));
         int er = (outline >> 16) & 0xFF;
+        int eg = (outline >> 8) & 0xFF;
         int eb = outline & 0xFF;
-        check((outline & 0xFFFFFF) != (center & 0xFFFFFF) && eb - er >= 20,
-                "empty slot draws visible outline, got " + hexColor(outline));
+        Color iceToken = UiTheme.ice();
+        int bgR = darkBg >> 16 & 0xFF;
+        int bgG = darkBg >> 8 & 0xFF;
+        int bgB = darkBg & 0xFF;
+        boolean towardIce = er - bgR >= (iceToken.getRed() - bgR) / 5
+                && eg - bgG >= (iceToken.getGreen() - bgG) / 5
+                && eb - bgB >= (iceToken.getBlue() - bgB) / 5;
+        check((outline & 0xFFFFFF) != (center & 0xFFFFFF) && towardIce && eb >= er && eb >= eg,
+                "empty slot draws visible ICE-token outline, got " + hexColor(outline));
         checkNoPink(emptyImg, "empty slot");
     }
 
@@ -986,7 +1531,7 @@ public final class PresentationSelfTest extends TestSuite {
         sequence.setSize(2000, 100);
         sequence.getLayout().layoutContainer(sequence);
         int colsWide = sequence.columnsForWidth(2000);
-        eq(27, colsWide, "wide 2000 px fits 27 columns");
+        eq(29, colsWide, "wide 2000 px fits 29 columns");
         eq(2, (31 + colsWide - 1) / colsWide, "31 slots wrap into 2 rows wide");
         eq((30 % colsWide) * (ColorSlot.SMALL_W + ColorSequence.HGAP), emptySlot.getX(),
                 "wide: empty slot at last grid cell x");
@@ -994,7 +1539,7 @@ public final class PresentationSelfTest extends TestSuite {
                 "wide: empty slot at last grid cell y");
         eq(2 * ColorSlot.SMALL_H + ColorSequence.VGAP, sequence.getPreferredSize().height,
                 "wide wrap height = 2 rows");
-        eq(98, sequence.contentHeightForWidth(2000), "content height wide 98");
+        eq(94, sequence.contentHeightForWidth(2000), "content height wide 94");
 
         sequence.setSize(240, 100);
         sequence.getLayout().layoutContainer(sequence);
@@ -1007,7 +1552,7 @@ public final class PresentationSelfTest extends TestSuite {
                 "narrow: empty slot on last row");
         eq(rowsNarrow * ColorSlot.SMALL_H + (rowsNarrow - 1) * ColorSequence.VGAP,
                 sequence.getPreferredSize().height, "narrow wrap height = 11 rows * slot height + gaps");
-        eq(584, sequence.getPreferredSize().height, "narrow wrap height 584");
+        eq(544, sequence.getPreferredSize().height, "narrow wrap height 544");
         for (int i = 0; i < 31; i++) {
             ColorSlot s = sequence.getSlots().get(i);
             eq((i % colsNarrow) * (ColorSlot.SMALL_W + ColorSequence.HGAP), s.getX(),
@@ -1040,9 +1585,21 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private static void dispatchClick(JComponent c, int x, int y) {
-        MouseEvent ev = new MouseEvent(c, MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
-                MouseEvent.BUTTON1_DOWN_MASK, x, y, 1, false, MouseEvent.BUTTON1);
-        c.dispatchEvent(ev);
+        dispatchPressRelease(c, x, y, x, y);
+    }
+
+    private static void dispatchPressRelease(JComponent c, int pressX, int pressY, int releaseX, int releaseY) {
+        long when = System.currentTimeMillis();
+        MouseEvent press = new MouseEvent(c, MouseEvent.MOUSE_PRESSED, when,
+                MouseEvent.BUTTON1_DOWN_MASK, pressX, pressY, 1, false, MouseEvent.BUTTON1);
+        c.dispatchEvent(press);
+        MouseEvent release = new MouseEvent(c, MouseEvent.MOUSE_RELEASED, when,
+                0, releaseX, releaseY, 1, false, MouseEvent.BUTTON1);
+        c.dispatchEvent(release);
+    }
+
+    private static MouseEvent mouseEvent(JComponent c, int id, int x, int y, int button, int modifiers) {
+        return new MouseEvent(c, id, System.currentTimeMillis(), modifiers, x, y, 1, false, button);
     }
 
     private static void fireAction(JComponent c, String key) {
@@ -1052,10 +1609,14 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private static boolean isLightBlueIce(int argb) {
+        Color ice = UiTheme.ice();
         int r = (argb >> 16) & 0xFF;
         int g = (argb >> 8) & 0xFF;
         int b = argb & 0xFF;
-        return r >= 100 && r <= 200 && g >= 175 && b >= 215;
+        int dr = Math.abs(r - ice.getRed());
+        int dg = Math.abs(g - ice.getGreen());
+        int db = Math.abs(b - ice.getBlue());
+        return b >= 120 && b >= r - 15 && b >= g - 15 && dr <= 150 && dg <= 150 && db <= 150 && r >= 60;
     }
 
     private static String hexColor(int argb) {
@@ -1262,6 +1823,1547 @@ public final class PresentationSelfTest extends TestSuite {
         eq(6, events[0], "drag inside same cell does not re-emit");
     }
 
+    private void testThemeControllerCliAndPoster() throws Exception {
+        ThemeModel wb = loadThemeResource("wildberries");
+        ThemeModel dark = loadThemeResource("dark");
+        ThemeModel badRender = modelWith(wb, "badrender", "Bad Render", Map.of("MacStudio.render.envHigh", "0.1,NaN,0.2"));
+        ThemeModel badUi = modelWithout(wb, "badui", "Bad UI", "MacStudio.pinkColor");
+        ThemeModel badUiValue = modelWith(wb, "badcolorvalue", "Bad Color Value",
+                Map.of("MacStudio.pinkColor", "#ZZZZZZ"));
+        List<String> listenerLog = new ArrayList<>();
+        try {
+            FakeRepo repo = new FakeRepo();
+            ThemeController controller = new ThemeController(() -> new ThemeCatalogModel(List.of(wb, dark), List.of()),
+                    repo);
+            controller.addListener(m -> listenerLog.add(m == null ? "<null>" : m.id()));
+            eq(List.of("wildberries", "dark"), controller.themes().stream().map(ThemeModel::id).toList(),
+                    "controller exposes catalog themes");
+            ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+            ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+            PrintStream oldOut = System.out;
+            PrintStream oldErr = System.err;
+            System.setOut(new PrintStream(outBuf, true, StandardCharsets.UTF_8));
+            System.setErr(new PrintStream(errBuf, true, StandardCharsets.UTF_8));
+            try {
+                controller.applyStartup(null);
+                check(controller.currentTheme() != null && controller.currentTheme().id().equals("wildberries"),
+                        "no flag/no prefs -> wildberries");
+                eq(SceneTheme.defaults(), controller.currentSceneTheme(), "startup WB scene theme");
+                eq(0, repo.saves, "default WB not saved");
+                check(listenerLog.isEmpty(), "listeners not notified on startup");
+                check(controller.warnings().isEmpty(), "clean startup has no warnings");
+                eqColor(0xE313BF, UiTheme.pink(), "WB UI applied at startup");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                repo.loads = 0;
+                ThemeController savedController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark), List.of()), repo);
+                savedController.applyStartup(null);
+                check(savedController.currentTheme().id().equals("dark"), "saved Preferences dark starts dark");
+                eq(SceneTheme.parse(dark), savedController.currentSceneTheme(), "saved dark scene theme");
+                eq(0, repo.saves, "saved theme startup does not rewrite Preferences");
+                check(repo.loads > 0, "saved theme startup reads Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "dark UI applied from Preferences");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                ThemeController cliController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark), List.of()), repo);
+                cliController.applyStartup("wildberries");
+                check(cliController.currentTheme().id().equals("wildberries"), "CLI theme beats saved dark");
+                eq(1, repo.saves, "successful explicit CLI theme saved");
+                eq(Optional.of("wildberries"), repo.stored, "CLI choice persisted");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                repo.loads = 0;
+                ThemeController invalidCli = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark), List.of()), repo);
+                invalidCli.applyStartup("nope");
+                check(invalidCli.currentTheme().id().equals("wildberries"), "unknown CLI id falls back to wildberries");
+                eq(0, repo.saves, "failed explicit CLI id does not save");
+                eq(Optional.of("dark"), repo.stored, "failed explicit CLI id keeps saved Preferences");
+                check(invalidCli.warnings().stream().anyMatch(w -> w.contains("nope")),
+                        "unknown CLI id produces warning");
+                eq(0, repo.loads, "invalid explicit CLI id does not read Preferences");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                ThemeController brokenRenderCli = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badRender), List.of()), repo);
+                brokenRenderCli.applyStartup("badrender");
+                check(brokenRenderCli.currentTheme().id().equals("wildberries"),
+                        "broken render token fallback to wildberries");
+                check(brokenRenderCli.warnings().stream().anyMatch(w -> w.contains("badrender")),
+                        "broken render token warning");
+                eq(0, repo.saves, "broken render theme not saved");
+                eq(Optional.of("dark"), repo.stored, "broken render keeps saved Preferences");
+
+                repo.stored = Optional.of("dark");
+                repo.saves = 0;
+                ThemeController brokenUiCli = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badUi), List.of()), repo);
+                brokenUiCli.applyStartup("badui");
+                check(brokenUiCli.currentTheme().id().equals("wildberries"),
+                        "missing MacStudio color fallback to wildberries");
+                check(brokenUiCli.warnings().stream().anyMatch(w -> w.contains("badui")),
+                        "missing color warning");
+                eq(0, repo.saves, "broken UI theme not saved");
+                eq(Optional.of("dark"), repo.stored, "broken UI keeps saved Preferences");
+                eqColor(0xE313BF, UiTheme.pink(), "WB UI active after broken UI refusal");
+
+                FakeRepo noPrefsRepo = new FakeRepo();
+                ThemeController noWbController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(dark), List.of()), noPrefsRepo);
+                noWbController.applyStartup(null);
+                check(noWbController.currentTheme().id().equals("dark"),
+                        "catalog without wildberries picks first valid theme");
+                eq(0, noPrefsRepo.saves, "first-valid fallback does not save");
+
+                ThemeController fallbackOnly = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(badRender, badUi), List.of()), new FakeRepo());
+                fallbackOnly.applyStartup(null);
+                check(fallbackOnly.currentTheme() == null, "no valid themes -> builtin fallback without model");
+                eq(SceneTheme.defaults(), fallbackOnly.currentSceneTheme(), "fallback uses WB scene defaults");
+                eqColor(0xE313BF, UiTheme.pink(), "fallback applies WB UI tokens");
+                check(!fallbackOnly.warnings().isEmpty(), "fallback chain reports warnings");
+
+                FakeRepo switchRepo = new FakeRepo();
+                ThemeController switchController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badRender, badUi), List.of()), switchRepo);
+                switchController.addListener(m -> listenerLog.add(m == null ? "<null>" : m.id()));
+                switchController.applyStartup(null);
+                listenerLog.clear();
+                check(switchController.switchTheme("dark"), "runtime switch to dark succeeds");
+                check(switchController.currentTheme().id().equals("dark"), "current theme dark after switch");
+                eq(SceneTheme.parse(dark), switchController.currentSceneTheme(), "scene theme dark after switch");
+                eq(1, switchRepo.saves, "successful runtime switch saved");
+                eq(Optional.of("dark"), switchRepo.stored, "runtime switch persisted");
+                eq(List.of("dark"), listenerLog, "successful switch notifies listener once");
+                eqColor(0xF8268E, UiTheme.pink(), "dark UI token after switch");
+
+                int savesAfterDark = switchRepo.saves;
+                listenerLog.clear();
+                check(!switchController.switchTheme("missing"), "unknown runtime switch returns false");
+                check(switchController.currentTheme().id().equals("dark"), "unknown switch keeps current theme");
+                eq(SceneTheme.parse(dark), switchController.currentSceneTheme(), "unknown switch keeps scene theme");
+                eq(savesAfterDark, switchRepo.saves, "unknown switch keeps Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "unknown switch keeps dark LAF");
+                check(listenerLog.isEmpty(), "unknown switch does not notify listeners");
+
+                check(!switchController.switchTheme("badrender"), "broken render runtime switch returns false");
+                check(switchController.currentTheme().id().equals("dark"), "broken render keeps current theme");
+                eq(savesAfterDark, switchRepo.saves, "broken render keeps Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "broken render keeps dark LAF");
+                check(listenerLog.isEmpty(), "broken render does not notify listeners");
+
+                check(!switchController.switchTheme("badui"), "broken UI runtime switch returns false");
+                check(switchController.currentTheme().id().equals("dark"), "broken UI keeps current theme");
+                eq(SceneTheme.parse(dark), switchController.currentSceneTheme(), "broken UI keeps scene theme");
+                eq(savesAfterDark, switchRepo.saves, "broken UI keeps Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "broken UI restores dark LAF tokens");
+                eq(List.of("dark"), listenerLog, "broken UI notifies listeners to rebuild tree");
+
+                FakeRepo valueRepo = new FakeRepo();
+                valueRepo.stored = Optional.of("dark");
+                ThemeController valueController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badUiValue), List.of()), valueRepo);
+                valueController.applyStartup(null);
+                valueController.addListener(m -> listenerLog.add(m == null ? "<null>" : m.id()));
+                listenerLog.clear();
+                int savesBeforeValue = valueRepo.saves;
+                check(!valueController.switchTheme("badcolorvalue"), "invalid UI color value switch returns false");
+                check(valueController.currentTheme().id().equals("dark"),
+                        "invalid UI color value keeps current theme");
+                eq(SceneTheme.parse(dark), valueController.currentSceneTheme(),
+                        "invalid UI color value keeps scene theme");
+                eq(savesBeforeValue, valueRepo.saves, "invalid UI color value keeps Preferences");
+                eqColor(0xF8268E, UiTheme.pink(), "invalid UI color value restores dark LAF token");
+                check(valueController.warnings().stream().anyMatch(w -> w.contains("MacStudio.pinkColor")),
+                        "invalid UI color value warning names token: " + valueController.warnings());
+                eq(List.of("dark"), listenerLog, "invalid UI color value notifies listeners to rebuild tree");
+
+                check(!switchController.switchTheme("  "), "blank runtime switch returns false");
+                check(switchController.currentTheme().id().equals("dark"), "blank switch keeps current theme");
+
+                FakeRepo posterRepo = new FakeRepo();
+                posterRepo.stored = Optional.of("dark");
+                ThemeController posterController = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(wb, dark, badRender), List.of()), posterRepo);
+                eq(SceneTheme.defaults(), posterController.resolvePosterTheme(null),
+                        "poster without flag uses WB and ignores Preferences");
+                eq(0, posterRepo.loads, "poster does not read Preferences");
+                eq(SceneTheme.parse(dark), posterController.resolvePosterTheme("dark"),
+                        "poster --theme dark gives dark scene");
+                eq(SceneTheme.defaults(), posterController.resolvePosterTheme("wildberries"),
+                        "poster --theme wildberries gives WB scene");
+                eq(0, posterRepo.loads, "poster still does not touch Preferences");
+                check(posterController.warnings().isEmpty(), "valid poster themes have no warnings");
+                eq(SceneTheme.defaults(), posterController.resolvePosterTheme("badrender"),
+                        "poster broken render token falls back to WB");
+                check(posterController.warnings().stream().anyMatch(w -> w.contains("badrender")),
+                        "poster broken render warning returned");
+                eq(SceneTheme.defaults(), posterController.resolvePosterTheme("missing"),
+                        "poster unknown id falls back to WB");
+                check(posterController.warnings().stream().anyMatch(w -> w.contains("missing")),
+                        "poster unknown id warning returned");
+                ThemeController posterNoWb = new ThemeController(
+                        () -> new ThemeCatalogModel(List.of(badRender), List.of()), new FakeRepo());
+                eq(SceneTheme.defaults(), posterNoWb.resolvePosterTheme("badrender"),
+                        "poster without valid WB falls back to defaults");
+
+                check(outBuf.size() == 0, "ThemeController wrote nothing to stdout: " + outBuf);
+            } finally {
+                System.setOut(oldOut);
+                System.setErr(oldErr);
+            }
+            check(errBuf.size() == 0, "ThemeController wrote nothing to stderr: " + errBuf);
+
+            CliOptions themeSpace = CliOptions.parse(new String[] {"--theme", "dark", "--out", "/tmp/x.json"});
+            check(!themeSpace.hasErrors(), "CLI --theme dark parses without errors");
+            eq("dark", themeSpace.themeArg(), "CLI --theme space form id");
+            eq("/tmp/x.json", themeSpace.outArg(), "CLI --theme preserves following options");
+            CliOptions themeEq = CliOptions.parse(new String[] {"--theme=wildberries"});
+            check(!themeEq.hasErrors(), "CLI --theme=wildberries parses");
+            eq("wildberries", themeEq.themeArg(), "CLI --theme= form id");
+            CliOptions noValue = CliOptions.parse(new String[] {"--theme"});
+            check(noValue.hasErrors(), "CLI --theme without value is an error");
+            CliOptions emptyEq = CliOptions.parse(new String[] {"--theme="});
+            check(emptyEq.hasErrors(), "CLI --theme= empty id is an error");
+            CliOptions emptyValue = CliOptions.parse(new String[] {"--theme", ""});
+            check(emptyValue.hasErrors(), "CLI --theme empty value is an error");
+            CliOptions flagAsValue = CliOptions.parse(new String[] {"--theme", "--out", "x.json"});
+            check(flagAsValue.hasErrors(), "CLI --theme followed by flag is an error");
+            ByteArrayOutputStream usage = new ByteArrayOutputStream();
+            ru.macstudio.colorpicker.app.CliRunner.printUsage(new PrintStream(usage, true, StandardCharsets.UTF_8));
+            check(usage.toString(StandardCharsets.UTF_8).contains("--theme"),
+                    "CLI help documents --theme");
+        } finally {
+            UiTheme.apply(wb);
+        }
+    }
+
+    private static final class ThemeProbe extends JComponent implements ThemeAware {
+        int calls;
+
+        @Override
+        public void applyTheme() {
+            calls++;
+        }
+    }
+
+    private static ThemeModel syntheticTheme(ThemeModel base, String id, String name) {
+        Map<String, String> synMap = new LinkedHashMap<>(base.properties());
+        synMap.put("@bgDeep", "#102030");
+        synMap.put("@bg", "#204060");
+        synMap.put("@surface", "darken(@bg, 10%)");
+        synMap.put("@surfaceRaised", "lighten(@bgDeep, 20%)");
+        synMap.put("@surfaceHover", "#305070");
+        synMap.put("@fieldBg", "#0A0B0C");
+        synMap.put("@border", "#334455");
+        synMap.put("@borderLight", "#445566");
+        synMap.put("@text", "#AABBCC");
+        synMap.put("@textSoft", "#BBCBDD");
+        synMap.put("@textMuted", "#112233");
+        synMap.put("@pink", "#123456");
+        synMap.put("@coral", "#FFAA11");
+        synMap.put("@cyan", "#ABCDEF");
+        synMap.put("@ice", "#778899");
+        synMap.put("@purple", "#654321");
+        synMap.put("@purpleDark", "#221100");
+        synMap.put("@graphite", "#555555");
+        synMap.put("@channelRed", "#AA0000");
+        synMap.put("@channelGreen", "#00AA00");
+        synMap.put("@channelBlue", "#0000AA");
+        synMap.put("@lavender", "#987654");
+        synMap.put("@cardTop", "#223344");
+        synMap.put("@slotNeutral", "#445566");
+        synMap.put("@onColorDark", "#010101");
+        synMap.put("@onColorLight", "#FAFAFA");
+        synMap.put("@onAccent", "#010203");
+        synMap.put("MacStudio.iconResource", "/assets/app_icon.png");
+        return new ThemeModel(id, name, synMap);
+    }
+
+    private void testThemeRefreshRuntimeAndIcon() throws IOException {
+        ThemeModel wb = loadThemeResource("wildberries");
+        ThemeModel dark = loadThemeResource("dark");
+        ThemeModel synthetic = syntheticTheme(wb, "synthetic-refresh", "Synthetic Refresh");
+        Harness h = fresh();
+        try {
+            UiTheme.apply(wb);
+            JPanel root = new JPanel();
+            root.setLayout(null);
+            root.setSize(1200, 700);
+            HeaderPanel header = new HeaderPanel();
+            header.setSize(810, 78);
+            CardPanel card = new CardPanel(new BorderLayout());
+            card.setSize(300, 120);
+            AccentButton accent = new AccentButton("Кнопка", UiTheme::purple, UiTheme::pink);
+            accent.setSize(220, 40);
+            RoundButton round = new RoundButton("Очистить список", UiTheme::coral, true);
+            round.setSize(140, 28);
+            PillLabel pill = new PillLabel("Цикл: 3 цвета", UiTheme::cyan, UiTheme::ice);
+            pill.setSize(pill.getPreferredSize());
+            ColorSlot slot = ColorSlot.empty(() -> { }, () -> { }, () -> { });
+            slot.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+            StatusBarPanel status = new StatusBarPanel();
+            status.setSize(600, 30);
+            status.showStatus(StatusMessage.ok("Проверка темы"));
+            status.showCycle(false, 3);
+            ColorPickerController c = h.controller;
+            c.onPickerColorChanged(AppColor.rgb(241, 17, 191), 321f, 93f, 95f);
+            c.onAddCurrentClicked();
+            AssignmentCard assignment = new AssignmentCard(c.viewModel());
+            int ah = assignment.preferredHeightForWidth(792);
+            assignment.setSize(792, ah);
+            BrandMark mark = new BrandMark();
+            mark.setSize(46, 46);
+            ThemeProbe probe = new ThemeProbe();
+            probe.setSize(10, 10);
+            JPanel nested = new JPanel();
+            nested.setLayout(null);
+            nested.setSize(20, 20);
+            nested.add(probe);
+            root.add(header);
+            root.add(card);
+            root.add(accent);
+            root.add(round);
+            root.add(pill);
+            root.add(slot);
+            root.add(status);
+            root.add(assignment);
+            root.add(mark);
+            root.add(nested);
+            layoutTree(root);
+
+            ThemeRefresh.apply(null);
+            ThemeRefresh.apply(root);
+            eq(1, probe.calls, "ThemeRefresh walks nested containers once");
+            check(ThemeAware.class.isInstance(pill), "PillLabel participates in ThemeRefresh");
+            check(ThemeAware.class.isInstance(accent) && ThemeAware.class.isInstance(round),
+                    "buttons participate in ThemeRefresh");
+            BufferedImage headerWb = render(header);
+            BufferedImage cardWb = render(card);
+            BufferedImage accentWb = render(accent);
+            BufferedImage roundWb = render(round);
+            BufferedImage pillWb = render(pill);
+            BufferedImage slotWb = render(slot);
+            BufferedImage assignmentWb = render(assignment);
+            BufferedImage markWb = render(mark);
+            BufferedImage iconWb = AppIconFactory.createAppIcon(64);
+            check(labelContains(header, "#E313BF"), "HeaderPanel HTML uses WB pink hex");
+            check(slot.getToolTipText() != null && slot.getToolTipText().contains("#A98EC4"),
+                    "ColorSlot tooltip uses WB textMuted hex");
+            eqColor(rgbInt(UiTheme.cyan()), status.getComponent(0).getForeground(),
+                    "status OK color WB cyan before refresh");
+
+            UiTheme.apply(synthetic);
+            ThemeRefresh.apply(root);
+            eq(2, probe.calls, "second ThemeRefresh visits nested ThemeAware again");
+            check(labelContains(header, "#123456"), "HeaderPanel HTML updated to synthetic pink hex after ThemeRefresh");
+            check(slot.getToolTipText() != null && slot.getToolTipText().contains("#112233"),
+                    "ColorSlot tooltip updated to synthetic textMuted hex after ThemeRefresh");
+            eqColor(0x010203, accent.getForeground(), "AccentButton cached foreground follows onAccent token");
+            eqColor(0xBBCBDD, round.getForeground(), "RoundButton cached foreground follows textSoft token");
+            eqColor(rgbInt(UiTheme.cyan()), status.getComponent(0).getForeground(),
+                    "status OK color follows synthetic cyan after ThemeRefresh");
+            eqColor(rgbInt(UiTheme.cyan()), status.getComponent(1).getForeground(),
+                    "status cycle color follows synthetic cyan after ThemeRefresh");
+            BufferedImage headerSyn = render(header);
+            BufferedImage cardSyn = render(card);
+            BufferedImage accentSyn = render(accent);
+            BufferedImage roundSyn = render(round);
+            BufferedImage pillSyn = render(pill);
+            BufferedImage slotSyn = render(slot);
+            BufferedImage assignmentSyn = render(assignment);
+            BufferedImage markSyn = render(mark);
+            check(pixelDiff(headerSyn, headerWb) > 50, "ThemeRefresh changes HeaderPanel pixels");
+            check(pixelDiff(cardSyn, cardWb) > 50, "ThemeRefresh changes CardPanel pixels");
+            check(pixelDiff(accentSyn, accentWb) > 30, "ThemeRefresh changes AccentButton pixels");
+            check(pixelDiff(roundSyn, roundWb) > 20, "ThemeRefresh changes RoundButton pixels");
+            check(pixelDiff(pillSyn, pillWb) > 10, "ThemeRefresh changes PillLabel pixels");
+            check(pixelDiff(slotSyn, slotWb) > 10, "ThemeRefresh changes ColorSlot pixels");
+            check(pixelDiff(assignmentSyn, assignmentWb) > 50, "ThemeRefresh changes AssignmentCard pixels");
+            check(pixelDiff(markSyn, markWb) > 10, "ThemeRefresh regenerates BrandMark icon cache");
+
+            UiTheme.apply(dark);
+            BufferedImage iconDark = AppIconFactory.createAppIcon(64);
+            check(pixelDiff(iconWb, iconDark) > 50, "WB and dark theme icons differ");
+            ThemeRefresh.apply(root);
+            BufferedImage markDark = render(mark);
+            check(pixelDiff(markDark, markWb) > 10, "BrandMark changes icon after dark theme refresh");
+            eq("/assets/app_icon.png", UiTheme.iconResource(), "dark iconResource");
+
+            Map<String, String> missMap = new LinkedHashMap<>(wb.properties());
+            missMap.put("MacStudio.iconResource", "/assets/no_such_icon_resource.png");
+            missMap.put("@pink", "#123456");
+            missMap.put("@purple", "#654321");
+            missMap.put("@cyan", "#ABCDEF");
+            missMap.put("@ice", "#778899");
+            missMap.put("@coral", "#FFAA11");
+            missMap.put("@onAccent", "#010203");
+            ThemeModel missingIcon = new ThemeModel("missingicon", "Missing Icon", missMap);
+            UiTheme.apply(missingIcon);
+            eq("/assets/no_such_icon_resource.png", UiTheme.iconResource(), "missing iconResource kept as token");
+            BufferedImage vectorA = AppIconFactory.createAppIcon(64);
+            eq(64, vectorA.getWidth(), "vector fallback width 64");
+            eq(64, vectorA.getHeight(), "vector fallback height 64");
+            missMap.put("@pink", "#ABCDEF");
+            missMap.put("@purple", "#123456");
+            missMap.put("@cyan", "#654321");
+            missMap.put("@ice", "#FFAA11");
+            missMap.put("@coral", "#112233");
+            UiTheme.apply(new ThemeModel("missingicon2", "Missing Icon 2", missMap));
+            BufferedImage vectorB = AppIconFactory.createAppIcon(64);
+            check(pixelDiff(vectorA, vectorB) > 50, "vector fallback icon uses current theme tokens");
+            check(pixelDiff(vectorA, iconWb) > 30, "vector fallback differs from raster WB icon");
+
+            UiTheme.applyFallback();
+            check(UiTheme.iconResource() == null, "fallback has no icon resource");
+            BufferedImage fallbackIcon = AppIconFactory.createAppIcon(64);
+            eq(64, fallbackIcon.getWidth(), "fallback vector icon width 64");
+        } finally {
+            deleteTree(tmpDir(h));
+            UiTheme.apply(wb);
+        }
+    }
+
+    private void testFallbackAndCardHostThemes() throws IOException {
+        ThemeModel wb = loadThemeResource("wildberries");
+        ThemeModel synthetic = syntheticTheme(wb, "synthetic-fallback", "Synthetic Fallback");
+        Harness h = fresh();
+        try {
+            UiTheme.apply(wb);
+            FallbackButtonsPanel plaque = new FallbackButtonsPanel(true, true, () -> { }, () -> { }, () -> { });
+            plaque.applyMetrics(ColorPickerLayoutState.buttons(792, true, true));
+            plaque.setSize(plaque.getPreferredSize());
+            layoutTree(plaque);
+            BufferedImage plaqueWb = render(plaque);
+            plaque.setActive(FallbackButtonsPanel.Kind.PALETTE, true);
+            BufferedImage plaqueActiveWb = render(plaque);
+            check(pixelDiff(plaqueActiveWb, plaqueWb) > 10, "WB plaque active button stands out");
+            TranslucentButton paletteButton = plaque.button(FallbackButtonsPanel.Kind.PALETTE);
+            check(ThemeAware.class.isInstance(paletteButton), "TranslucentButton participates in ThemeRefresh");
+            paletteButton.setSize(paletteButton.getPreferredSize());
+            BufferedImage buttonWb = paintTransparent(paletteButton);
+            check(partialAlphaPixels(buttonWb) > 1000, "WB plaque button paints semi-transparent pixels");
+
+            ColorPickerCard fallbackHex = new ColorPickerCard(h.controller);
+            fallbackHex.setMode(ColorPickerLayoutState.Mode.HEX_ONLY);
+            fallbackHex.setSize(330, 224);
+            layoutTree(fallbackHex);
+            ColorPickerCard fallbackNoDetails = new ColorPickerCard(h.controller);
+            fallbackNoDetails.setMode(ColorPickerLayoutState.Mode.NO_DETAILS);
+            fallbackNoDetails.setSize(570, fallbackNoDetails.preferredHeightForWidth(570));
+            layoutTree(fallbackNoDetails);
+            PaletteCard fallbackPalette = new PaletteCard(PALETTE_SERVICE.all());
+            fallbackPalette.setSize(330, fallbackPalette.preferredHeightForWidth(330));
+            layoutTree(fallbackPalette);
+            BufferedImage hexWb = render(fallbackHex);
+            BufferedImage noDetailsWb = render(fallbackNoDetails);
+            BufferedImage paletteWb = render(fallbackPalette);
+
+            ColorPickerController c = h.controller;
+            c.onPickerColorChanged(AppColor.rgb(241, 17, 191), 321f, 93f, 95f);
+            ColorPickerViewModel vm = c.viewModel();
+            ColorPickerCard dialogColor = new ColorPickerCard(c);
+            PaletteCard dialogPalette = new PaletteCard(PALETTE_SERVICE.all());
+            AssignmentCard dialogAssignment = new AssignmentCard(vm);
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowHost host = new CardWindowHost(null, "Цвет", dialogColor);
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(dialogColor, JTextField.class, fields);
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog card synced before theme refresh");
+            BufferedImage hostWb = render(host.contentPanel());
+
+            UiTheme.apply(synthetic);
+            ThemeRefresh.apply(plaque);
+            BufferedImage plaqueSyn = render(plaque);
+            check(pixelDiff(plaqueSyn, plaqueActiveWb) > 50, "plaque active state repaints with synthetic theme");
+            plaque.setActive(FallbackButtonsPanel.Kind.PALETTE, false);
+            BufferedImage plaqueNormalSyn = render(plaque);
+            check(pixelDiff(plaqueNormalSyn, plaqueWb) > 50, "plaque normal state repaints with synthetic theme");
+            BufferedImage buttonSyn = paintTransparent(paletteButton);
+            check(pixelDiff(buttonSyn, buttonWb) > 30, "TranslucentButton repaints with synthetic theme tokens");
+            check(partialAlphaPixels(buttonSyn) > 1000, "synthetic plaque button remains translucent");
+
+            ThemeRefresh.apply(fallbackHex);
+            ThemeRefresh.apply(fallbackNoDetails);
+            ThemeRefresh.apply(fallbackPalette);
+            check(pixelDiff(render(fallbackHex), hexWb) > 30, "HEX_ONLY fallback ColorPickerCard repaints with theme");
+            check(pixelDiff(render(fallbackNoDetails), noDetailsWb) > 30,
+                    "NO_DETAILS fallback ColorPickerCard repaints with theme");
+            check(pixelDiff(render(fallbackPalette), paletteWb) > 30, "fallback PaletteCard repaints with theme");
+
+            host.applyThemeAndRefresh();
+            BufferedImage hostSyn = render(host.contentPanel());
+            check(pixelDiff(hostSyn, hostWb) > 100, "CardWindowHost repaints dialog card with synthetic theme");
+            eq(792, dialogColor.getWidth(), "dialog card keeps width 792 after theme refresh");
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog card keeps edited HEX after theme refresh");
+            eqColor(rgbInt(UiTheme.text()), hexField.getForeground(), "dialog card HEX field follows text token");
+            AppColor next = AppColor.rgb(12, 34, 56);
+            c.onPickerColorChanged(next, 200f, 30f, 40f);
+            vm = c.viewModel();
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog cards remain synchronized after theme refresh");
+        } finally {
+            deleteTree(tmpDir(h));
+            UiTheme.apply(wb);
+        }
+    }
+
+    private static int partialAlphaPixels(BufferedImage image) {
+        int count = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int a = (image.getRGB(x, y) >>> 24) & 0xFF;
+                if (a > 0 && a < 255) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static boolean labelContains(Container root, String fragment) {
+        List<javax.swing.JLabel> labels = new ArrayList<>();
+        collectComponents(root, javax.swing.JLabel.class, labels);
+        for (javax.swing.JLabel label : labels) {
+            if (label.getText() != null && label.getText().contains(fragment)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final class FakeRepo implements ThemeRepository {
+        Optional<String> stored = Optional.empty();
+        int saves;
+        int loads;
+        RuntimeException saveError;
+        RuntimeException loadError;
+
+        @Override
+        public Optional<String> loadThemeId() {
+            loads++;
+            if (loadError != null) {
+                throw loadError;
+            }
+            return stored;
+        }
+
+        @Override
+        public void saveThemeId(String themeId) {
+            saves++;
+            if (saveError != null) {
+                throw saveError;
+            }
+            stored = Optional.ofNullable(themeId);
+        }
+    }
+
+    private static ThemeModel modelWith(ThemeModel base, String id, String name, Map<String, String> overrides) {
+        Map<String, String> map = new LinkedHashMap<>(base.properties());
+        map.putAll(overrides);
+        return new ThemeModel(id, name, map);
+    }
+
+    private static ThemeModel modelWithout(ThemeModel base, String id, String name, String removedKey) {
+        Map<String, String> map = new LinkedHashMap<>(base.properties());
+        map.remove(removedKey);
+        return new ThemeModel(id, name, map);
+    }
+
+    private void testSceneThemeAndShaders() throws Exception {
+        SceneTheme wbDefault = SceneTheme.defaults();
+        SceneTheme wbParsed = SceneTheme.parse(loadThemeResource("wildberries"));
+        eq(wbDefault, wbParsed, "SceneTheme.defaults equals parsed wildberries");
+        SceneTheme dark = SceneTheme.parse(loadThemeResource("dark"));
+        eqArr(new float[] {0.105f, 0.112f, 0.135f}, dark.metalBase(), "dark metalBase = old BASE");
+        eqArr(new float[] {0.052f, 0.055f, 0.064f}, dark.graphiteAlbedo(), "dark graphiteAlbedo");
+        eqArr(new float[] {0.040f, 0.043f, 0.052f}, dark.graphiteF0(), "dark graphiteF0");
+        eqArr(new float[] {0.024f, 0.026f, 0.032f}, dark.tableAlbedo(), "dark tableAlbedo");
+        eqArr(new float[] {0.04f, 0.04f, 0.04f}, dark.tableF0(), "dark tableF0");
+        eqArr(new float[] {3.0f, 2.9f, 2.8f}, dark.keyLight(), "dark keyLight");
+        eqArr(new float[] {0.35f, 0.45f, 0.70f}, dark.fillLight(), "dark fillLight");
+        eqArr(new float[] {0.0108f, 0.0042f, 0.0132f}, dark.rimLight(), "dark rimLight");
+        eqArr(new float[] {0.010f, 0.008f, 0.014f}, dark.envLow(), "dark envLow");
+        eqArr(new float[] {0.040f, 0.034f, 0.055f}, dark.envMid(), "dark envMid");
+        eqArr(new float[] {0.11f, 0.12f, 0.17f}, dark.envHigh(), "dark envHigh");
+        eqArr(new float[] {2.6f, 2.5f, 2.4f}, dark.softboxKey(), "dark softboxKey");
+        eqArr(new float[] {0.5f, 0.65f, 1.0f}, dark.softboxFill(), "dark softboxFill");
+        eqArr(new float[] {0.55f, 0.18f, 0.8f}, dark.softboxRim(), "dark softboxRim");
+        eqArr(new float[] {0.070f, 0.050f, 0.100f}, dark.bgInner(), "dark bgInner");
+        eqArr(new float[] {0.012f, 0.008f, 0.020f}, dark.bgOuter(), "dark bgOuter");
+        eqArr(new float[] {0.10f, 0.035f, 0.12f}, dark.bgGlow(), "dark bgGlow");
+        eqArr(new float[] {0.120f, 0.095f, 0.155f}, wbDefault.metalBase(), "WB metalBase");
+        eqArr(new float[] {0.55f, 0.35f, 1.0f}, wbDefault.softboxFill(), "WB softboxFill");
+        eqArr(new float[] {0.30f, 0.09f, 0.45f}, wbDefault.bgGlow(), "WB bgGlow");
+        float[] copy = wbDefault.metalBase();
+        copy[0] = 99f;
+        eqArr(new float[] {0.120f, 0.095f, 0.155f}, wbDefault.metalBase(), "SceneTheme accessor returns defensive copy");
+
+        Map<String, String> base = new LinkedHashMap<>(loadThemeResource("wildberries").properties());
+        Map<String, String> missing = new LinkedHashMap<>(base);
+        missing.remove("MacStudio.render.bgGlow");
+        assertSceneParseThrows(new ThemeModel("missing", "Missing", missing), "missing render token");
+        Map<String, String> nan = new LinkedHashMap<>(base);
+        nan.put("MacStudio.render.envHigh", "0.1,NaN,0.2");
+        assertSceneParseThrows(new ThemeModel("nan", "NaN", nan), "NaN render token");
+        Map<String, String> neg = new LinkedHashMap<>(base);
+        neg.put("MacStudio.render.keyLight", "-0.1,0.2,0.3");
+        assertSceneParseThrows(new ThemeModel("neg", "Neg", neg), "negative render token");
+        Map<String, String> two = new LinkedHashMap<>(base);
+        two.put("MacStudio.render.fillLight", "0.1,0.2");
+        assertSceneParseThrows(new ThemeModel("two", "Two", two), "two-component render token");
+        Map<String, String> text = new LinkedHashMap<>(base);
+        text.put("MacStudio.render.rimLight", "a,b,c");
+        assertSceneParseThrows(new ThemeModel("text", "Text", text), "non-numeric render token");
+
+        String scene = StandShaders.SCENE_FS;
+        List<String> sceneUniforms = List.of("uMetalBase", "uGraphiteAlbedo", "uGraphiteF0", "uTableAlbedo",
+                "uTableF0", "uKeyLightColor", "uFillLightColor", "uRimLightColor", "uEnvLow", "uEnvMid",
+                "uEnvHigh", "uSoftboxKey", "uSoftboxFill", "uSoftboxRim");
+        for (String u : sceneUniforms) {
+            check(scene.contains("uniform vec3 " + u + ";"), "SCENE_FS declares uniform " + u);
+            check(scene.indexOf(u) != scene.lastIndexOf(u), "SCENE_FS uses uniform " + u + " in shader body");
+        }
+        check(!scene.contains("const vec3 BASE") && !scene.contains("GRAPHITE_ALBEDO") && !scene.contains("GRAPHITE_F0"),
+                "SCENE_FS old color constants removed");
+        for (String oldLiteral : List.of("0.105, 0.112, 0.135", "0.052, 0.055, 0.064", "0.040, 0.043, 0.052",
+                "0.024, 0.026, 0.032", "3.0, 2.9, 2.8", "0.35, 0.45, 0.70", "0.0108, 0.0042, 0.0132",
+                "0.010, 0.008, 0.014", "0.040, 0.034, 0.055", "0.11, 0.12, 0.17", "2.6, 2.5, 2.4",
+                "0.5, 0.65, 1.0", "0.55, 0.18, 0.8")) {
+            check(!scene.contains(oldLiteral), "SCENE_FS has no old render literal " + oldLiteral);
+        }
+        String composite = StandShaders.COMPOSITE_FS;
+        for (String u : List.of("uBgInner", "uBgOuter", "uBgGlow")) {
+            check(composite.contains("uniform vec3 " + u + ";"), "COMPOSITE_FS declares uniform " + u);
+            check(composite.indexOf(u) != composite.lastIndexOf(u), "COMPOSITE_FS uses uniform " + u);
+        }
+        for (String oldLiteral : List.of("0.070, 0.050, 0.100", "0.012, 0.008, 0.020", "0.10, 0.035, 0.12")) {
+            check(!composite.contains(oldLiteral), "COMPOSITE_FS has no old bg literal " + oldLiteral);
+        }
+
+        classify(StandSceneRenderer.class);
+        StandSceneRenderer.class.getConstructor(StandGeometry.class, SceneTheme.class);
+        StandSceneRenderer.class.getConstructor(StandGeometry.class);
+        StandSceneRenderer.class.getMethod("setTheme", SceneTheme.class);
+        StandRenderPanel.class.getConstructor(StandGeometry.class, String.class, java.util.function.Consumer.class,
+                SceneTheme.class);
+        StandRenderPanel.class.getMethod("applyTheme", SceneTheme.class);
+        StandDockHost.class.getMethod("applyTheme", SceneTheme.class);
+        StandCommand.SetTheme setTheme = new StandCommand.SetTheme(dark);
+        check(setTheme instanceof StandCommand, "SetTheme implements StandCommand");
+        eq(dark, setTheme.theme(), "SetTheme carries SceneTheme");
+
+        StandRenderPanel stand = new StandRenderPanel(null, "нет модели", null, dark);
+        stand.applyTheme(wbDefault);
+        stand.applyTheme(null);
+        eq(189, stand.getMinimumSize().width, "stand panel headless applyTheme keeps MIN_SIDE");
+    }
+
+    private void classify(Class<?> type) {
+        check(type != null, "class present: " + type);
+    }
+
+    private static void eqArr(float[] expected, float[] actual, String what) {
+        check(actual != null && expected.length == actual.length && java.util.Arrays.equals(expected, actual),
+                what + ": expected " + java.util.Arrays.toString(expected) + ", got "
+                        + java.util.Arrays.toString(actual));
+    }
+
+    private void assertSceneParseThrows(ThemeModel model, String what) {
+        boolean thrown = false;
+        try {
+            SceneTheme.parse(model);
+        } catch (ThemeException ex) {
+            thrown = true;
+        }
+        check(thrown, what + " throws ThemeException");
+    }
+
+    private void testUiThemeFacadeAndThemeApply() throws IOException {
+        ThemeModel wb = loadThemeResource("wildberries");
+        try {
+            UiTheme.apply(wb);
+            eqColor(0x0F0618, UiTheme.bgDeep(), "WB bgDeep fallback/apply");
+            eqColor(0x1B0B2C, UiTheme.bg(), "WB bg");
+            eqColor(0x1B0B2C, UiTheme.surface(), "WB surface");
+            eqColor(0x29123E, UiTheme.surfaceRaised(), "WB surfaceRaised");
+            eqColor(0x371850, UiTheme.surfaceHover(), "WB surfaceHover");
+            eqColor(0x140924, UiTheme.fieldBg(), "WB fieldBg");
+            eqColor(0x4C2B69, UiTheme.border(), "WB border");
+            eqColor(0x6A3D8F, UiTheme.borderLight(), "WB borderLight");
+            eqColor(0xF6F6F9, UiTheme.text(), "WB text");
+            eqColor(0xD7CAE8, UiTheme.textSoft(), "WB textSoft");
+            eqColor(0xA98EC4, UiTheme.textMuted(), "WB textMuted");
+            eqColor(0xE313BF, UiTheme.pink(), "WB pink");
+            eqColor(0xEC238D, UiTheme.coral(), "WB coral");
+            eqColor(0xC77DFF, UiTheme.cyan(), "WB cyan");
+            eqColor(0xE9DDFF, UiTheme.ice(), "WB ice");
+            eqColor(0xA73AFD, UiTheme.purple(), "WB purple");
+            eqColor(0x481173, UiTheme.purpleDark(), "WB purpleDark");
+            eqColor(0x5A3A75, UiTheme.graphite(), "WB graphite");
+            eqColor(0xFF4D8D, UiTheme.channelRed(), "WB channelRed");
+            eqColor(0x3ED598, UiTheme.channelGreen(), "WB channelGreen");
+            eqColor(0x8E6BFF, UiTheme.channelBlue(), "WB channelBlue");
+            eqColor(0xC77DFF, UiTheme.lavender(), "WB lavender");
+            eqColor(0x33194F, UiTheme.cardTop(), "WB cardTop");
+            eqColor(0xB8A5CF, UiTheme.slotNeutral(), "WB slotNeutral");
+            eqColor(0x242424, UiTheme.onColorDark(), "WB onColorDark");
+            eqColor(0xF6F6F9, UiTheme.onColorLight(), "WB onColorLight");
+            eqColor(0xFFFFFF, UiTheme.onAccent(), "WB onAccent");
+            eq("#E313BF", UiTheme.hex(), "hex() returns pink hex");
+            eq("#E313BF", UiTheme.hex(UiTheme.pink()), "hex(Color)");
+            eq("/assets/app_icon_wb.png", UiTheme.iconResource(), "WB iconResource");
+            eqColor(0x1B0B2C, UIManager.getColor("Panel.background"), "Panel.background mapped to bg");
+            eqColor(0x140924, UIManager.getColor("TextField.background"), "TextField background mapped");
+            eqColor(0xE313BF, UIManager.getColor("Button.focusedBorderColor"), "Button focused border mapped");
+            check(UIManager.get("MacStudio.render.metalBase") == null,
+                    "render tokens not passed to FlatPropertiesLaf/UIManager");
+            check(UIManager.get("MacStudio.render.bgGlow") == null, "render bgGlow not passed");
+            eq(12, UIManager.get("Component.arc"), "non-color geometry arc kept in UiTheme.apply");
+            eq(999, UIManager.get("ScrollBar.thumbArc"), "ScrollBar thumbArc kept in UiTheme.apply");
+
+            Map<String, String> synMap = new LinkedHashMap<>(wb.properties());
+            synMap.put("@bgDeep", "#102030");
+            synMap.put("@bg", "#204060");
+            synMap.put("@surface", "darken(@bg, 10%)");
+            synMap.put("@pink", "#123456");
+            synMap.put("@purple", "#654321");
+            synMap.put("@ice", "#778899");
+            synMap.put("@cardTop", "#223344");
+            synMap.put("@surfaceRaised", "lighten(@bgDeep, 20%)");
+            synMap.put("MacStudio.iconResource", "/assets/app_icon.png");
+            ThemeModel synthetic = new ThemeModel("synthetic", "Synthetic", synMap);
+            UiTheme.apply(synthetic);
+            eqColor(0x102030, UiTheme.bgDeep(), "applied synthetic bgDeep");
+            eqColor(0x204060, UiTheme.bg(), "applied synthetic bg");
+            eqColor(0x123456, UiTheme.pink(), "applied synthetic pink");
+            eqColor(0x654321, UiTheme.purple(), "applied synthetic purple");
+            eqColor(0x778899, UiTheme.ice(), "applied synthetic ice");
+            Color darkSurface = UiTheme.surface();
+            check(!sameColor(darkSurface, UiTheme.bg()), "FlatLaf darken() function resolved surface differently from bg");
+            eq(UIManager.getColor("MacStudio.surfaceColor"), darkSurface, "surface getter matches UIManager token");
+            check(!sameColor(UiTheme.surfaceRaised(), UiTheme.bgDeep()),
+                    "FlatLaf lighten() function resolved surfaceRaised");
+            eqColor(0x204060, UIManager.getColor("Panel.background"), "Panel.background follows theme bg");
+            eq("/assets/app_icon.png", UiTheme.iconResource(), "iconResource updated in UIManager");
+            check(UIManager.get("MacStudio.render.metalBase") == null, "render token still absent from UIManager");
+
+            HeaderPanel header = new HeaderPanel();
+            header.setSize(810, 78);
+            layoutTree(header);
+            header.applyTheme();
+            List<javax.swing.JLabel> hLabels = new ArrayList<>();
+            collectComponents(header, javax.swing.JLabel.class, hLabels);
+            boolean htmlHasThemeHex = false;
+            for (javax.swing.JLabel label : hLabels) {
+                if (label.getText() != null && label.getText().contains("#123456")) {
+                    htmlHasThemeHex = true;
+                }
+            }
+            check(htmlHasThemeHex, "HeaderPanel HTML brand color uses theme pink hex #123456");
+            BufferedImage headerSyn = render(header);
+
+            CardPanel card = new CardPanel(new BorderLayout());
+            card.setSize(120, 70);
+            layoutTree(card);
+            BufferedImage cardSyn = render(card);
+
+            PillLabel pill = new PillLabel("Тест", UiTheme::pink, UiTheme::onAccent);
+            pill.setSize(pill.getPreferredSize());
+            BufferedImage pillSyn = render(pill);
+
+            AccentButton btn = new AccentButton("Кнопка", UiTheme::pink, UiTheme::purple);
+            btn.setSize(140, 36);
+            layoutTree(btn);
+            BufferedImage btnSyn = render(btn);
+
+            StatusBarPanel status = new StatusBarPanel();
+            status.setSize(600, 30);
+            layoutTree(status);
+            status.showStatus(StatusMessage.ok("Проверка темы"));
+            status.showCycle(false, 3);
+            status.applyTheme();
+
+            Harness h = fresh();
+            AssignmentCard assignment;
+            try {
+                ColorPickerController c = h.controller;
+                c.onPickerColorChanged(AppColor.rgb(241, 17, 191), 321f, 93f, 95f);
+                c.onAddCurrentClicked();
+                assignment = new AssignmentCard(c.viewModel());
+                int ah = assignment.preferredHeightForWidth(792);
+                assignment.setSize(792, ah);
+                layoutTree(assignment);
+                BufferedImage assignmentSyn = render(assignment);
+
+                UiTheme.apply(wb);
+                header.applyTheme();
+                BufferedImage headerWb = render(header);
+                BufferedImage cardWb = render(card);
+                BufferedImage pillWb = render(pill);
+                BufferedImage btnWb = render(btn);
+                assignment.applyTheme();
+                BufferedImage assignmentWb = render(assignment);
+                status.applyTheme();
+                eqColor(UiTheme.cyan().getRGB() & 0xFFFFFF, status.getComponent(0).getForeground(),
+                        "status OK color restored to WB cyan");
+                eqColor(UiTheme.cyan().getRGB() & 0xFFFFFF, status.getComponent(1).getForeground(),
+                        "status cycle color restored to WB cyan");
+
+                check(pixelDiff(headerSyn, headerWb) > 50, "synthetic theme changes HeaderPanel pixels");
+                check(pixelDiff(cardSyn, cardWb) > 50, "synthetic theme changes CardPanel pixels");
+                check(pixelDiff(pillSyn, pillWb) > 10, "synthetic theme changes PillLabel pixels");
+                check(pixelDiff(btnSyn, btnWb) > 50, "synthetic theme changes AccentButton pixels");
+                check(pixelDiff(assignmentSyn, assignmentWb) > 50, "synthetic theme changes AssignmentCard pixels");
+                boolean htmlRestored = false;
+                collectComponents(header, javax.swing.JLabel.class, hLabels);
+                for (javax.swing.JLabel label : hLabels) {
+                    if (label.getText() != null && label.getText().contains("#E313BF")) {
+                        htmlRestored = true;
+                    }
+                }
+                check(htmlRestored, "HeaderPanel HTML color restored to WB pink hex after applyTheme");
+            } finally {
+                deleteTree(tmpDir(h));
+            }
+
+            Map<String, String> missing = new LinkedHashMap<>(wb.properties());
+            missing.remove("MacStudio.iceColor");
+            boolean missingThrown = false;
+            try {
+                UiTheme.apply(new ThemeModel("missing", "Missing", missing));
+            } catch (ThemeException ex) {
+                missingThrown = true;
+                check(ex.getMessage().contains("iceColor"), "ThemeException names missing token: " + ex.getMessage());
+            }
+            check(missingThrown, "missing MacStudio.*Color key throws ThemeException");
+
+        } finally {
+            UiTheme.apply(loadThemeResource("wildberries"));
+        }
+    }
+
+    private static ThemeModel loadThemeResource(String id) throws IOException {
+        Properties props = new Properties();
+        try (InputStream in = PresentationSelfTest.class.getClassLoader()
+                .getResourceAsStream("assets/themes/" + id + ".properties")) {
+            if (in == null) {
+                throw new IOException("theme resource missing: " + id);
+            }
+            props.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+        Map<String, String> map = new LinkedHashMap<>();
+        List<String> keys = new ArrayList<>(props.stringPropertyNames());
+        keys.sort(String::compareTo);
+        for (String key : keys) {
+            map.put(key, props.getProperty(key));
+        }
+        return new ThemeModel(id, props.getProperty("@themeName", id), map);
+    }
+
+    private static int rgbInt(Color color) {
+        return color.getRGB() & 0xFFFFFF;
+    }
+
+    private void eqColor(int expectedRgb, Color actual, String what) {
+        check(actual != null, what + ": color is null");
+        eq(String.format("#%06X", expectedRgb), String.format("#%06X", rgbInt(actual)), what);
+    }
+
+    private static boolean sameColor(Color a, Color b) {
+        return a != null && b != null && rgbInt(a) == rgbInt(b);
+    }
+
+    private static int pixelDiff(BufferedImage a, BufferedImage b) {
+        if (a == null || b == null || a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) {
+            return Integer.MAX_VALUE;
+        }
+        int diff = 0;
+        for (int y = 0; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) {
+                    diff++;
+                }
+            }
+        }
+        return diff;
+    }
+
+    private void testLayoutBoundariesAndGrowth() {
+        ColorPickerLayoutState.Result d1634 = ColorPickerLayoutState.solve(input(true, 1634, 1200));
+        ColorPickerLayoutState.Result d1633 = ColorPickerLayoutState.solve(input(true, 1633, 1200));
+        eq(792, d1634.widths().viewWidth(), "1634 view 792");
+        eq(791, d1633.widths().viewWidth(), "1633 view 791");
+        eq(ColorPickerLayoutState.Mode.FULL, d1633.mode(), "1633 still FULL mode");
+        check(!d1633.fallback(), "1633 still no fallback");
+        eq(0, d1633.buttons().count(), "1633 no fallback buttons");
+
+        ColorPickerLayoutState.Result d1031 = ColorPickerLayoutState.solve(input(true, 1031, 1200));
+        ColorPickerLayoutState.Result d1030 = ColorPickerLayoutState.solve(input(true, 1030, 1200));
+        eq(792, d1031.widths().tablesWidth(), "1031 tables 792");
+        eq(ColorPickerLayoutState.Mode.FULL, d1031.mode(), "1031 FULL");
+        check(!d1031.fallback(), "1031 no fallback");
+        eq(0, d1031.buttons().count(), "1031 0 buttons");
+        eq(791, d1030.widths().tablesWidth(), "1030 tables 791");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d1030.mode(), "1030 NO_DETAILS");
+        check(d1030.fallback(), "1030 fallback");
+        eq(3, d1030.buttons().count(), "1030 3 buttons");
+
+        ColorPickerLayoutState.Result d810 = ColorPickerLayoutState.solve(input(true, 810, 1200));
+        ColorPickerLayoutState.Result d809 = ColorPickerLayoutState.solve(input(true, 809, 1200));
+        ColorPickerLayoutState.Result d808 = ColorPickerLayoutState.solve(input(true, 808, 1200));
+        eq(571, d810.widths().tablesWidth(), "810 tables 571");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d810.mode(), "810 NO_DETAILS");
+        eq(570, d809.widths().tablesWidth(), "809 tables 570");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d809.mode(), "809 NO_DETAILS");
+        eq(569, d808.widths().tablesWidth(), "808 tables 569");
+        eq(ColorPickerLayoutState.Mode.HEX_ONLY, d808.mode(), "808 HEX_ONLY");
+        eq(3, d808.buttons().count(), "808 still 3 buttons");
+
+        ColorPickerLayoutState.Widths w569 = ColorPickerLayoutState.widths(true, 569);
+        ColorPickerLayoutState.Widths w570 = ColorPickerLayoutState.widths(true, 570);
+        ColorPickerLayoutState.Widths w568 = ColorPickerLayoutState.widths(true, 568);
+        eq(330, w569.tablesWidth(), "569 tables 330");
+        eq(331, w570.tablesWidth(), "570 tables 331");
+        eq(w569, w568, "below 569 clamped to policy minimum widths");
+
+        ColorPickerLayoutState.Widths c827 = ColorPickerLayoutState.widths(false, 827);
+        ColorPickerLayoutState.Widths c828 = ColorPickerLayoutState.widths(false, 828);
+        eq(791, c827.tablesWidth(), "compact 827 tables 791");
+        eq(792, c828.tablesWidth(), "compact 828 tables 792");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, ColorPickerLayoutState.solve(input(false, 827, 1200)).mode(),
+                "compact 827 NO_DETAILS");
+        eq(ColorPickerLayoutState.Mode.FULL, ColorPickerLayoutState.solve(input(false, 828, 1200)).mode(),
+                "compact 828 FULL");
+
+        int fullH = 272 + 208 + 188 + 210 + 12;
+        ColorPickerLayoutState.Result atThreshold = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 30 + 18 + fullH, 30, 78, 272, 208, 188, 210, true, false));
+        ColorPickerLayoutState.Result belowThreshold = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 30 + 18 + fullH - 1, 30, 78, 272, 208, 188, 210, true, false));
+        ColorPickerLayoutState.Result backAbove = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 30 + 18 + fullH + 1, 30, 78, 272, 208, 188, 210, true, false));
+        check(!atThreshold.heightFallback(), "at fullH threshold no height fallback");
+        eq(fullH, atThreshold.visibleH(), "at threshold visible fullH");
+        check(belowThreshold.heightFallback(), "1 px below fullH enters height fallback");
+        eq(belowThreshold.floorH(), belowThreshold.visibleH(), "degraded visible equals floorH");
+        check(30 + 18 + belowThreshold.floorH() <= atThreshold.requiredContentH(),
+                "fallback required height is at most full height");
+        check(!backAbove.heightFallback(), "1 px above fullH exits height fallback");
+        eq(fullH, backAbove.visibleH(), "exit fallback returns FULL visibleH");
+
+        ColorPickerLayoutState.Result fallbackBefore = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 208, 188, 210, true, false));
+        ColorPickerLayoutState.Result fallbackGrown = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 322, 188, 210, true, false));
+        check(fallbackGrown.requiredContentH() > fallbackBefore.requiredContentH(),
+                "content growth in width fallback increases required height");
+        eq(322 - 208, fallbackGrown.requiredContentH() - fallbackBefore.requiredContentH(),
+                "growth delta equals selected height delta");
+        check(fallbackGrown.minContentH() > fallbackBefore.minContentH(),
+                "fallback min height follows content growth");
+
+        ColorPickerLayoutState.Result compactNoAssign = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(false, 828, 1200, 30, 78, 272, 208, 188, 0, false, false));
+        check(!compactNoAssign.showAssignmentButton(), "SHOW_ASSIGNMENT=false hides assignment button in compact");
+        eq(272 + 208 + 188 + 8, compactNoAssign.fullH(), "SHOW_ASSIGNMENT=false fullH 3 cards + 2 gaps");
+    }
+
+    private void testDockedColumnsAndStandMin() {
+        DockedColumnsLayout layout = new DockedColumnsLayout();
+        JPanel container = new JPanel(layout);
+        JComponent left = new JComponent() { };
+        left.setPreferredSize(new Dimension(100, 50));
+        left.setMinimumSize(new Dimension(10, 10));
+        JComponent right = new JComponent() { };
+        right.setPreferredSize(new Dimension(9999, 200));
+        right.setMinimumSize(new Dimension(5000, 50));
+        container.add(left);
+        container.add(right);
+        container.setSize(1634, 500);
+        container.doLayout();
+        eq(0, left.getX(), "1634 left x=0");
+        eq(810, left.getWidth(), "1634 left width 810");
+        eq(500, left.getHeight(), "1634 left full height");
+        eq(824, right.getX(), "1634 right x=810+14");
+        eq(810, right.getWidth(), "1634 right width 810");
+        eq(500, right.getHeight(), "1634 right full height");
+        container.setSize(1031, 500);
+        container.doLayout();
+        eq(207, left.getWidth(), "1031 left width 207");
+        eq(810, right.getWidth(), "1031 right width 810");
+        eq(221, right.getX(), "1031 right x=207+14");
+        container.setSize(1030, 500);
+        container.doLayout();
+        eq(207, left.getWidth(), "1030 left width 207");
+        eq(809, right.getWidth(), "1030 right width 809");
+        container.setSize(900, 500);
+        container.doLayout();
+        eq(207, left.getWidth(), "900 left width 207");
+        eq(679, right.getWidth(), "900 right width 679");
+        container.setSize(569, 500);
+        container.doLayout();
+        eq(207, left.getWidth(), "569 left width 207");
+        eq(348, right.getWidth(), "569 right width 348");
+        eq(1634, layout.preferredLayoutSize(container).width, "docked layout preferred width 1634");
+        eq(569, layout.minimumLayoutSize(container).width, "docked layout minimum width 569 from policy");
+        check(left.getWidth() != left.getPreferredSize().width
+                && right.getWidth() != right.getPreferredSize().width,
+                "layout ignores children preferred widths");
+
+        StandRenderPanel stand = new StandRenderPanel(null, "нет модели", null);
+        eq(189, StandRenderPanel.MIN_SIDE, "stand panel MIN_SIDE 189");
+        eq(ColorSequence.cmToPx(5), StandRenderPanel.MIN_SIDE, "MIN_SIDE equals 5 cm");
+        eq(189, stand.getMinimumSize().width, "stand minimum width 189");
+        eq(189, stand.getMinimumSize().height, "stand minimum height 189");
+        eq(480, stand.getPreferredSize().width, "stand preferred width unchanged 480");
+        eq(420, stand.getPreferredSize().height, "stand preferred height unchanged 420");
+    }
+
+    private void testResponsiveHeaderAndSelectedCard() throws IOException {
+        HeaderPanel header = new HeaderPanel();
+        List<javax.swing.JLabel> hLabels = new ArrayList<>();
+        collectComponents(header, javax.swing.JLabel.class, hLabels);
+        javax.swing.JLabel hTitle = null;
+        javax.swing.JLabel hSubtitle = null;
+        for (javax.swing.JLabel label : hLabels) {
+            if (label.getText() != null && label.getText().contains("MAC STUDIO")) {
+                hTitle = label;
+            } else if (label.getText() != null && label.getText().contains("Подбор цветов")) {
+                hSubtitle = label;
+            }
+        }
+        check(hTitle != null && hSubtitle != null, "header title and subtitle found");
+        eq(78, header.getPreferredSize().height, "header height stays 78");
+        header.setSize(810, 78);
+        header.doLayout();
+        check(hTitle.isVisible() && hSubtitle.isVisible(), "810 header shows full title and subtitle");
+        check(hTitle.getText().contains("COLOR PICKER"), "810 header title is full");
+        header.setSize(366, 78);
+        header.doLayout();
+        check(hTitle.isVisible() && !hSubtitle.isVisible(), "366 header hides subtitle");
+        check(hTitle.getText().contains("MAC STUDIO") && !hTitle.getText().contains("COLOR PICKER"),
+                "366 header uses short MAC STUDIO");
+        eq(78, header.getPreferredSize().height, "366 header height 78");
+        header.setSize(348, 78);
+        header.doLayout();
+        check(hTitle.isVisible() && !hSubtitle.isVisible(), "348 header hides subtitle");
+        check(!hTitle.getText().contains("COLOR PICKER"), "348 header short title");
+        header.setSize(207, 78);
+        header.doLayout();
+        check(!hTitle.isVisible() && !hSubtitle.isVisible(), "207 header leaves only brand mark");
+        eq(78, header.getPreferredSize().height, "207 header height 78");
+
+        Harness h = fresh();
+        try {
+            ColorPickerController c = h.controller;
+            for (int i = 0; i < 4; i++) {
+                AppColor color = AppColor.rgb(20 + i * 30, 60, 120 - i * 10);
+                c.onPickerColorChanged(color, 210f, 50f, 60f);
+                c.onAddCurrentClicked();
+            }
+            SelectedColorsCard card = new SelectedColorsCard(c);
+            card.render(c.viewModel());
+            List<javax.swing.JLabel> labels = new ArrayList<>();
+            collectComponents(card, javax.swing.JLabel.class, labels);
+            javax.swing.JLabel title = null;
+            for (javax.swing.JLabel label : labels) {
+                if ("Список выбранных цветов".equals(label.getText())) {
+                    title = label;
+                }
+            }
+            List<RoundButton> clearButtons = new ArrayList<>();
+            collectComponents(card, RoundButton.class, clearButtons);
+            RoundButton clear = null;
+            for (RoundButton b : clearButtons) {
+                if ("Очистить список".equals(b.getText())) {
+                    clear = b;
+                }
+            }
+            check(title != null && clear != null, "selected card title and clear button found");
+
+            card.setSize(810, 500);
+            layoutTree(card);
+            java.awt.Rectangle wideTitle = new java.awt.Rectangle(absX(title), absY(title),
+                    title.getWidth(), title.getHeight());
+            java.awt.Rectangle wideClear = new java.awt.Rectangle(absX(clear), absY(clear),
+                    clear.getWidth(), clear.getHeight());
+            check(!wideTitle.intersects(wideClear), "wide header title and clear do not overlap");
+            check(wideClear.x > wideTitle.x, "wide header clear button is to the right of title");
+            int wideHeaderHeight = title.getParent().getHeight();
+
+            card.setSize(330, 500);
+            layoutTree(card);
+            java.awt.Rectangle narrowTitle = new java.awt.Rectangle(absX(title), absY(title),
+                    title.getWidth(), title.getHeight());
+            java.awt.Rectangle narrowClear = new java.awt.Rectangle(absX(clear), absY(clear),
+                    clear.getWidth(), clear.getHeight());
+            check(!narrowTitle.intersects(narrowClear), "narrow 330 header title and clear do not overlap");
+            check(narrowClear.y >= narrowTitle.y + narrowTitle.height,
+                    "narrow 330 clear button moves to second row below title");
+            int narrowHeaderHeight = title.getParent().getHeight();
+            check(narrowHeaderHeight > wideHeaderHeight, "narrow header is taller: "
+                    + wideHeaderHeight + " -> " + narrowHeaderHeight);
+            int measured330 = card.preferredHeightForWidth(330);
+            check(measured330 > 0, "measured height includes narrow header: " + measured330);
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testDialogCardSync() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerController c = h.controller;
+            ColorPickerCard dialogColor = new ColorPickerCard(c);
+            PaletteCard dialogPalette = new PaletteCard(PALETTE_SERVICE.all());
+            dialogPalette.setOnColorChanged(c::onPaletteColorPicked);
+            AssignmentCard dialogAssignment = new AssignmentCard(c.viewModel());
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, c.viewModel());
+
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(dialogColor, JTextField.class, fields);
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            List<HexagonalColorPicker> hexes = new ArrayList<>();
+            collectComponents(dialogColor, HexagonalColorPicker.class, hexes);
+            HexagonalColorPicker hex = hexes.get(0);
+            HsvColor hsv = new HsvColor(212f, 0.41f, 0.63f);
+            int[] rgb = hsv.toRgb();
+            AppColor color = AppColor.rgb(rgb[0], rgb[1], rgb[2]);
+            c.onPickerColorChanged(color, hsv.hue(), hsv.saturation() * 100f, hsv.value() * 100f);
+            ColorPickerViewModel vm = c.viewModel();
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog color card HEX field synced");
+            check(hex.selectedColor().sameRgb(vm.editedColor()), "dialog color card hex picker color synced");
+            check(Math.abs(hex.selectedHsv().hue() - vm.hsv().hue()) < 1.0f, "dialog color card HSV hue synced");
+            check(dialogPalette.selectedColor().sameRgb(vm.editedColor()), "dialog palette color synced");
+
+            int saves = h.repo.saves;
+            dialogPalette.setSize(792, dialogPalette.preferredHeightForWidth(792));
+            layoutTree(dialogPalette);
+            List<PaletteSwatch> swatches = new ArrayList<>();
+            collectComponents(dialogPalette, PaletteSwatch.class, swatches);
+            PaletteSwatch targetSwatch = swatches.get(5);
+            dispatchClick(targetSwatch, PaletteSwatch.WIDTH / 2, PaletteSwatch.HEIGHT / 2);
+            check(h.repo.saves > saves, "dialog palette click goes to controller onPaletteColorPicked");
+            vm = c.viewModel();
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog color card synced after dialog palette click");
+            check(hex.selectedColor().sameRgb(vm.editedColor()), "dialog hex picker synced after palette click");
+            check(dialogPalette.selectedColor().sameRgb(vm.editedColor()), "dialog palette keeps picked color");
+
+            AppColor added = AppColor.rgb(11, 22, 33);
+            c.onPickerColorChanged(added, 200f, 40f, 50f);
+            c.onAddCurrentClicked();
+            vm = c.viewModel();
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            List<WindowTile> tiles = new ArrayList<>();
+            collectComponents(dialogAssignment, WindowTile.class, tiles);
+            eq(44, tiles.size(), "dialog assignment has 44 window tiles");
+            String expectedHex = vm.assignment().get(0).color().hex();
+            check(tiles.get(0).getToolTipText() != null && tiles.get(0).getToolTipText().contains(expectedHex),
+                    "dialog assignment tile synced to first view-model cycle color " + expectedHex);
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testCardWindowHost() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerCard colorCard = new ColorPickerCard(h.controller);
+            colorCard.setMode(ColorPickerLayoutState.Mode.NO_DETAILS);
+            CardWindowHost colorHost = new CardWindowHost(null, "Цвет", colorCard);
+            eq(ColorPickerLayoutState.Mode.FULL, colorCard.mode(), "host forces color card FULL mode");
+            eq(792, colorCard.getWidth(), "color host card width exactly 792");
+            eq(272, colorCard.getHeight(), "color host card height 272 at 792");
+            eq(792 + 24, colorHost.contentPanel().getWidth(), "color host content width 792 + 2*12");
+            eq(272 + 24, colorHost.contentPanel().getHeight(), "color host content height 272 + 2*12");
+
+            PaletteCard paletteCard = new PaletteCard(PALETTE_SERVICE.all());
+            CardWindowHost paletteHost = new CardWindowHost(null, "Палитра проекта", paletteCard);
+            eq(792, paletteCard.getWidth(), "palette host card width exactly 792 (not 236)");
+            int paletteH = paletteCard.preferredHeightForWidth(792);
+            eq(paletteH, paletteCard.getHeight(), "palette host card height by layout at 792");
+            check(paletteH >= 170 && paletteH <= 220, "palette 792 has 3 rows height ~187: " + paletteH);
+            eq(paletteH + 24, paletteHost.contentPanel().getHeight(), "palette host content height + insets");
+            eq(10, PaletteCard.columnsFor(paletteCard.getWidth()), "palette card at 792 lays out 10 columns");
+            eq(3, (24 + PaletteCard.columnsFor(792) - 1) / PaletteCard.columnsFor(792), "palette 792 lays out 3 rows");
+
+            AssignmentCard assignmentCard = new AssignmentCard(h.controller.viewModel());
+            CardWindowHost assignmentHost = new CardWindowHost(null, "Назначение цветов", assignmentCard);
+            eq(792, assignmentCard.getWidth(), "assignment host card width exactly 792");
+            eq(assignmentCard.preferredHeightForWidth(792), assignmentCard.getHeight(),
+                    "assignment host card height by layout at 792");
+            eq(assignmentCard.getHeight() + 24, assignmentHost.contentPanel().getHeight(),
+                    "assignment host content height + insets");
+
+            List<Boolean> events = new ArrayList<>();
+            colorHost.setOnOpenChanged(events::add);
+            check(!colorHost.isOpen(), "host starts closed");
+            colorHost.setOpen(true);
+            check(colorHost.isOpen(), "setOpen(true) opens");
+            eq(List.of(true), events, "open callback fired once");
+            colorHost.setOpen(true);
+            eq(List.of(true), events, "repeated setOpen(true) is idempotent");
+            colorHost.toggle();
+            check(!colorHost.isOpen(), "toggle closes open host");
+            eq(List.of(true, false), events, "close callback fired");
+            colorHost.setOpen(false);
+            eq(List.of(true, false), events, "repeated setOpen(false) is idempotent");
+            colorHost.toggle();
+            eq(List.of(true, false, true), events, "toggle reopens");
+            colorHost.closeRequested();
+            check(!colorHost.isOpen(), "window close request closes host");
+            eq(List.of(true, false, true, false), events, "window closing uses same setOpen path");
+            colorHost.closeRequested();
+            eq(List.of(true, false, true, false), events, "repeated window close does not fire twice");
+            colorHost.dispose();
+            check(!colorHost.isOpen(), "dispose closes host");
+            eq(List.of(true, false, true, false), events, "dispose does not fire open listener");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testFallbackButtons() {
+        int[] clicks = {0, 0, 0};
+        FallbackButtonsPanel three = new FallbackButtonsPanel(true, true,
+                () -> clicks[0]++, () -> clicks[1]++, () -> clicks[2]++);
+        List<TranslucentButton> btns = new ArrayList<>();
+        collectComponents(three, TranslucentButton.class, btns);
+        eq(3, btns.size(), "three buttons with assignment and details");
+        eq("Назначение цветов", btns.get(0).getToolTipText(), "first button assignment");
+        eq("Палитра проекта", btns.get(1).getToolTipText(), "second button palette");
+        eq("Детали цвета", btns.get(2).getToolTipText(), "third button details");
+        ColorPickerLayoutState.ButtonMetrics m330Three = ColorPickerLayoutState.buttons(330, true, true);
+        three.applyMetrics(m330Three);
+        eq(m330Three.pagerHeight(), three.getPreferredSize().height, "plaque preferred height = pagerH");
+        for (TranslucentButton b : btns) {
+            eq(m330Three.buttonWidth(), b.getPreferredSize().width, "button preferred width from policy");
+            eq(m330Three.buttonHeight(), b.getPreferredSize().height, "button preferred height from policy");
+            eq(m330Three.fontSize(), b.getFont().getSize(), "button font size from policy");
+        }
+        three.setSize(330, m330Three.pagerHeight());
+        layoutTree(three);
+        for (int i = 0; i < btns.size(); i++) {
+            TranslucentButton b = btns.get(i);
+            dispatchClick(b, b.getWidth() / 2, b.getHeight() / 2);
+        }
+        eq(1, clicks[0], "assignment click callback");
+        eq(1, clicks[1], "palette click callback");
+        eq(1, clicks[2], "details click callback");
+
+        three.setActive(FallbackButtonsPanel.Kind.PALETTE, true);
+        check(three.button(FallbackButtonsPanel.Kind.PALETTE).isActive(), "palette button active");
+        check(!three.button(FallbackButtonsPanel.Kind.ASSIGNMENT).isActive(), "assignment stays inactive");
+        three.setActive(FallbackButtonsPanel.Kind.PALETTE, false);
+        check(!three.button(FallbackButtonsPanel.Kind.PALETTE).isActive(), "palette button deactivated");
+
+        three.setShowDetails(false);
+        List<TranslucentButton> twoBtns = new ArrayList<>();
+        collectComponents(three, TranslucentButton.class, twoBtns);
+        eq(2, twoBtns.size(), "details hidden leaves 2 buttons");
+        eq("Назначение цветов", twoBtns.get(0).getToolTipText(), "assignment remains first");
+        eq("Палитра проекта", twoBtns.get(1).getToolTipText(), "palette remains second");
+        ColorPickerLayoutState.ButtonMetrics m792Two = ColorPickerLayoutState.buttons(792, true, false);
+        three.applyMetrics(m792Two);
+        eq(380, m792Two.buttonWidth(), "792/2 policy width 380");
+        eq(40, m792Two.buttonHeight(), "792/2 policy height 40");
+        eq(13, m792Two.fontSize(), "792/2 policy font 13");
+        for (TranslucentButton b : twoBtns) {
+            eq(380, b.getPreferredSize().width, "792/2 button width 380");
+            eq(40, b.getPreferredSize().height, "792/2 button height 40");
+            eq(13, b.getFont().getSize(), "792/2 button font 13");
+        }
+        eq(56, three.getPreferredSize().height, "792/2 plaque height 56");
+        three.setShowDetails(true);
+        ColorPickerLayoutState.ButtonMetrics m792Three = ColorPickerLayoutState.buttons(792, true, true);
+        three.applyMetrics(m792Three);
+        eq(250, m792Three.buttonWidth(), "792/3 policy width 250");
+        eq(26, m792Three.buttonHeight(), "792/3 policy height 26");
+        eq(9, m792Three.fontSize(), "792/3 policy font 9");
+        eq(42, three.getPreferredSize().height, "792/3 plaque height 42");
+
+        FallbackButtonsPanel one = new FallbackButtonsPanel(false, false, null, null, null);
+        List<TranslucentButton> oneBtns = new ArrayList<>();
+        collectComponents(one, TranslucentButton.class, oneBtns);
+        eq(1, oneBtns.size(), "no assignment/no details leaves 1 palette button");
+        eq("Палитра проекта", oneBtns.get(0).getToolTipText(), "single button is palette");
+        ColorPickerLayoutState.ButtonMetrics m330One = ColorPickerLayoutState.buttons(330, false, false);
+        one.applyMetrics(m330One);
+        eq(306, m330One.buttonWidth(), "330/1 policy width 306");
+        eq(32, m330One.buttonHeight(), "330/1 policy height 32 (scale 306/380)");
+        eq(10, m330One.fontSize(), "330/1 policy font 10 (scale 306/380)");
+
+        FallbackButtonsPanel twoNoAssign = new FallbackButtonsPanel(false, true, null, null, null);
+        List<TranslucentButton> noAssignBtns = new ArrayList<>();
+        collectComponents(twoNoAssign, TranslucentButton.class, noAssignBtns);
+        eq(2, noAssignBtns.size(), "no assignment with details leaves palette + details");
+        eq("Палитра проекта", noAssignBtns.get(0).getToolTipText(), "palette first without assignment");
+        eq("Детали цвета", noAssignBtns.get(1).getToolTipText(), "details second without assignment");
+        ColorPickerLayoutState.ButtonMetrics m330Two = ColorPickerLayoutState.buttons(330, false, true);
+        twoNoAssign.applyMetrics(m330Two);
+        eq(149, m330Two.buttonWidth(), "2/330 policy width 149");
+        eq(24, m330Two.buttonHeight(), "2/330 policy height 24");
+        eq(9, m330Two.fontSize(), "2/330 policy font 9");
+
+        TranslucentButton button = new TranslucentButton("Палитра проекта", null);
+        button.setMetrics(380, 40, 13);
+        button.setSize(380, 40);
+        check(!button.isOpaque(), "translucent button is not opaque");
+        BufferedImage normal = paintTransparent(button);
+        int partialNormal = 0;
+        int centerNormal = normal.getRGB(190, 20);
+        int brightNormal = brightness(centerNormal);
+        for (int y = 0; y < normal.getHeight(); y++) {
+            for (int x = 0; x < normal.getWidth(); x++) {
+                int a = (normal.getRGB(x, y) >>> 24) & 0xFF;
+                if (a > 0 && a < 255) {
+                    partialNormal++;
+                }
+            }
+        }
+        check(partialNormal > 1000, "normal paint has semi-transparent pixels 0<alpha<255: " + partialNormal);
+        int alphaNormal = (centerNormal >>> 24) & 0xFF;
+        check(alphaNormal > 0 && alphaNormal < 255, "center pixel translucent alpha: " + alphaNormal);
+
+        button.dispatchEvent(new MouseEvent(button, MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(),
+                0, 190, 20, 0, false, MouseEvent.NOBUTTON));
+        BufferedImage hover = paintTransparent(button);
+        check(brightness(hover.getRGB(190, 20)) != brightNormal || ((hover.getRGB(190, 20) >>> 24) & 0xFF) != alphaNormal,
+                "hover state changes paint");
+        button.dispatchEvent(new MouseEvent(button, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                MouseEvent.BUTTON1_DOWN_MASK, 190, 20, 1, false, MouseEvent.BUTTON1));
+        BufferedImage pressed = paintTransparent(button);
+        check(brightness(pressed.getRGB(190, 20)) != brightness(hover.getRGB(190, 20)),
+                "pressed state changes paint vs hover");
+        button.dispatchEvent(new MouseEvent(button, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(),
+                0, 190, 20, 1, false, MouseEvent.BUTTON1));
+        button.dispatchEvent(new MouseEvent(button, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(),
+                0, -1, -1, 0, false, MouseEvent.NOBUTTON));
+
+        button.setActive(true);
+        BufferedImage active = paintTransparent(button);
+        int brightActive = brightness(active.getRGB(190, 20));
+        check(brightActive > brightNormal + 30, "active state noticeably stronger than normal: "
+                + brightNormal + " -> " + brightActive);
+        check(((active.getRGB(190, 20) >>> 24) & 0xFF) > alphaNormal, "active state more opaque than normal");
+        button.setActive(false);
+
+        button.setEnabled(false);
+        BufferedImage disabled = paintTransparent(button);
+        check(brightness(disabled.getRGB(190, 20)) != brightNormal, "disabled state changes paint");
+        button.setEnabled(true);
+
+        int[] keyboardClicks = {0};
+        TranslucentButton keyButton = new TranslucentButton("Палитра проекта", () -> keyboardClicks[0]++);
+        keyButton.setMetrics(200, 32, 11);
+        keyButton.setSize(200, 32);
+        javax.swing.Action activate = keyButton.getActionMap().get("activate");
+        check(activate != null, "space/enter activation action installed");
+        activate.actionPerformed(new ActionEvent(keyButton, ActionEvent.ACTION_PERFORMED, "activate"));
+        eq(1, keyboardClicks[0], "keyboard activation invokes callback");
+        dispatchClick(keyButton, 10, 10);
+        eq(2, keyboardClicks[0], "mouse click invokes callback");
+        keyButton.setEnabled(false);
+        dispatchClick(keyButton, 10, 10);
+        eq(2, keyboardClicks[0], "disabled button ignores click");
+        activate.actionPerformed(new ActionEvent(keyButton, ActionEvent.ACTION_PERFORMED, "activate"));
+        eq(2, keyboardClicks[0], "disabled button ignores keyboard activation");
+
+        BufferedImage dummy = new BufferedImage(10, 10, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = dummy.createGraphics();
+        java.awt.FontMetrics fm = g.getFontMetrics(UiTheme.font(Font.BOLD, 9));
+        String longText = "Назначение цветов";
+        String clipped = TranslucentButton.ellipsize(longText, fm, 40);
+        check(!clipped.equals(longText), "ellipsis shortens long label: " + clipped);
+        check(clipped.endsWith("…"), "ellipsis ends with U+2026: " + clipped);
+        check(fm.stringWidth(clipped) <= 40, "ellipsized text fits max width: " + fm.stringWidth(clipped));
+        eq("Палитра", TranslucentButton.ellipsize("Палитра", fm, 300), "short label fits without change");
+        eq("", TranslucentButton.ellipsize(longText, fm, 2), "zero-fit width returns empty text");
+        g.dispose();
+    }
+
+    private static BufferedImage paintTransparent(JComponent component) {
+        BufferedImage img = new BufferedImage(component.getWidth(), component.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        component.paint(g);
+        g.dispose();
+        return img;
+    }
+
+    private static int brightness(int argb) {
+        return ((argb >> 16) & 0xFF) + ((argb >> 8) & 0xFF) + (argb & 0xFF);
+    }
+
+    private void testPickerCardModes() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerCard card = new ColorPickerCard(h.controller);
+            ColorPickerViewModel vmInit = h.controller.viewModel();
+            card.showEditedColor(vmInit.editedColor(), vmInit.hsv(), null);
+            CardView view = new CardView(card);
+            h.controller.attachView(view);
+            eq(ColorPickerLayoutState.Mode.FULL, card.mode(), "card defaults to FULL mode");
+            eq(792, card.getPreferredSize().width, "FULL preferred width 792");
+            eq(272, card.getPreferredSize().height, "FULL preferred height 272");
+            eq(792, card.getMinimumSize().width, "FULL minimum width 792");
+            eq(272, card.getMinimumSize().height, "FULL minimum height 272");
+
+            List<HexagonalColorPicker> hexes = new ArrayList<>();
+            collectComponents(card, HexagonalColorPicker.class, hexes);
+            List<ColorPickerPanel> rects = new ArrayList<>();
+            collectComponents(card, ColorPickerPanel.class, rects);
+            List<MainSwatch> swatches = new ArrayList<>();
+            collectComponents(card, MainSwatch.class, swatches);
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(card, JTextField.class, fields);
+            List<AccentButton> buttons = new ArrayList<>();
+            collectComponents(card, AccentButton.class, buttons);
+            List<javax.swing.JLabel> labels = new ArrayList<>();
+            collectComponents(card, javax.swing.JLabel.class, labels);
+            HexagonalColorPicker hex = hexes.get(0);
+            ColorPickerPanel rect = rects.get(0);
+            MainSwatch swatch = swatches.get(0);
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            AccentButton addButton = buttons.get(0);
+            javax.swing.JLabel title = null;
+            javax.swing.JLabel subtitle = null;
+            for (javax.swing.JLabel label : labels) {
+                if ("Цвет".equals(label.getText())) {
+                    title = label;
+                } else if (label.getText() != null && label.getText().contains("·")) {
+                    subtitle = label;
+                }
+            }
+            check(title != null && subtitle != null, "title and subtitle labels present");
+
+            card.setSize(1210, 282);
+            layoutTree(card);
+            eq(300, hex.getWidth(), "FULL hex width 300");
+            eq(204, hex.getHeight(), "FULL hex height 204");
+            eq(166, rect.getHeight(), "FULL rect height 166");
+            eq(212, swatch.getWidth(), "FULL east preview width 212");
+            check(isVisibleInTree(hex, card) && isVisibleInTree(rect, card) && isVisibleInTree(swatch, card),
+                    "FULL shows hex, rect and east preview");
+            check(isVisibleInTree(hexField, card) && isVisibleInTree(addButton, card),
+                    "FULL shows HEX field and add button");
+
+            card.setMode(ColorPickerLayoutState.Mode.NO_DETAILS);
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, card.mode(), "mode NO_DETAILS");
+            eq(570, card.getPreferredSize().width, "NO_DETAILS preferred width 570");
+            eq(570, card.getMinimumSize().width, "NO_DETAILS minimum width 570");
+            int noDetailsH = card.getPreferredSize().height;
+            check(noDetailsH >= 250 && noDetailsH <= 280, "NO_DETAILS height by layout ~269: " + noDetailsH);
+            eq(card.preferredHeightForWidth(700), noDetailsH, "NO_DETAILS measured height matches layout");
+            card.setSize(700, 300);
+            layoutTree(card);
+            check(isVisibleInTree(title, card) && isVisibleInTree(subtitle, card), "NO_DETAILS keeps title and subtitle");
+            check(isVisibleInTree(hex, card) && isVisibleInTree(rect, card), "NO_DETAILS keeps hex and rect");
+            check(!isVisibleInTree(hexField, card) && !isVisibleInTree(addButton, card),
+                    "NO_DETAILS hides HEX field and add button");
+            check(!isVisibleInTree(swatch, card), "NO_DETAILS hides east preview/fields");
+            eq(300, hex.getWidth(), "NO_DETAILS hex width 300");
+            eq(204, hex.getHeight(), "NO_DETAILS hex height 204");
+            eq(166, rect.getHeight(), "NO_DETAILS rect height 166");
+            check(rect.getWidth() >= 230, "NO_DETAILS rect at least 230 wide: " + rect.getWidth());
+            card.setSize(570, 300);
+            layoutTree(card);
+            eq(230, rect.getWidth(), "NO_DETAILS rect width 230 at 570");
+
+            int saves = h.repo.saves;
+            JComponent canvas = null;
+            for (Component ch : rect.getComponents()) {
+                if (ch instanceof JComponent jc && jc.getWidth() > 100) {
+                    canvas = jc;
+                    break;
+                }
+            }
+            check(canvas != null && canvas.getWidth() == 200, "NO_DETAILS rect canvas compact width 200");
+            AppColor beforeClick = h.controller.viewModel().editedColor();
+            dispatchPress(canvas, canvas.getWidth() * 2 / 10, canvas.getHeight() * 8 / 10);
+            check(h.repo.saves > saves, "rect click in NO_DETAILS persists edited color");
+            ColorPickerViewModel afterRect = h.controller.viewModel();
+            check(!afterRect.editedColor().sameRgb(beforeClick), "rect click changed edited color");
+            check(hex.selectedColor().sameRgb(afterRect.editedColor()), "hidden hex picker synced in NO_DETAILS");
+
+            card.setMode(ColorPickerLayoutState.Mode.HEX_ONLY);
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, card.mode(), "mode HEX_ONLY");
+            eq(330, card.getPreferredSize().width, "HEX_ONLY preferred width 330");
+            eq(224, card.getPreferredSize().height, "HEX_ONLY preferred height 224");
+            eq(330, card.getMinimumSize().width, "HEX_ONLY minimum width 330");
+            eq(224, card.getMinimumSize().height, "HEX_ONLY minimum height 224");
+            eq(224, card.preferredHeightForWidth(560), "HEX_ONLY measured height 224");
+            card.setSize(560, 300);
+            layoutTree(card);
+            check(isVisibleInTree(hex, card), "HEX_ONLY shows hex picker");
+            check(!isVisibleInTree(rect, card) && !isVisibleInTree(swatch, card) && !isVisibleInTree(hexField, card)
+                    && !isVisibleInTree(addButton, card), "HEX_ONLY hides header controls, rect and east");
+            check(!isVisibleInTree(title, card) && !isVisibleInTree(subtitle, card), "HEX_ONLY hides header title/subtitle");
+            eq(300, hex.getWidth(), "HEX_ONLY hex width 300");
+            eq(204, hex.getHeight(), "HEX_ONLY hex height 204");
+            int hexCenter = absX(hex) + hex.getWidth() / 2;
+            check(Math.abs(hexCenter - card.getWidth() / 2) <= 1, "HEX_ONLY centers hex horizontally: center="
+                    + hexCenter + " card=" + card.getWidth());
+
+            int savesHex = h.repo.saves;
+            AppColor beforeHex = h.controller.viewModel().editedColor();
+            Point cell = hex.colorCellCenter(30);
+            dispatchPress(hex, cell.x, cell.y);
+            check(h.repo.saves > savesHex, "hex click in HEX_ONLY persists edited color");
+            ColorPickerViewModel afterHex = h.controller.viewModel();
+            check(!afterHex.editedColor().sameRgb(beforeHex), "hex click changed edited color in HEX_ONLY");
+            check(rect.selectedColor().sameRgb(afterHex.editedColor()), "hidden rect picker synced in HEX_ONLY");
+            eq(afterHex.editedColor().hex(), hexField.getText(), "hidden HEX field still synced in HEX_ONLY");
+
+            card.setMode(ColorPickerLayoutState.Mode.FULL);
+            card.setSize(792, 272);
+            layoutTree(card);
+            eq(300, hex.getWidth(), "round-trip FULL hex width 300");
+            eq(204, hex.getHeight(), "round-trip FULL hex height 204");
+            eq(230, rect.getWidth(), "round-trip FULL rect width 230 at 792");
+            eq(166, rect.getHeight(), "round-trip FULL rect height 166");
+            eq(212, swatch.getWidth(), "round-trip FULL east width 212");
+            eq(116, hexField.getWidth(), "round-trip FULL HEX field width 116");
+            eq(196, addButton.getWidth(), "round-trip FULL add button width 196");
+            check(isVisibleInTree(swatch, card) && isVisibleInTree(hexField, card) && isVisibleInTree(addButton, card),
+                    "round-trip FULL restores all controls visibility");
+            int savesFull = h.repo.saves;
+            Point cellAfter = hex.colorCellCenter(20);
+            dispatchPress(hex, cellAfter.x, cellAfter.y);
+            check(h.repo.saves > savesFull, "hex click still works after mode round-trip");
+            check(rect.selectedColor().sameRgb(h.controller.viewModel().editedColor()),
+                    "rect synced after FULL round-trip click");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private static boolean isVisibleInTree(Component component, Container root) {
+        if (component == null) {
+            return false;
+        }
+        Component cur = component;
+        while (cur != null) {
+            if (!cur.isVisible()) {
+                return false;
+            }
+            if (cur == root) {
+                return true;
+            }
+            cur = cur.getParent();
+        }
+        return false;
+    }
+
     private void testPickerCardUnifiedState() throws IOException {
         Harness h = fresh();
         try {
@@ -1459,6 +3561,16 @@ public final class PresentationSelfTest extends TestSuite {
             cur = cur.getParent();
         }
         return x;
+    }
+
+    private static int absY(Component c) {
+        int y = 0;
+        Component cur = c;
+        while (cur != null) {
+            y += cur.getY();
+            cur = cur.getParent();
+        }
+        return y;
     }
 
     private static JTextField fieldByTooltip(List<JTextField> fields, String needle) {
@@ -2842,8 +4954,14 @@ public final class PresentationSelfTest extends TestSuite {
         eq(Kind.MAIN, StandRenderViewState.clickTarget(46, two).kind(), "sign click targets MAIN");
         eq(MainColorRole.INFINITY, StandRenderViewState.clickTarget(46, two).role(), "sign role");
         eq(MainColorRole.PARTIAL_DERIVATIVE, StandRenderViewState.clickTarget(49, two).role(), "last sign role");
-        for (int id : new int[] {0, 1, 50, -1}) {
-            eq(Kind.NONE, StandRenderViewState.clickTarget(id, two).kind(), "non-cutout click is NONE: " + id);
+        for (int id : new int[] {1, 50, 52, 55, 60, 62, 63}) {
+            ClickTarget glow = StandRenderViewState.clickTarget(id, two);
+            eq(Kind.MAIN, glow.kind(), "glow/slit/body/table click targets MAIN: " + id);
+            eq(MainColorRole.BACKLIGHT, glow.role(), "glow/slit/body/table edit BACKLIGHT: " + id);
+        }
+        for (int id : new int[] {0, -1, 64}) {
+            eq(Kind.NONE, StandRenderViewState.clickTarget(id, two).kind(),
+                    "background/unknown click is NONE: " + id);
         }
         eq(Kind.NONE, StandRenderViewState.clickTarget(2, null).kind(), "no view-model");
         eq("Угол 1 · окно 11", StandRenderViewState.describe(12), "describe window 11 (id 12 = 1 + 11)");
@@ -2854,6 +4972,62 @@ public final class PresentationSelfTest extends TestSuite {
         for (int id : new int[] {0, 1, 46, 49, 50, -1}) {
             eq(-1, StandRenderViewState.windowNumber(id), "non-window id has no tile: " + id);
         }
+    }
+
+    private void testStandSignHitArea() {
+        int[] patch = new int[7 * 7];
+        patch[3 * 7 + 3] = 1;
+        patch[3 * 7 + 5] = 46;
+        eq(46, StandRenderViewState.nearbySignId(1, patch, 7, 7, 3, 3, 3),
+                "nearby sign within radius fills click on body");
+        int[] far = new int[9 * 9];
+        far[4 * 9 + 4] = 1;
+        far[4 * 9 + 8] = 46;
+        eq(1, StandRenderViewState.nearbySignId(1, far, 9, 9, 4, 4, 3),
+                "sign at distance 4 outside radius 3 is not picked");
+
+        int[] ring = new int[7 * 7];
+        ring[3 * 7 + 3] = 1;
+        for (int[] p : new int[][] {{3, 1}, {5, 3}, {3, 5}, {1, 3}, {1, 1}, {5, 1}, {1, 5}, {5, 5}}) {
+            ring[p[1] * 7 + p[0]] = 46;
+        }
+        eq(46, StandRenderViewState.nearbySignId(1, ring, 7, 7, 3, 3, 4),
+                "glyph hole inside ring of sign picks nearest sign");
+
+        int[] window = new int[5 * 5];
+        window[2 * 5 + 2] = 5;
+        window[2 * 5 + 3] = 46;
+        eq(5, StandRenderViewState.nearbySignId(5, window, 5, 5, 2, 2, 2),
+                "window center has priority over nearby sign");
+
+        int[] centerSign = new int[5 * 5];
+        centerSign[2 * 5 + 2] = 47;
+        centerSign[2 * 5 + 3] = 46;
+        eq(47, StandRenderViewState.nearbySignId(47, centerSign, 5, 5, 2, 2, 2),
+                "center sign has priority over nearby smaller sign");
+
+        int[] tie = new int[5 * 5];
+        tie[2 * 5 + 2] = 1;
+        tie[2 * 5 + 3] = 48;
+        tie[2 * 5 + 1] = 46;
+        eq(46, StandRenderViewState.nearbySignId(1, tie, 5, 5, 2, 2, 2),
+                "equal distance picks smaller sign id");
+
+        eq(1, StandRenderViewState.nearbySignId(1, patch, 7, 7, -1, 3, 3), "control x out of patch");
+        eq(1, StandRenderViewState.nearbySignId(1, patch, 7, 7, 3, 7, 3), "control y out of patch");
+        eq(1, StandRenderViewState.nearbySignId(1, patch, 0, 7, 0, 0, 3), "zero width returns center");
+        eq(1, StandRenderViewState.nearbySignId(1, new int[3], 3, 3, 0, 0, 2), "short patch returns center");
+        eq(1, StandRenderViewState.nearbySignId(1, null, 7, 7, 3, 3, 3), "null patch returns center");
+        int[] edge = new int[3 * 3];
+        edge[0] = 1;
+        edge[2 * 3 + 2] = 46;
+        eq(46, StandRenderViewState.nearbySignId(1, edge, 3, 3, 0, 0, 3),
+                "search skips coordinates outside patch");
+
+        eq(8, StandRenderViewState.signPickRadius(1210, 250), "sign radius 1210x250 is 8");
+        eq(12, StandRenderViewState.signPickRadius(800, 600), "sign radius 800x600 is 12");
+        eq(24, StandRenderViewState.signPickRadius(1600, 1600), "sign radius 1600x1600 is 24");
+        eq(8, StandRenderViewState.signPickRadius(1, 1), "sign radius tiny frame is 8");
     }
 
     private void testStandControlMapping() {
@@ -3049,4 +5223,23 @@ public final class PresentationSelfTest extends TestSuite {
         return m.orbitRightDeg() == 0f && m.orbitUpDeg() == 0f && m.rollDeg() == 0f
                 && m.panRightMm() == 0f && m.panUpMm() == 0f && m.zoomLog() == 0f;
     }
+
+    private void testRibbonInnerBottomShader() {
+        String fs = StandShaders.SCENE_FS;
+        check(fs.contains("float split = smoothstep(4.5, 5.5, nd);"),
+                "shader splits inner cavity and exterior slit by inner skin offset");
+        check(fs.contains("float wOut = wTop * wBot * split;"),
+                "outer slit aperture keeps slit/table ray gating");
+        check(fs.contains("float wIn = p.y > -1.0 ? 1.0 - split : 0.0;"),
+                "inner cavity lobe covers bottom plane y~0 inside housing");
+        check(fs.contains("float emitOut = c * c;"),
+                "exterior stays outward-down cos2 cone");
+        check(fs.contains("float emitIn = max(-dir.y, 0.0);"),
+                "inner cavity uses downward hemisphere from the same point stations");
+        check(fs.contains("(wOut * emitOut + wIn * emitIn) * surf * att"),
+                "both lobes share surface and distance attenuation");
+        check(fs.contains("uHasRibbon > 0.5 && vWorld.y > -1.0 && vWorld.y < 115.0"),
+                "metal ribbon branch includes inner bottom tolerance around y=0");
+    }
+
 }

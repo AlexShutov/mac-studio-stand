@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.view.component;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import javax.swing.JComponent;
 import java.awt.BasicStroke;
@@ -9,13 +10,14 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Graphics;
+import java.util.function.Supplier;
 
-public final class PillLabel extends JComponent {
+public final class PillLabel extends JComponent implements ThemeAware {
     private String text;
-    private Color accent;
-    private Color textColor;
+    private Supplier<Color> accent;
+    private Supplier<Color> textColor;
 
-    public PillLabel(String text, Color accent, Color textColor) {
+    public PillLabel(String text, Supplier<Color> accent, Supplier<Color> textColor) {
         this.text = text;
         this.accent = accent;
         this.textColor = textColor;
@@ -23,10 +25,16 @@ public final class PillLabel extends JComponent {
         updateSize();
     }
 
-    public void set(String text, Color accent, Color textColor) {
+    public void set(String text, Supplier<Color> accent, Supplier<Color> textColor) {
         this.text = text;
         this.accent = accent;
         this.textColor = textColor;
+        updateSize();
+        revalidate();
+        repaint();
+    }
+
+    public void applyTheme() {
         updateSize();
         revalidate();
         repaint();
@@ -46,13 +54,15 @@ public final class PillLabel extends JComponent {
         UiTheme.aa(g2);
         int w = getWidth();
         int h = getHeight();
-        g2.setColor(UiTheme.alpha(accent, 34));
+        Color accentColor = accent == null ? UiTheme.cyan() : accent.get();
+        Color textToken = textColor == null ? UiTheme.ice() : textColor.get();
+        g2.setColor(UiTheme.alpha(accentColor, 34));
         g2.fill(PaintUtils.rr(1, 1, w - 2, h - 2, h));
-        g2.setColor(UiTheme.alpha(accent, 150));
+        g2.setColor(UiTheme.alpha(accentColor, 150));
         g2.setStroke(new BasicStroke(1.1f));
         g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, h - 1));
         g2.setFont(getFont());
-        g2.setColor(textColor);
+        g2.setColor(textToken);
         FontMetrics fm = g2.getFontMetrics();
         g2.drawString(text == null ? "" : text, (w - fm.stringWidth(text == null ? "" : text)) / 2,
                 (h + fm.getAscent() - fm.getDescent()) / 2);

@@ -3,6 +3,11 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.function.Consumer;
@@ -10,6 +15,7 @@ import java.util.function.Consumer;
 import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.OverlayLayout;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import ru.macstudio.colorpicker.domain.model.DockState;
@@ -25,6 +31,8 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Cli
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pick;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
+import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 
 /**
  * Панель визуализации в левой половине главного окна: рендер с кнопками либо (когда панель отстыкована)
@@ -49,21 +57,30 @@ public final class StandDockHost extends JPanel {
     private int lastSpaceMouseButtons;
     private boolean spaceMouseHintAvailable;
 
+    private final SceneTheme initialSceneTheme;
+
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner) {
-        this(geometry, controller, vm, repository, owner, null);
+        this(geometry, controller, vm, repository, owner, null, SceneTheme.defaults());
     }
 
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner, SpaceMouseSource spaceMouseSource) {
+        this(geometry, controller, vm, repository, owner, spaceMouseSource, SceneTheme.defaults());
+    }
+
+    public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
+                         DockStateRepository repository, Frame owner, SpaceMouseSource spaceMouseSource,
+                         SceneTheme sceneTheme) {
         super(new BorderLayout());
+        this.initialSceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
         this.controller = controller;
         this.repository = repository;
         this.owner = owner;
         this.spaceMouseSource = spaceMouseSource;
         setOpaque(false);
         String reason = geometry == null ? "Модель подставки не найдена (assets/stand.bin)" : null;
-        panel = new StandRenderPanel(geometry, reason, this::deliverPick);
+        panel = new StandRenderPanel(geometry, reason, this::deliverPick, initialSceneTheme);
         if (spaceMouseSource != null) {
             panel.setSpaceMouseWheelFilter(spaceMouseSource::consumeDriverWheelEvent);
         }
@@ -89,6 +106,7 @@ public final class StandDockHost extends JPanel {
         window = new JDialog(owner, "Mac Studio · Визуализация", false);
         window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         window.setMinimumSize(new Dimension(480, 360));
+        window.setIconImages(AppIconFactory.createWindowIcons());
         window.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -103,6 +121,29 @@ public final class StandDockHost extends JPanel {
             spaceMouseTimer.setCoalesce(true);
             spaceMouseTimer.start();
         }
+    }
+
+    /** Явное применение темы к 3D-панели (и панели кнопок) после смены темы приложения. */
+    public void applyTheme(SceneTheme theme) {
+        panel.applyTheme(theme);
+        if (controls != null) {
+            controls.applyTheme();
+        }
+        repaint();
+    }
+
+    /** Явное обновление темы 3D и отсоединённого окна визуализации (UI-дерево и иконка). */
+    public void applyThemeAndRefresh(SceneTheme theme) {
+        applyTheme(theme);
+        if (window != null) {
+            SwingUtilities.updateComponentTreeUI(window);
+            ThemeRefresh.apply(window.getContentPane());
+            window.setIconImages(AppIconFactory.createWindowIcons());
+            window.revalidate();
+            window.repaint();
+        }
+        revalidate();
+        repaint();
     }
 
     /** Уведомление главного окна о смене пристыковки (после того как состояние и содержимое обновлены). */
@@ -220,7 +261,9 @@ public final class StandDockHost extends JPanel {
         view.setVisible(true);
         window.setSize(saved == null ? 960 : Math.max(480, saved.width()),
                 saved == null ? 640 : Math.max(360, saved.height()));
-        window.setLocationRelativeTo(null);
+        Rectangle screen = screenBoundsOf(owner);
+        Point center = centerOnScreen(screen, window.getSize());
+        window.setLocation(center.x, center.y);
         window.setVisible(true);
         docked = false;
         controls.setDocked(false);
@@ -256,8 +299,40 @@ public final class StandDockHost extends JPanel {
         DockState saved = repository.load().orElse(null);
         if (saved != null && !saved.docked()) {
             undock();
-            window.setLocation(saved.x(), saved.y());
+            GraphicsDevice[] devices = GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices();
+            Rectangle[] screens = new Rectangle[devices.length];
+            for (int i = 0; i < devices.length; i++) {
+                screens[i] = devices[i].getDefaultConfiguration().getBounds();
+            }
+            if (visibleOnScreens(saved.x(), saved.y(), screens)) {
+                window.setLocation(saved.x(), saved.y());
+            }
         }
+    }
+
+    /** Центр окна размера size в границах экрана screen; окно больше экрана прижимается к его левому верхнему углу. */
+    public static Point centerOnScreen(Rectangle screen, Dimension size) {
+        int x = screen.x + Math.max(0, (screen.width - size.width) / 2);
+        int y = screen.y + Math.max(0, (screen.height - size.height) / 2);
+        return new Point(x, y);
+    }
+
+    private static Rectangle screenBoundsOf(Frame owner) {
+        if (owner != null && owner.getGraphicsConfiguration() != null) {
+            return owner.getGraphicsConfiguration().getBounds();
+        }
+        return GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+                .getDefaultConfiguration().getBounds();
+    }
+
+    /** Видна ли точка (левый верхний угол окна) хотя бы на одном экране — иначе окно осталось бы за экраном. */
+    public static boolean visibleOnScreens(int x, int y, Rectangle[] screens) {
+        for (Rectangle screen : screens) {
+            if (screen.contains(x, y)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void persist() {

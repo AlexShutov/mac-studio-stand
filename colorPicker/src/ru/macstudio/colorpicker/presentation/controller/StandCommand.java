@@ -1,9 +1,12 @@
 package ru.macstudio.colorpicker.presentation.controller;
 
+import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
+
 /** Команда движку визуализации (потокобезопасно передаётся через StandRenderEngine.send). */
 public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Resume, StandCommand.SetDirection,
         StandCommand.Step, StandCommand.Orbit, StandCommand.Manipulate, StandCommand.ResetView, StandCommand.Resize,
-        StandCommand.SetActive, StandCommand.SetPalette, StandCommand.Pick, StandCommand.Snapshot {
+        StandCommand.SetActive, StandCommand.SetPalette, StandCommand.SetTheme, StandCommand.Pick,
+        StandCommand.Snapshot {
 
     record Stop() implements StandCommand {
     }
@@ -42,6 +45,10 @@ public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Res
 
     /** 50 цветов ARGB по id (0 = не светится). */
     record SetPalette(int[] colors) implements StandCommand {
+    }
+
+    /** Смена 3D-темы (17 троек SceneTheme) на GL-потоке. */
+    record SetTheme(SceneTheme theme) implements StandCommand {
     }
 
     /** Какая часть видна в пикселе буфера рендера (x вправо, y вниз). */

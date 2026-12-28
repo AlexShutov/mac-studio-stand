@@ -15,7 +15,10 @@ public final class StandRenderViewState {
 
     public enum Kind { NONE, MAIN, SMALL }
 
-    /** Клик по вырезу: MAIN — править основную роль, SMALL — править цвет списка с индексом colorIndex. */
+    /**
+     * Цель клика по 3D: MAIN — править основную роль (знак или BACKLIGHT для свечения/щели/корпуса/ленты/стола),
+     * SMALL — править цвет списка с индексом colorIndex, NONE — выбор не менять.
+     */
     public record ClickTarget(Kind kind, MainColorRole role, int colorIndex) {
     }
 
@@ -58,12 +61,17 @@ public final class StandRenderViewState {
         return colors;
     }
 
-    /** Что править после клика по части id. */
+    /**
+     * Что править после клика по части id: окна 2..45 — SMALL (или MAIN BACKLIGHT в резервном цикле),
+     * знаки 46..49 — MAIN(роль знака), свечение/щель/корпус/металл/подложки/лента/стол
+     * (1, 50, 52..55, 60, 62, 63) — MAIN BACKLIGHT; фон 0 и неизвестные id — NONE (фон снимает
+     * подсветку плитки без изменения выбора).
+     */
     public static ClickTarget clickTarget(int id, ColorPickerViewModel vm) {
-        if (vm == null || id < StandGeometry.ID_WINDOW_FIRST || id > StandGeometry.ID_SIGN_LAST) {
+        if (vm == null) {
             return new ClickTarget(Kind.NONE, null, -1);
         }
-        if (id <= StandGeometry.ID_WINDOW_LAST) {
+        if (id >= StandGeometry.ID_WINDOW_FIRST && id <= StandGeometry.ID_WINDOW_LAST) {
             if (vm.fallbackCycle()) {
                 return new ClickTarget(Kind.MAIN, MainColorRole.BACKLIGHT, -1);
             }
@@ -74,7 +82,69 @@ public final class StandRenderViewState {
             }
             return new ClickTarget(Kind.SMALL, null, index);
         }
-        return new ClickTarget(Kind.MAIN, StandGeometry.signRole(id), -1);
+        if (id >= StandGeometry.ID_SIGN_FIRST && id <= StandGeometry.ID_SIGN_LAST) {
+            return new ClickTarget(Kind.MAIN, StandGeometry.signRole(id), -1);
+        }
+        if (id == StandGeometry.ID_BODY || id == StandGeometry.ID_METAL
+                || (id >= StandGeometry.ID_BACKING_FIRST && id <= StandGeometry.ID_BACKING_LAST)
+                || id == StandGeometry.ID_BACKLIGHT || id == StandGeometry.ID_RIBBON
+                || id == StandGeometry.ID_TABLE) {
+            return new ClickTarget(Kind.MAIN, MainColorRole.BACKLIGHT, -1);
+        }
+        return new ClickTarget(Kind.NONE, null, -1);
+    }
+
+    /** Радиус поиска ближайшего знака вокруг клика в пикселях физического буфера: 8..24, ~min(w,h)/50. */
+    public static int signPickRadius(int width, int height) {
+        int m = Math.min(Math.max(1, width), Math.max(1, height));
+        return Math.max(8, Math.min(24, m / 50));
+    }
+
+    /**
+     * Id знака для клика: окна 2..45 и центральный знак 46..49 имеют приоритет; иначе ищется
+     * ближайший знак 46..49 в патче width×height в пределах radius (dx²+dy² ≤ radius²),
+     * при равном расстоянии — меньший id; если знак не найден или патч/координаты некорректны —
+     * возвращается centerId.
+     */
+    public static int nearbySignId(int centerId, int[] ids, int width, int height,
+                                   int centerX, int centerY, int radius) {
+        if (ids == null || width <= 0 || height <= 0 || radius < 0
+                || centerX < 0 || centerX >= width || centerY < 0 || centerY >= height
+                || ids.length < (long) width * height) {
+            return centerId;
+        }
+        if (centerId >= StandGeometry.ID_WINDOW_FIRST && centerId <= StandGeometry.ID_WINDOW_LAST) {
+            return centerId;
+        }
+        if (centerId >= StandGeometry.ID_SIGN_FIRST && centerId <= StandGeometry.ID_SIGN_LAST) {
+            return centerId;
+        }
+        long radiusSq = (long) radius * radius;
+        int x0 = (int) Math.max(0L, (long) centerX - radius);
+        int x1 = (int) Math.min(width - 1L, (long) centerX + radius);
+        int y0 = (int) Math.max(0L, (long) centerY - radius);
+        int y1 = (int) Math.min(height - 1L, (long) centerY + radius);
+        int found = centerId;
+        long best = Long.MAX_VALUE;
+        for (int y = y0; y <= y1; y++) {
+            int dy = y - centerY;
+            for (int x = x0; x <= x1; x++) {
+                int dx = x - centerX;
+                long distSq = (long) dx * dx + (long) dy * dy;
+                if (distSq > radiusSq) {
+                    continue;
+                }
+                int id = ids[y * width + x];
+                if (id < StandGeometry.ID_SIGN_FIRST || id > StandGeometry.ID_SIGN_LAST) {
+                    continue;
+                }
+                if (distSq < best || (distSq == best && id < found)) {
+                    best = distSq;
+                    found = id;
+                }
+            }
+        }
+        return found;
     }
 
     /** Команда для кнопки в текущем состоянии; null для DOCK (док обрабатывает панель, а не движок). */
@@ -131,9 +201,19 @@ public final class StandRenderViewState {
         return (long) Math.max(1, width) * Math.max(1, height) <= PIXEL_LIMIT ? 4 : 0;
     }
 
+    /** Колесо/трекпад: 0,15 лог-ед. зума на «щелчок» колеса; дробные щелчки (macOS трекпад) сохраняются. */
+    public static StandCommand.Manipulate wheelZoom(double wheelRotation) {
+        return new StandCommand.Manipulate(0f, 0f, 0f, 0f, 0f, (float) (wheelRotation * 0.15));
+    }
+
     /** Перетаскивание мышью: модель следует за курсором (вправо тянет вправо, yaw растёт), dy — наклон камеры. */
     public static StandCommand dragOrbit(int dx, int dy) {
         return new StandCommand.Orbit(-dx * 0.5f, dy * 0.3f);
+    }
+
+    /** Захват мышью во вращении: первый шаг драга останавливает авто-вращение и переводит в ручной орбитинг. */
+    public static boolean grabStopsRotation(StandRotationState state, boolean alreadyStopped) {
+        return !alreadyStopped && state != null && state.rotating();
     }
 
     private static int argb(AppColor color) {
