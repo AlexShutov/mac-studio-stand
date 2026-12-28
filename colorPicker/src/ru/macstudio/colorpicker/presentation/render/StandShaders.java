@@ -48,11 +48,12 @@ public final class StandShaders {
             uniform vec3 uEmissive[64];
             uniform vec3 uWindowLed[44];
             uniform vec3 uSignLed[96];
-            uniform vec3 uRibbon[32];
+            uniform sampler2D uRibbonTex;
             uniform vec4 uSignStart;
             uniform vec4 uSignCount;
             uniform float uHasLighting;
             uniform float uHasRibbon;
+            uniform float uRibbonY;
             const float PI = 3.14159265;
             const vec3 BASE = vec3(0.105, 0.112, 0.135);
             const vec3 GRAPHITE_ALBEDO = vec3(0.052, 0.055, 0.064);
@@ -64,11 +65,11 @@ public final class StandShaders {
             const float SIGN_HOT = 0.15;
             const float Z_WINDOW = 4.0;
             const float Z_SIGN = 2.1;
-            const int RIBBON_SEGMENTS = 32;
+            const int RIBBON_SEGMENTS = 96;
             const float GLASS_REFL = 0.004;
             const float GLASS_HAZE = 0.0022;
             const float BACKING_GAIN = 0.32;
-            const float RIBBON_POWER = 10.0;
+            const float RIBBON_POWER = 15.0;
             const float RIBBON_DIFFUSE = 0.35;
             const float TABLE_RING = 1.5;
             const float TABLE_FADE0 = 300.0;
@@ -133,54 +134,49 @@ public final class StandShaders {
             }
             // Физическая модель нижней подсветки по схеме пользователя: светодиодная лента на круговом
             // креплении со скосом 45° (r≈135, y=13 — глубина 1 см от наружной кожи, высота 2 см от низа)
-            // светит вниз-наружу в щель забора воздуха. Лента непрерывная: интегрируем по 32 сегментам
-            // контура (ближайшая точка сегмента), поэтому вокруг нет полос от дискретных станций.
-            // Луч проходит щель, если на y=10 он внутри внутренней кожи, а на y=0 снаружи губки основания;
-            // пятно на столе равно проекции ширины щели. Затухание обратно-квадратное.
+            // светит вниз-наружу в щель забора воздуха. Лента непрерывная: интегрируем по всем 96 станциям
+            // контура из текстуры (точка и наружная нормаль интерполируются вдоль сегмента).
+            // Щель — параллельные смещения контура: внутренняя кожа +5 мм от ленты на y=10 и губка основания
+            // +10 мм на y=0. Смещение луча считаем ПО НОРМАЛИ к контуру (а не по радиусу от оси), поэтому
+            // кольцо на столе — ровная проекция щели по всему периметру без вееров и кругов на углах.
+            // Затухание обратно-квадратное, конус cos² от нормали+вниз.
             vec3 ribbonLight(vec3 p, vec3 n) {
                 if (p.y > 10.0) {
                     return vec3(0.0);
                 }
-                vec3 sum = vec3(0.0);
                 vec2 ph = p.xz;
+                float ys = uRibbonY;
+                float drop = ys - p.y;
+                if (drop <= 1e-4) {
+                    return vec3(0.0);
+                }
+                float fTop = clamp((ys - 10.0) / drop, 0.0, 1.0);
+                float fBot = clamp(ys / drop, 0.0, 1.0);
+                vec3 sum = vec3(0.0);
                 for (int i = 0; i < RIBBON_SEGMENTS; i++) {
-                    vec3 a = uRibbon[i];
-                    vec3 b = uRibbon[(i + 1) % RIBBON_SEGMENTS];
-                    vec2 ah = a.xz;
-                    vec2 bh = b.xz;
-                    vec2 ab = bh - ah;
-                    float t = clamp(dot(ph - ah, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
-                    vec2 qh = ah + ab * t;
-                    vec3 q = vec3(qh.x, 0.5 * (a.y + b.y), qh.y);
+                    vec4 a = texelFetch(uRibbonTex, ivec2(i, 0), 0);
+                    vec4 b = texelFetch(uRibbonTex, ivec2((i + 1) % RIBBON_SEGMENTS, 0), 0);
+                    vec2 ab = b.xy - a.xy;
+                    float t = clamp(dot(ph - a.xy, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+                    vec2 qh = a.xy + ab * t;
+                    vec2 nn = normalize(mix(a.zw, b.zw, t));
+                    float nd = dot(ph - qh, nn);
+                    float wTop = 1.0 - smoothstep(5.25, 6.25, nd * fTop);
+                    float wBot = p.y < 0.0 ? smoothstep(8.75, 9.75, nd * fBot) : 1.0;
+                    float w = wTop * wBot;
+                    if (w <= 0.0) {
+                        continue;
+                    }
+                    vec3 q = vec3(qh.x, ys, qh.y);
                     vec3 dvec = p - q;
-                    if (dvec.y >= -1e-4) {
-                        continue;
-                    }
-                    float rq = length(qh);
-                    vec3 outDir = normalize(vec3(qh.x, 0.0, qh.y) + vec3(1e-5, 0.0, 0.0));
-                    float fTop = clamp((q.y - 10.0) / (q.y - p.y), 0.0, 1.0);
-                    vec3 topP = q + dvec * fTop;
-                    if (length(topP.xz) > rq + 5.0 + 0.75) {
-                        continue;
-                    }
-                    if (p.y < 0.0) {
-                        float fBot = clamp(q.y / (q.y - p.y), 0.0, 1.0);
-                        vec3 botP = q + dvec * fBot;
-                        if (length(botP.xz) < rq + 10.0 - 0.75) {
-                            continue;
-                        }
-                    }
                     float dist2 = dot(dvec, dvec);
                     vec3 dir = dvec * inversesqrt(dist2 + 1e-8);
-                    vec3 stationDir = normalize(outDir + vec3(0.0, -1.0, 0.0));
+                    vec3 stationDir = normalize(vec3(nn.x, -1.0, nn.y));
                     float c = max(dot(stationDir, dir), 0.0);
                     float emit = c * c;
-                    if (emit <= 0.0) {
-                        continue;
-                    }
                     float surf = max(dot(n, -dir), 0.0);
                     float att = 350.0 / (dist2 + 350.0);
-                    sum += vec3(emit * surf * att);
+                    sum += vec3(w * emit * surf * att);
                 }
                 return sum * (RIBBON_POWER / float(RIBBON_SEGMENTS)) * uEmissive[60];
             }
@@ -190,7 +186,7 @@ public final class StandShaders {
                 vec3 refl = envColor(reflect(-v, nvDir), 0.26) * fres * GLASS_REFL;
                 float edge = smoothstep(0.55, 0.10, nv);
                 vec3 body = mix(glow, vec3(dot(glow, vec3(0.3333))), 0.08 * edge);
-                vec3 haze = vec3(0.80, 0.86, 0.96) * GLASS_HAZE * (0.15 + 3.0 * edge);
+                vec3 haze = glow * GLASS_HAZE * (0.15 + 3.0 * edge);
                 return body + haze + refl;
             }
             void main() {
@@ -246,10 +242,10 @@ public final class StandShaders {
                                 narrowSum += narrow;
                             }
                             glow = field * uEmissive[id];
-                            // Мутный белый PETG: свет рассеян по глифу без тёмных провалов, а у самих LED
-                            // остаются мягкие светлые точки (локальное белое рассеяние/пересвет).
+                            // Мутный PETG: свет рассеян по глифу без тёмных провалов, а у самих RGB-LED
+                            // остаются мягкие точки ТОГО ЖЕ цвета слота (локальный пересвет узкого ядра).
                             float hot = smoothstep(0.15, 0.70, narrowSum);
-                            glow += vec3(0.90, 0.94, 1.0) * (SIGN_HOT * hot);
+                            glow += uEmissive[id] * (SIGN_HOT * hot);
                         }
                     } else {
                         glow = uEmissive[id];

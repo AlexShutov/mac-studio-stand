@@ -1,10 +1,12 @@
 package ru.macstudio.colorpicker.presentation.render;
 
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
 
@@ -20,7 +22,6 @@ public final class StandSceneRenderer {
     private static final float GLOW = 1.0f;
     private static final float BLOOM_STRENGTH = 0.015f;
     private static final float INSERT_CALIBRATION = 0.96f;
-    private static final int RIBBON_UNIFORM_STATIONS = 32;
 
     private final StandProgram sceneProgram = new StandProgram(StandShaders.SCENE_VS, StandShaders.SCENE_FS);
     private final StandProgram shadowProgram = new StandProgram(StandShaders.SHADOW_VS, StandShaders.SHADOW_FS);
@@ -37,10 +38,11 @@ public final class StandSceneRenderer {
     private final StandLighting lighting;
     private final float[] windowLedUniform = new float[StandLighting.WINDOW_COUNT * 3];
     private final float[] signLedUniform = new float[StandLighting.SIGN_LED_COUNT * 3];
-    private final float[] ribbonUniform = new float[RIBBON_UNIFORM_STATIONS * 3];
     private final float[] signStartUniform = new float[StandLighting.SIGN_COUNT];
     private final float[] signCountUniform = new float[StandLighting.SIGN_COUNT];
     private final boolean hasLighting;
+    private final int ribbonTex;
+    private final float ribbonY;
     private final int emptyVao = GL30.glGenVertexArrays();
     private final float[] boundsMin;
     private final float[] boundsMax;
@@ -61,19 +63,62 @@ public final class StandSceneRenderer {
         overlay = new StandOverlayMesh(lighting);
         if (lighting == null || lighting.isEmpty()) {
             hasLighting = false;
+            ribbonTex = 0;
+            ribbonY = 0f;
         } else {
             hasLighting = true;
             System.arraycopy(lighting.windowLeds, 0, windowLedUniform, 0, windowLedUniform.length);
             System.arraycopy(lighting.signLeds, 0, signLedUniform, 0, signLedUniform.length);
-            for (int i = 0; i < RIBBON_UNIFORM_STATIONS; i++) {
-                int station = i * (StandLighting.RIBBON_STATION_COUNT / RIBBON_UNIFORM_STATIONS);
-                System.arraycopy(lighting.ribbonPoints, station * 3, ribbonUniform, i * 3, 3);
-            }
+            ribbonY = lighting.ribbonPoints[1];
+            ribbonTex = uploadRibbonTexture(lighting.ribbonPoints);
             for (int i = 0; i < StandLighting.SIGN_COUNT; i++) {
                 signStartUniform[i] = lighting.signStarts[i];
                 signCountUniform[i] = lighting.signCounts[i];
             }
         }
+    }
+
+    /** Текстура 96×1 RGBA32F: точка контура (x,z) и наружная горизонтальная нормаль (nx,nz). */
+    private static int uploadRibbonTexture(float[] points) {
+        int n = StandLighting.RIBBON_STATION_COUNT;
+        float[] texels = new float[n * 4];
+        for (int i = 0; i < n; i++) {
+            int cur = i * 3;
+            int prev = ((i + n - 1) % n) * 3;
+            int next = ((i + 1) % n) * 3;
+            float tx = points[next] - points[prev];
+            float tz = points[next + 2] - points[prev + 2];
+            float len = (float) Math.sqrt(tx * tx + tz * tz);
+            if (len < 1e-6f) {
+                tx = 1f;
+                tz = 0f;
+                len = 1f;
+            }
+            tx /= len;
+            tz /= len;
+            float nx = tz;
+            float nz = -tx;
+            if (nx * points[cur] + nz * points[cur + 2] < 0f) {
+                nx = -nx;
+                nz = -nz;
+            }
+            int dst = i * 4;
+            texels[dst] = points[cur];
+            texels[dst + 1] = points[cur + 2];
+            texels[dst + 2] = nx;
+            texels[dst + 3] = nz;
+        }
+        FloatBuffer buffer = BufferUtils.createFloatBuffer(texels.length);
+        buffer.put(texels).flip();
+        int tex = GL11.glGenTextures();
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA32F, n, 1, 0,
+                GL11.GL_RGBA, GL11.GL_FLOAT, buffer);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        return tex;
     }
 
     /** Включает или выключает bloom (debug-режим отчёта о цвете). */
@@ -140,13 +185,15 @@ public final class StandSceneRenderer {
         sceneProgram.setVec3Array("uEmissive", emissive);
         sceneProgram.setVec3Array("uWindowLed", windowLedUniform);
         sceneProgram.setVec3Array("uSignLed", signLedUniform);
-        sceneProgram.setVec3Array("uRibbon", ribbonUniform);
         sceneProgram.set("uSignStart", signStartUniform[0], signStartUniform[1], signStartUniform[2], signStartUniform[3]);
         sceneProgram.set("uSignCount", signCountUniform[0], signCountUniform[1], signCountUniform[2], signCountUniform[3]);
         sceneProgram.set("uHasLighting", hasLighting ? 1f : 0f);
         sceneProgram.set("uHasRibbon", hasLighting ? 1f : 0f);
         bindTexture(0, targets.shadowTex);
         sceneProgram.set("uShadow", 0);
+        bindTexture(1, ribbonTex);
+        sceneProgram.set("uRibbonTex", 1);
+        sceneProgram.set("uRibbonY", ribbonY);
         mesh.draw();
         overlay.drawRibbon();
         if (eye[1] > StandOverlayMesh.TABLE_Y) {
@@ -230,6 +277,9 @@ public final class StandSceneRenderer {
         compositeProgram.dispose();
         mesh.dispose();
         overlay.dispose();
+        if (ribbonTex != 0) {
+            GL11.glDeleteTextures(ribbonTex);
+        }
         GL30.glDeleteVertexArrays(emptyVao);
     }
 
