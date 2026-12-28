@@ -28,6 +28,7 @@ import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.StandLighting;
+import ru.macstudio.colorpicker.domain.model.WindowBounds;
 import ru.macstudio.colorpicker.data.input.SpaceMouseReportParser;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
@@ -916,6 +917,13 @@ public final class DataSelfTest extends TestSuite {
             eq(Optional.of("DELL U2720D"), repository.loadScreenId(), "screen id round-trip");
             repository.saveScreenId("   ");
             check(repository.loadScreenId().isEmpty(), "blank screen id clears saved screen");
+            check(repository.loadWindowBounds().isEmpty(), "no saved main window bounds");
+            repository.saveWindowBounds(new WindowBounds(100, 120, 1400, 900));
+            eq(Optional.of(new WindowBounds(100, 120, 1400, 900)), repository.loadWindowBounds(),
+                    "main window bounds round-trip");
+            repository.saveWindowBounds(new WindowBounds(40, 70, 1000, 700));
+            eq(Optional.of(new WindowBounds(40, 70, 1000, 700)), repository.loadWindowBounds(),
+                    "main window bounds overwritten with new values");
         } finally {
             node.removeNode();
         }

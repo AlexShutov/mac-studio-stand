@@ -137,7 +137,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("ClickGesture: trackpad jitter within 4 px still clicks, larger move/outside/right button do not", this::testClickGesture);
         test("ColorSlot/PaletteSwatch click works with press/release jitter (macOS mouseClicked not needed)",
                 this::testClickJitterSlots);
-        test("ColorPickerFrame: macOS startup bounds cover usable screen minus margins and respect minimum", this::testStartupBoundsMacOs);
+        test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
+        test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
         test("stand grab: first drag stops auto-rotation and orbits immediately", this::testStandGrabStopsRotation);
@@ -836,17 +837,49 @@ public final class PresentationSelfTest extends TestSuite {
         eq(0, cancels[0], "pending slot uses pressX, not release x=34 of right half");
     }
 
-    private void testStartupBoundsMacOs() {
+    private void testContentBoundsOnScreen() {
         Insets menuBar = new Insets(38, 0, 0, 0);
-        eq(new Rectangle(12, 44, 1704, 1031),
-                ColorPickerFrame.startupBoundsMacOs(new Rectangle(0, 0, 1728, 1117), menuBar, 900, 754),
-                "macOS Retina 1728x1117: window is usable screen minus 24/48 margins, below menu bar");
-        eq(new Rectangle(1728, 38, 900, 754),
-                ColorPickerFrame.startupBoundsMacOs(new Rectangle(1728, 0, 800, 600), menuBar, 900, 754),
-                "small screen: window is not smaller than minimum");
-        eq(new Rectangle(12, 44, 1704, 1065),
-                ColorPickerFrame.startupBoundsMacOs(new Rectangle(0, 0, 1728, 1117), menuBar, 900, 1065),
-                "full right column height 1065 fits the macOS screen");
+        eq(new Rectangle(47, 38, 1634, 1095),
+                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(0, 0, 1728, 1117), menuBar, 1634, 1095),
+                "content taller than work area keeps size and pins below menu bar");
+        eq(new Rectangle(264, 44, 1200, 800),
+                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(0, 0, 1728, 1117), menuBar, 1200, 800),
+                "content fitting work area is centered and top-aligned with 6 px margin");
+        Insets rightBottom = new Insets(0, 0, 60, 80);
+        eq(new Rectangle(1888, 6, 2160, 1200),
+                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(1728, 0, 2560, 1440), rightBottom, 2160, 1200),
+                "second screen with right/bottom insets centers within usable width");
+        eq(new Rectangle(1728, 6, 3000, 1200),
+                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(1728, 0, 2560, 1440), new Insets(0, 0, 60, 80),
+                        3000, 1200),
+                "content wider than usable area is not clipped and pins to left");
+    }
+
+    private void testRestoreBoundsOnScreen() {
+        Rectangle screen = new Rectangle(1728, 0, 2560, 1440);
+        eq(new Rectangle(1800, 100, 1500, 900),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(1800, 100, 1500, 900), screen, 1200, 800),
+                "saved bounds inside screen are kept unchanged");
+        eq(new Rectangle(100, 120, 1200, 800),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(100, 120, 900, 600),
+                        new Rectangle(0, 0, 1920, 1080), 1200, 800),
+                "saved bounds smaller than minimum expand to content minimum at same position");
+        eq(new Rectangle(0, 0, 1200, 800),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(-500, -300, 1200, 800),
+                        new Rectangle(0, 0, 1920, 1080), 1000, 700),
+                "saved bounds left/above screen clamp to screen origin");
+        eq(new Rectangle(720, 280, 1200, 800),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(5000, 3000, 1200, 800),
+                        new Rectangle(0, 0, 1920, 1080), 1000, 700),
+                "saved bounds right/below screen clamp to screen bottom-right");
+        eq(new Rectangle(0, 0, 2200, 1200),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(100, 100, 2200, 1200),
+                        new Rectangle(0, 0, 1920, 1080), 1000, 700),
+                "saved bounds larger than screen keep size and pin to screen origin");
+        eq(new Rectangle(420, 100, 1500, 900),
+                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(2000, 100, 1500, 900),
+                        new Rectangle(0, 0, 1920, 1080), 1200, 800),
+                "missing saved screen falls back to default screen and clamps bounds into it");
     }
 
     private void testDockWindowVisible() {
