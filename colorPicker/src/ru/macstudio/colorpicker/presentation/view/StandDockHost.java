@@ -3,6 +3,10 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.function.Consumer;
@@ -256,8 +260,25 @@ public final class StandDockHost extends JPanel {
         DockState saved = repository.load().orElse(null);
         if (saved != null && !saved.docked()) {
             undock();
-            window.setLocation(saved.x(), saved.y());
+            GraphicsDevice[] devices = GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices();
+            Rectangle[] screens = new Rectangle[devices.length];
+            for (int i = 0; i < devices.length; i++) {
+                screens[i] = devices[i].getDefaultConfiguration().getBounds();
+            }
+            if (visibleOnScreens(saved.x(), saved.y(), screens)) {
+                window.setLocation(saved.x(), saved.y());
+            }
         }
+    }
+
+    /** Видна ли точка (левый верхний угол окна) хотя бы на одном экране — иначе окно осталось бы за экраном. */
+    public static boolean visibleOnScreens(int x, int y, Rectangle[] screens) {
+        for (Rectangle screen : screens) {
+            if (screen.contains(x, y)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void persist() {
