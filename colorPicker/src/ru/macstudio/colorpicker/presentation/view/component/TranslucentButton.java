@@ -18,6 +18,7 @@ import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /**
@@ -25,7 +26,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * скругление, масштабируемые ширина/высота/шрифт, ellipsis по FontMetrics и активация
  * мышью или Space/Enter. Цвета читаются из UiTheme только при отрисовке.
  */
-public final class TranslucentButton extends JComponent {
+public final class TranslucentButton extends JComponent implements ThemeAware {
     private static final int TEXT_INSET = 4;
 
     private final String text;
@@ -151,6 +152,11 @@ public final class TranslucentButton extends JComponent {
             }
         }
         return ellipsis;
+    }
+
+    /** Плашка читает токены в paintComponent; метод нужен для обхода ThemeRefresh. */
+    public void applyTheme() {
+        repaint();
     }
 
     @Override

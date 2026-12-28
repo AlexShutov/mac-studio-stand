@@ -192,6 +192,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("ThemeController priority/refusals/switch/poster plus CLI --theme parsing, stdout/stderr empty", this::testThemeControllerCliAndPoster);
         test("theme refresh: recursive ThemeRefresh updates pixels/HTML/tooltips/buttons, icon theme swap and vector fallback",
                 this::testThemeRefreshRuntimeAndIcon);
+        test("fallback theme compatibility: WB plaque, translucent buttons, fallback cards and CardWindowHost refresh/sync",
+                this::testFallbackAndCardHostThemes);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -2206,6 +2208,104 @@ public final class PresentationSelfTest extends TestSuite {
             deleteTree(tmpDir(h));
             UiTheme.apply(wb);
         }
+    }
+
+    private void testFallbackAndCardHostThemes() throws IOException {
+        ThemeModel wb = loadThemeResource("wildberries");
+        ThemeModel synthetic = syntheticTheme(wb, "synthetic-fallback", "Synthetic Fallback");
+        Harness h = fresh();
+        try {
+            UiTheme.apply(wb);
+            FallbackButtonsPanel plaque = new FallbackButtonsPanel(true, true, () -> { }, () -> { }, () -> { });
+            plaque.applyMetrics(ColorPickerLayoutState.buttons(792, true, true));
+            plaque.setSize(plaque.getPreferredSize());
+            layoutTree(plaque);
+            BufferedImage plaqueWb = render(plaque);
+            plaque.setActive(FallbackButtonsPanel.Kind.PALETTE, true);
+            BufferedImage plaqueActiveWb = render(plaque);
+            check(pixelDiff(plaqueActiveWb, plaqueWb) > 10, "WB plaque active button stands out");
+            TranslucentButton paletteButton = plaque.button(FallbackButtonsPanel.Kind.PALETTE);
+            check(ThemeAware.class.isInstance(paletteButton), "TranslucentButton participates in ThemeRefresh");
+            paletteButton.setSize(paletteButton.getPreferredSize());
+            BufferedImage buttonWb = paintTransparent(paletteButton);
+            check(partialAlphaPixels(buttonWb) > 1000, "WB plaque button paints semi-transparent pixels");
+
+            ColorPickerCard fallbackHex = new ColorPickerCard(h.controller);
+            fallbackHex.setMode(ColorPickerLayoutState.Mode.HEX_ONLY);
+            fallbackHex.setSize(330, 224);
+            layoutTree(fallbackHex);
+            ColorPickerCard fallbackNoDetails = new ColorPickerCard(h.controller);
+            fallbackNoDetails.setMode(ColorPickerLayoutState.Mode.NO_DETAILS);
+            fallbackNoDetails.setSize(570, fallbackNoDetails.preferredHeightForWidth(570));
+            layoutTree(fallbackNoDetails);
+            PaletteCard fallbackPalette = new PaletteCard(PALETTE_SERVICE.all());
+            fallbackPalette.setSize(330, fallbackPalette.preferredHeightForWidth(330));
+            layoutTree(fallbackPalette);
+            BufferedImage hexWb = render(fallbackHex);
+            BufferedImage noDetailsWb = render(fallbackNoDetails);
+            BufferedImage paletteWb = render(fallbackPalette);
+
+            ColorPickerController c = h.controller;
+            c.onPickerColorChanged(AppColor.rgb(241, 17, 191), 321f, 93f, 95f);
+            ColorPickerViewModel vm = c.viewModel();
+            ColorPickerCard dialogColor = new ColorPickerCard(c);
+            PaletteCard dialogPalette = new PaletteCard(PALETTE_SERVICE.all());
+            AssignmentCard dialogAssignment = new AssignmentCard(vm);
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowHost host = new CardWindowHost(null, "Цвет", dialogColor);
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(dialogColor, JTextField.class, fields);
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog card synced before theme refresh");
+            BufferedImage hostWb = render(host.contentPanel());
+
+            UiTheme.apply(synthetic);
+            ThemeRefresh.apply(plaque);
+            BufferedImage plaqueSyn = render(plaque);
+            check(pixelDiff(plaqueSyn, plaqueActiveWb) > 50, "plaque active state repaints with synthetic theme");
+            plaque.setActive(FallbackButtonsPanel.Kind.PALETTE, false);
+            BufferedImage plaqueNormalSyn = render(plaque);
+            check(pixelDiff(plaqueNormalSyn, plaqueWb) > 50, "plaque normal state repaints with synthetic theme");
+            BufferedImage buttonSyn = paintTransparent(paletteButton);
+            check(pixelDiff(buttonSyn, buttonWb) > 30, "TranslucentButton repaints with synthetic theme tokens");
+            check(partialAlphaPixels(buttonSyn) > 1000, "synthetic plaque button remains translucent");
+
+            ThemeRefresh.apply(fallbackHex);
+            ThemeRefresh.apply(fallbackNoDetails);
+            ThemeRefresh.apply(fallbackPalette);
+            check(pixelDiff(render(fallbackHex), hexWb) > 30, "HEX_ONLY fallback ColorPickerCard repaints with theme");
+            check(pixelDiff(render(fallbackNoDetails), noDetailsWb) > 30,
+                    "NO_DETAILS fallback ColorPickerCard repaints with theme");
+            check(pixelDiff(render(fallbackPalette), paletteWb) > 30, "fallback PaletteCard repaints with theme");
+
+            host.applyThemeAndRefresh();
+            BufferedImage hostSyn = render(host.contentPanel());
+            check(pixelDiff(hostSyn, hostWb) > 100, "CardWindowHost repaints dialog card with synthetic theme");
+            eq(792, dialogColor.getWidth(), "dialog card keeps width 792 after theme refresh");
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog card keeps edited HEX after theme refresh");
+            eqColor(rgbInt(UiTheme.text()), hexField.getForeground(), "dialog card HEX field follows text token");
+            AppColor next = AppColor.rgb(12, 34, 56);
+            c.onPickerColorChanged(next, 200f, 30f, 40f);
+            vm = c.viewModel();
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(vm.editedColor().hex(), hexField.getText(), "dialog cards remain synchronized after theme refresh");
+        } finally {
+            deleteTree(tmpDir(h));
+            UiTheme.apply(wb);
+        }
+    }
+
+    private static int partialAlphaPixels(BufferedImage image) {
+        int count = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int a = (image.getRGB(x, y) >>> 24) & 0xFF;
+                if (a > 0 && a < 255) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static boolean labelContains(Container root, String fragment) {
