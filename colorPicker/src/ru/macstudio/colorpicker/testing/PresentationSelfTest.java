@@ -3,6 +3,7 @@ package ru.macstudio.colorpicker.testing;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.Insets;
@@ -131,6 +132,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("ColorSlot keyboard: Backspace and Delete both remove a secondary slot, main slot has no remove", this::testSecondarySlotBackspaceRemove);
         test("ColorPickerFrame: macOS startup bounds cover usable screen minus margins and respect minimum", this::testStartupBoundsMacOs);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
+        test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
@@ -737,6 +739,16 @@ public final class PresentationSelfTest extends TestSuite {
         check(StandDockHost.visibleOnScreens(2000, 100, screens), "position on second screen kept");
         check(!StandDockHost.visibleOnScreens(-1900, 200, screens), "position of disconnected monitor rejected");
         check(!StandDockHost.visibleOnScreens(5000, 5000, screens), "far off-screen position rejected");
+    }
+
+    private void testDockCenterOnScreen() {
+        Rectangle first = new Rectangle(0, 0, 1728, 1117);
+        Rectangle second = new Rectangle(1728, 0, 2560, 1440);
+        Dimension window = new Dimension(960, 640);
+        eq(new Point(2528, 400), StandDockHost.centerOnScreen(second, window), "window centered on second screen");
+        eq(new Point(384, 238), StandDockHost.centerOnScreen(first, window), "window centered on first screen");
+        eq(new Point(100, 50), StandDockHost.centerOnScreen(new Rectangle(100, 50, 400, 300), window),
+                "window larger than screen pins to screen origin");
     }
 
     private void testAssignmentWindowSelection() throws IOException {

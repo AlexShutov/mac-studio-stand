@@ -6,6 +6,7 @@ import java.awt.Frame;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -224,7 +225,9 @@ public final class StandDockHost extends JPanel {
         view.setVisible(true);
         window.setSize(saved == null ? 960 : Math.max(480, saved.width()),
                 saved == null ? 640 : Math.max(360, saved.height()));
-        window.setLocationRelativeTo(null);
+        Rectangle screen = screenBoundsOf(owner);
+        Point center = centerOnScreen(screen, window.getSize());
+        window.setLocation(center.x, center.y);
         window.setVisible(true);
         docked = false;
         controls.setDocked(false);
@@ -269,6 +272,21 @@ public final class StandDockHost extends JPanel {
                 window.setLocation(saved.x(), saved.y());
             }
         }
+    }
+
+    /** Центр окна размера size в границах экрана screen; окно больше экрана прижимается к его левому верхнему углу. */
+    public static Point centerOnScreen(Rectangle screen, Dimension size) {
+        int x = screen.x + Math.max(0, (screen.width - size.width) / 2);
+        int y = screen.y + Math.max(0, (screen.height - size.height) / 2);
+        return new Point(x, y);
+    }
+
+    private static Rectangle screenBoundsOf(Frame owner) {
+        if (owner != null && owner.getGraphicsConfiguration() != null) {
+            return owner.getGraphicsConfiguration().getBounds();
+        }
+        return GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+                .getDefaultConfiguration().getBounds();
     }
 
     /** Видна ли точка (левый верхний угол окна) хотя бы на одном экране — иначе окно осталось бы за экраном. */
