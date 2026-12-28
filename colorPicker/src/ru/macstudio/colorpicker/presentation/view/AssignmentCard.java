@@ -6,6 +6,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -132,7 +133,7 @@ public final class AssignmentCard extends CardPanel {
             }
         }
         if (target != null) {
-            target.scrollRectToVisible(target.getBounds());
+            target.scrollRectToVisible(new Rectangle(0, 0, target.getWidth(), target.getHeight()));
         }
         repaint();
     }
