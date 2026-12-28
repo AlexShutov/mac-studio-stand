@@ -68,6 +68,7 @@ public final class ColorPickerCard extends CardPanel {
     private final JPanel east;
     private final JPanel centerWrap;
     private final AccentButton addButton;
+    private final List<JLabel> channelLabels = new ArrayList<>();
     private ColorPickerLayoutState.Mode mode = ColorPickerLayoutState.Mode.FULL;
     private boolean syncing;
 
@@ -87,10 +88,10 @@ public final class ColorPickerCard extends CardPanel {
         titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
         titleLabel = new JLabel("Цвет");
         titleLabel.setFont(UiTheme.font(Font.BOLD, 15));
-        titleLabel.setForeground(UiTheme.TEXT);
+        titleLabel.setForeground(UiTheme.text());
         mainNameLabel = new JLabel(subtitleFor(vm.editedColor(), vm.editingMain() ? vm.activeMainRole() : null));
         mainNameLabel.setFont(UiTheme.font(Font.PLAIN, 12));
-        mainNameLabel.setForeground(UiTheme.ICE);
+        mainNameLabel.setForeground(UiTheme.ice());
         titles.add(titleLabel);
         titles.add(Box.createVerticalStrut(2));
         titles.add(mainNameLabel);
@@ -118,7 +119,7 @@ public final class ColorPickerCard extends CardPanel {
         hexBox.add(hexField, BorderLayout.CENTER);
         controls.add(hexBox);
         controls.add(Box.createHorizontalStrut(10));
-        addButton = new AccentButton("Добавить в список", UiTheme.PURPLE, UiTheme.PINK);
+        addButton = new AccentButton("Добавить в список", UiTheme::purple, UiTheme::pink);
         addButton.setPreferredSize(new Dimension(196, 40));
         addButton.setMaximumSize(new Dimension(196, 40));
         addButton.setMinimumSize(new Dimension(196, 40));
@@ -189,18 +190,38 @@ public final class ColorPickerCard extends CardPanel {
         fields.setAlignmentX(Component.LEFT_ALIGNMENT);
         fields.setPreferredSize(new Dimension(212, 110));
         fields.setMaximumSize(new Dimension(Integer.MAX_VALUE, 110));
-        fields.add(makeFieldCell("R", new Color(0xFF5266), rField));
-        fields.add(makeFieldCell("G", new Color(0x58E08C), gField));
-        fields.add(makeFieldCell("B", new Color(0x7E8CFF), bField));
-        fields.add(makeFieldCell("H", UiTheme.CYAN, hueField));
-        fields.add(makeFieldCell("S", UiTheme.PINK, satField));
-        fields.add(makeFieldCell("V", UiTheme.CORAL, valField));
+        fields.add(makeFieldCell("R", UiTheme.channelRed(), rField));
+        fields.add(makeFieldCell("G", UiTheme.channelGreen(), gField));
+        fields.add(makeFieldCell("B", UiTheme.channelBlue(), bField));
+        fields.add(makeFieldCell("H", UiTheme.cyan(), hueField));
+        fields.add(makeFieldCell("S", UiTheme.pink(), satField));
+        fields.add(makeFieldCell("V", UiTheme.coral(), valField));
         east.add(fields);
         east.add(Box.createVerticalGlue());
 
         inner.add(content, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
         applyMode(ColorPickerLayoutState.Mode.FULL);
+    }
+
+    /** Переустановка заголовков, каналов R/G/B/H/S/V и полей под токены темы. */
+    public void applyTheme() {
+        titleLabel.setForeground(UiTheme.text());
+        mainNameLabel.setForeground(UiTheme.ice());
+        Color[] accents = {UiTheme.channelRed(), UiTheme.channelGreen(), UiTheme.channelBlue(),
+                UiTheme.cyan(), UiTheme.pink(), UiTheme.coral()};
+        for (int i = 0; i < channelLabels.size() && i < accents.length; i++) {
+            channelLabels.get(i).setForeground(accents[i]);
+        }
+        hexField.setForeground(UiTheme.text());
+        rField.setForeground(UiTheme.text());
+        gField.setForeground(UiTheme.text());
+        bField.setForeground(UiTheme.text());
+        hueField.setForeground(UiTheme.text());
+        satField.setForeground(UiTheme.text());
+        valField.setForeground(UiTheme.text());
+        mainSwatch.repaint();
+        repaint();
     }
 
     /** Текущий режим карточки «Цвет»: FULL, NO_DETAILS или HEX_ONLY. */
@@ -365,6 +386,7 @@ public final class ColorPickerCard extends CardPanel {
         JLabel label = new JLabel(labelText, SwingConstants.CENTER);
         label.setFont(UiTheme.mono(Font.BOLD, 12));
         label.setForeground(accent);
+        channelLabels.add(label);
         cell.add(label, BorderLayout.NORTH);
         cell.add(field, BorderLayout.CENTER);
         return cell;

@@ -68,7 +68,7 @@ public final class WindowTile extends JComponent {
         g2.setPaint(new GradientPaint(0, 1, UiTheme.alpha(Color.WHITE, 55), 0, (float) (h * 0.5), UiTheme.alpha(Color.WHITE, 0)));
         g2.fill(PaintUtils.rr(2, 2, w - 4, h * 0.48, 11));
         if (selected) {
-            g2.setColor(UiTheme.ICE);
+            g2.setColor(UiTheme.ice());
             g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, 12));
             g2.setColor(UiTheme.alpha(Color.WHITE, 200));
@@ -83,7 +83,7 @@ public final class WindowTile extends JComponent {
             g2.draw(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, 13));
         }
 
-        Color text = entry.color().prefersDarkText() ? new Color(0x0B0614) : new Color(0xFFFFFF);
+        Color text = entry.color().prefersDarkText() ? UiTheme.onColorDark() : UiTheme.onColorLight();
         g2.setColor(text);
         String num = String.valueOf(entry.window());
         g2.setFont(UiTheme.font(Font.BOLD, 16));

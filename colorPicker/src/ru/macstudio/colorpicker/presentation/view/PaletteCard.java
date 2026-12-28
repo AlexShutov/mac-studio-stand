@@ -64,7 +64,7 @@ public final class PaletteCard extends CardPanel implements ColorPicker {
         inner.setBorder(BorderFactory.createEmptyBorder(PADDING, PADDING, PADDING, PADDING));
         title = new JLabel("Палитра проекта");
         title.setFont(UiTheme.font(Font.BOLD, 15));
-        title.setForeground(UiTheme.TEXT);
+        title.setForeground(UiTheme.text());
         inner.add(title, BorderLayout.NORTH);
 
         grid = new JPanel(new GridLayout(0, COLUMNS, GAP, GAP));
@@ -76,6 +76,12 @@ public final class PaletteCard extends CardPanel implements ColorPicker {
         }
         inner.add(new PaletteStrip(grid), BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
+    }
+
+    /** Переустановка цвета заголовка карточки после смены темы. */
+    public void applyTheme() {
+        title.setForeground(UiTheme.text());
+        repaint();
     }
 
     /** Число колонок сетки для заданной ширины карточки: не меньше 3, дальше по ширине. */

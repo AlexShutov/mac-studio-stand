@@ -13,12 +13,18 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 /** Логотип приложения в шапке: студия с нижней подсветкой из ассета иконки (без фона). */
 public final class BrandMark extends JComponent {
     private static final int ICON_RENDER_SIZE = 256;
-    private final BufferedImage icon = AppIconFactory.createAppIcon(ICON_RENDER_SIZE);
+    private BufferedImage icon = AppIconFactory.createAppIcon(ICON_RENDER_SIZE);
 
     public BrandMark() {
         setPreferredSize(new Dimension(46, 46));
         setMinimumSize(new Dimension(46, 46));
         setMaximumSize(new Dimension(46, 46));
+    }
+
+    /** Перегенерация кэшированного изображения знака под текущую тему/иконку. */
+    public void applyTheme() {
+        icon = AppIconFactory.createAppIcon(ICON_RENDER_SIZE);
+        repaint();
     }
 
     @Override

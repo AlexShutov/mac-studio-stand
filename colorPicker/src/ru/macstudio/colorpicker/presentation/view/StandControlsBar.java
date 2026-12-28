@@ -24,7 +24,7 @@ public final class StandControlsBar extends JPanel {
 
     public StandControlsBar(StandRenderPanel panel, Runnable onDockToggle) {
         setOpaque(true);
-        setBackground(UiTheme.alpha(UiTheme.SURFACE_RAISED, 210));
+        setBackground(UiTheme.alpha(UiTheme.surfaceRaised(), 210));
         setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
         setLayout(new FlowLayout(FlowLayout.CENTER, 8, 0));
         add(toggle);
@@ -32,7 +32,7 @@ public final class StandControlsBar extends JPanel {
         add(right);
         add(dock);
         stats.setFont(UiTheme.font(Font.PLAIN, 11));
-        stats.setForeground(UiTheme.TEXT_SOFT);
+        stats.setForeground(UiTheme.textSoft());
         add(stats);
         toggle.setToolTipText("Остановить или продолжить автоматическое вращение");
         left.setToolTipText("Во время вращения — направление влево; в остановке — повернуть на 5° влево");
@@ -46,6 +46,13 @@ public final class StandControlsBar extends JPanel {
         javax.swing.Timer timer = new javax.swing.Timer(500, e -> updateStats(panel));
         timer.setRepeats(true);
         timer.start();
+    }
+
+    /** Переустановка фона панели и цвета подписи времени кадра после смены темы. */
+    public void applyTheme() {
+        setBackground(UiTheme.alpha(UiTheme.surfaceRaised(), 210));
+        stats.setForeground(UiTheme.textSoft());
+        repaint();
     }
 
     public void setDocked(boolean docked) {

@@ -84,7 +84,7 @@ public final class PaletteSwatch extends JComponent {
         int w = getWidth();
         int h = getHeight();
         if (hover) {
-            g2.setColor(UiTheme.alpha(UiTheme.ICE, 60));
+            g2.setColor(UiTheme.alpha(UiTheme.ice(), 60));
             g2.fill(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, 8));
         }
         PaintUtils.paintSwatch(g2, 1, 1, Math.max(1, w - 2), Math.max(1, h - 2), 8, UiTheme.awt(color), hover);

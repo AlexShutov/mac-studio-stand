@@ -31,7 +31,7 @@ public final class MainSwatch extends JComponent {
         int w = getWidth();
         int h = getHeight();
         PaintUtils.paintSwatch(g2, 14, 12, w - 28, h - 24, 22, UiTheme.awt(color), true);
-        Color text = color.prefersDarkText() ? new Color(0x0B0614) : new Color(0xFFFFFF);
+        Color text = color.prefersDarkText() ? UiTheme.onColorDark() : UiTheme.onColorLight();
         g2.setColor(text);
         g2.setFont(UiTheme.mono(Font.BOLD, 17));
         FontMetrics fm = g2.getFontMetrics();

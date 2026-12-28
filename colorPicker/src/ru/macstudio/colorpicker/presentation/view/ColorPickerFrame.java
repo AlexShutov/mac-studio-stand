@@ -128,19 +128,19 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 AppIconFactory.createAppIcon(1024)));
 
         JPanel root = new JPanel(new BorderLayout());
-        root.setBackground(UiTheme.BG_DEEP);
+        root.setBackground(UiTheme.bgDeep());
         rootPanel = root;
         setContentPane(root);
 
         centerPanel = new JPanel();
-        centerPanel.setBackground(UiTheme.BG_DEEP);
+        centerPanel.setBackground(UiTheme.bgDeep());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
         leftColumn = new JPanel(new BorderLayout());
-        leftColumn.setBackground(UiTheme.BG_DEEP);
+        leftColumn.setBackground(UiTheme.bgDeep());
         standPane = new JPanel(new BorderLayout());
-        standPane.setBackground(UiTheme.BG_DEEP);
+        standPane.setBackground(UiTheme.bgDeep());
         tablesPane = new JPanel(new BorderLayout());
-        tablesPane.setBackground(UiTheme.BG_DEEP);
+        tablesPane.setBackground(UiTheme.bgDeep());
         standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this, spaceMouseSource);
         standDockHost.setOnDockChanged(this::onDockChanged);
         tablesPanel = buildTablesPanel(controller, vm);

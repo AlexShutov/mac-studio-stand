@@ -235,7 +235,7 @@ public final class StandRenderPanel extends JPanel {
         super.paintComponent(g);
         BufferedImage current = image;
         if (current == null) {
-            g.setColor(UiTheme.TEXT_MUTED);
+            g.setColor(UiTheme.textMuted());
             g.setFont(UiTheme.font(Font.PLAIN, 13));
             g.drawString(message == null ? "" : message, 12, Math.max(16, getHeight() / 2));
             return;
@@ -248,7 +248,7 @@ public final class StandRenderPanel extends JPanel {
             g2.setRenderingHints(hints);
         }
         g.setFont(UiTheme.font(Font.PLAIN, 11));
-        g.setColor(UiTheme.TEXT_SOFT);
+        g.setColor(UiTheme.textSoft());
         String hint = spaceMouseHint ? HINT + SPACE_MOUSE_HINT : HINT;
         g.drawString(hint, Math.max(6, getWidth() - g.getFontMetrics().stringWidth(hint) - 10), 16);
     }

@@ -331,7 +331,7 @@ public final class ColorPickerPanel extends JPanel implements ColorPicker {
             g2.draw(new Ellipse2D.Double(mx - 2.5, my - 2.5, 5, 5));
 
             if (isFocusOwner()) {
-                g2.setColor(UiTheme.alpha(UiTheme.ICE, 210));
+                g2.setColor(UiTheme.alpha(UiTheme.ice(), 210));
                 g2.setStroke(new BasicStroke(1.6f));
                 g2.draw(PaintUtils.rr(2.5, 2.5, w - 5, h - 5, 12));
             }
@@ -433,7 +433,7 @@ public final class ColorPickerPanel extends JPanel implements ColorPicker {
             g2.setColor(UiTheme.alpha(Color.WHITE, hover || isFocusOwner() ? 110 : 55));
             g2.setStroke(new BasicStroke(1.1f));
             g2.draw(PaintUtils.rr(PAD + 0.5, PAD + 0.5, tw - 1, th - 1, Math.max(1, tw - 1)));
-            g2.setColor(UiTheme.BORDER);
+            g2.setColor(UiTheme.border());
             g2.setStroke(new BasicStroke(1.2f));
             g2.draw(PaintUtils.rr(PAD - 0.6, PAD - 0.6, tw + 1.2, th + 1.2, tw + 0.6));
 
@@ -447,7 +447,7 @@ public final class ColorPickerPanel extends JPanel implements ColorPicker {
             g2.draw(indicator);
 
             if (isFocusOwner()) {
-                g2.setColor(UiTheme.alpha(UiTheme.ICE, 210));
+                g2.setColor(UiTheme.alpha(UiTheme.ice(), 210));
                 g2.setStroke(new BasicStroke(1.6f));
                 g2.draw(PaintUtils.rr(1, 1, w - 2, h - 2, 9));
             }

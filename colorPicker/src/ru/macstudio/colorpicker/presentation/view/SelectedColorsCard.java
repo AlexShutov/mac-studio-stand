@@ -64,9 +64,9 @@ public final class SelectedColorsCard extends CardPanel {
         header.setOpaque(false);
         title = new JLabel("Список выбранных цветов");
         title.setFont(UiTheme.font(Font.BOLD, 15));
-        title.setForeground(UiTheme.TEXT);
+        title.setForeground(UiTheme.text());
         header.add(title, BorderLayout.WEST);
-        clearButton = new RoundButton("Очистить список", UiTheme.CORAL, true);
+        clearButton = new RoundButton("Очистить список", UiTheme::coral, true);
         clearButton.setPreferredSize(new Dimension(140, 28));
         clearButton.setMaximumSize(new Dimension(140, 28));
         clearButton.setToolTipText("Удалить все цвета из списка (резервный цвет вернётся к роли «"
@@ -143,6 +143,12 @@ public final class SelectedColorsCard extends CardPanel {
                 layoutTree(nested);
             }
         }
+    }
+
+    /** Переустановка цвета заголовка карточки после смены темы. */
+    public void applyTheme() {
+        title.setForeground(UiTheme.text());
+        repaint();
     }
 
     /** Отрисовка ролей, списка, выделения и pending-нового слота по снимку контроллера. */

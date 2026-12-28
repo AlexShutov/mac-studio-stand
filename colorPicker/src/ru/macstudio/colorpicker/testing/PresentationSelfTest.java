@@ -1,6 +1,7 @@
 package ru.macstudio.colorpicker.testing;
 
 import java.awt.Color;
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -14,6 +15,8 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,7 +24,9 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.Optional;
+import java.util.Properties;
 
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -30,8 +35,11 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 
 import ru.macstudio.colorpicker.data.json.Json;
+import ru.macstudio.colorpicker.domain.exception.ThemeException;
+import ru.macstudio.colorpicker.domain.model.ThemeModel;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
@@ -71,6 +79,7 @@ import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.CardWindowHost;
 import ru.macstudio.colorpicker.presentation.view.DockedColumnsLayout;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
+import ru.macstudio.colorpicker.presentation.view.StatusBarPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorTablesPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.FallbackButtonsPanel;
@@ -80,6 +89,8 @@ import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
 import ru.macstudio.colorpicker.presentation.view.StandDockHost;
 import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
+import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
+import ru.macstudio.colorpicker.presentation.view.component.PillLabel;
 import ru.macstudio.colorpicker.presentation.view.component.CapacityOrientationStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.ClickGesture;
 import ru.macstudio.colorpicker.presentation.view.component.ColorGridContainer;
@@ -158,6 +169,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("responsive header and selected card header rows: 207/348/366/810 and narrow 330", this::testResponsiveHeaderAndSelectedCard);
         test("dialog card duplicates sync color/HSV/palette/assignment from view-model", this::testDialogCardSync);
         test("layout boundaries ±1 px: modes, fallback, buttons switch once; height threshold and growth in fallback", this::testLayoutBoundariesAndGrowth);
+        test("ui theme facade: WB fallback, apply/FlatLaf functions, tokens/HTML/pixels, missing key ThemeException", this::testUiThemeFacadeAndThemeApply);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1395,9 +1407,17 @@ public final class PresentationSelfTest extends TestSuite {
         check(cr >= 25 && cg >= 25 && cb >= 25 && Math.abs(cr - cg) <= 25 && Math.abs(cb - cg) <= 25,
                 "empty slot center is translucent gray, got " + hexColor(center));
         int er = (outline >> 16) & 0xFF;
+        int eg = (outline >> 8) & 0xFF;
         int eb = outline & 0xFF;
-        check((outline & 0xFFFFFF) != (center & 0xFFFFFF) && eb - er >= 20,
-                "empty slot draws visible outline, got " + hexColor(outline));
+        Color iceToken = UiTheme.ice();
+        int bgR = darkBg >> 16 & 0xFF;
+        int bgG = darkBg >> 8 & 0xFF;
+        int bgB = darkBg & 0xFF;
+        boolean towardIce = er - bgR >= (iceToken.getRed() - bgR) / 5
+                && eg - bgG >= (iceToken.getGreen() - bgG) / 5
+                && eb - bgB >= (iceToken.getBlue() - bgB) / 5;
+        check((outline & 0xFFFFFF) != (center & 0xFFFFFF) && towardIce && eb >= er && eb >= eg,
+                "empty slot draws visible ICE-token outline, got " + hexColor(outline));
         checkNoPink(emptyImg, "empty slot");
     }
 
@@ -1565,10 +1585,14 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private static boolean isLightBlueIce(int argb) {
+        Color ice = UiTheme.ice();
         int r = (argb >> 16) & 0xFF;
         int g = (argb >> 8) & 0xFF;
         int b = argb & 0xFF;
-        return r >= 100 && r <= 200 && g >= 175 && b >= 215;
+        int dr = Math.abs(r - ice.getRed());
+        int dg = Math.abs(g - ice.getGreen());
+        int db = Math.abs(b - ice.getBlue());
+        return b >= 120 && b >= r - 15 && b >= g - 15 && dr <= 150 && dg <= 150 && db <= 150 && r >= 60;
     }
 
     private static String hexColor(int argb) {
@@ -1773,6 +1797,216 @@ public final class PresentationSelfTest extends TestSuite {
         check(!colorA.sameRgb(colorB), "dragged cells differ");
         dispatchDrag(hex, b.x + 1, b.y);
         eq(6, events[0], "drag inside same cell does not re-emit");
+    }
+
+    private void testUiThemeFacadeAndThemeApply() throws IOException {
+        ThemeModel wb = loadThemeResource("wildberries");
+        try {
+            UiTheme.apply(wb);
+            eqColor(0x0F0618, UiTheme.bgDeep(), "WB bgDeep fallback/apply");
+            eqColor(0x1B0B2C, UiTheme.bg(), "WB bg");
+            eqColor(0x1B0B2C, UiTheme.surface(), "WB surface");
+            eqColor(0x29123E, UiTheme.surfaceRaised(), "WB surfaceRaised");
+            eqColor(0x371850, UiTheme.surfaceHover(), "WB surfaceHover");
+            eqColor(0x140924, UiTheme.fieldBg(), "WB fieldBg");
+            eqColor(0x4C2B69, UiTheme.border(), "WB border");
+            eqColor(0x6A3D8F, UiTheme.borderLight(), "WB borderLight");
+            eqColor(0xF6F6F9, UiTheme.text(), "WB text");
+            eqColor(0xD7CAE8, UiTheme.textSoft(), "WB textSoft");
+            eqColor(0xA98EC4, UiTheme.textMuted(), "WB textMuted");
+            eqColor(0xE313BF, UiTheme.pink(), "WB pink");
+            eqColor(0xEC238D, UiTheme.coral(), "WB coral");
+            eqColor(0xC77DFF, UiTheme.cyan(), "WB cyan");
+            eqColor(0xE9DDFF, UiTheme.ice(), "WB ice");
+            eqColor(0xA73AFD, UiTheme.purple(), "WB purple");
+            eqColor(0x481173, UiTheme.purpleDark(), "WB purpleDark");
+            eqColor(0x5A3A75, UiTheme.graphite(), "WB graphite");
+            eqColor(0xFF4D8D, UiTheme.channelRed(), "WB channelRed");
+            eqColor(0x3ED598, UiTheme.channelGreen(), "WB channelGreen");
+            eqColor(0x8E6BFF, UiTheme.channelBlue(), "WB channelBlue");
+            eqColor(0xC77DFF, UiTheme.lavender(), "WB lavender");
+            eqColor(0x33194F, UiTheme.cardTop(), "WB cardTop");
+            eqColor(0xB8A5CF, UiTheme.slotNeutral(), "WB slotNeutral");
+            eqColor(0x242424, UiTheme.onColorDark(), "WB onColorDark");
+            eqColor(0xF6F6F9, UiTheme.onColorLight(), "WB onColorLight");
+            eqColor(0xFFFFFF, UiTheme.onAccent(), "WB onAccent");
+            eq("#E313BF", UiTheme.hex(), "hex() returns pink hex");
+            eq("#E313BF", UiTheme.hex(UiTheme.pink()), "hex(Color)");
+            eq("/assets/app_icon_wb.png", UiTheme.iconResource(), "WB iconResource");
+            eqColor(0x1B0B2C, UIManager.getColor("Panel.background"), "Panel.background mapped to bg");
+            eqColor(0x140924, UIManager.getColor("TextField.background"), "TextField background mapped");
+            eqColor(0xE313BF, UIManager.getColor("Button.focusedBorderColor"), "Button focused border mapped");
+            check(UIManager.get("MacStudio.render.metalBase") == null,
+                    "render tokens not passed to FlatPropertiesLaf/UIManager");
+            check(UIManager.get("MacStudio.render.bgGlow") == null, "render bgGlow not passed");
+            eq(12, UIManager.get("Component.arc"), "non-color geometry arc kept in UiTheme.apply");
+            eq(999, UIManager.get("ScrollBar.thumbArc"), "ScrollBar thumbArc kept in UiTheme.apply");
+
+            Map<String, String> synMap = new LinkedHashMap<>(wb.properties());
+            synMap.put("@bgDeep", "#102030");
+            synMap.put("@bg", "#204060");
+            synMap.put("@surface", "darken(@bg, 10%)");
+            synMap.put("@pink", "#123456");
+            synMap.put("@purple", "#654321");
+            synMap.put("@ice", "#778899");
+            synMap.put("@cardTop", "#223344");
+            synMap.put("@surfaceRaised", "lighten(@bgDeep, 20%)");
+            synMap.put("MacStudio.iconResource", "/assets/app_icon.png");
+            ThemeModel synthetic = new ThemeModel("synthetic", "Synthetic", synMap);
+            UiTheme.apply(synthetic);
+            eqColor(0x102030, UiTheme.bgDeep(), "applied synthetic bgDeep");
+            eqColor(0x204060, UiTheme.bg(), "applied synthetic bg");
+            eqColor(0x123456, UiTheme.pink(), "applied synthetic pink");
+            eqColor(0x654321, UiTheme.purple(), "applied synthetic purple");
+            eqColor(0x778899, UiTheme.ice(), "applied synthetic ice");
+            Color darkSurface = UiTheme.surface();
+            check(!sameColor(darkSurface, UiTheme.bg()), "FlatLaf darken() function resolved surface differently from bg");
+            eq(UIManager.getColor("MacStudio.surfaceColor"), darkSurface, "surface getter matches UIManager token");
+            check(!sameColor(UiTheme.surfaceRaised(), UiTheme.bgDeep()),
+                    "FlatLaf lighten() function resolved surfaceRaised");
+            eqColor(0x204060, UIManager.getColor("Panel.background"), "Panel.background follows theme bg");
+            eq("/assets/app_icon.png", UiTheme.iconResource(), "iconResource updated in UIManager");
+            check(UIManager.get("MacStudio.render.metalBase") == null, "render token still absent from UIManager");
+
+            HeaderPanel header = new HeaderPanel();
+            header.setSize(810, 78);
+            layoutTree(header);
+            header.applyTheme();
+            List<javax.swing.JLabel> hLabels = new ArrayList<>();
+            collectComponents(header, javax.swing.JLabel.class, hLabels);
+            boolean htmlHasThemeHex = false;
+            for (javax.swing.JLabel label : hLabels) {
+                if (label.getText() != null && label.getText().contains("#123456")) {
+                    htmlHasThemeHex = true;
+                }
+            }
+            check(htmlHasThemeHex, "HeaderPanel HTML brand color uses theme pink hex #123456");
+            BufferedImage headerSyn = render(header);
+
+            CardPanel card = new CardPanel(new BorderLayout());
+            card.setSize(120, 70);
+            layoutTree(card);
+            BufferedImage cardSyn = render(card);
+
+            PillLabel pill = new PillLabel("Тест", UiTheme::pink, UiTheme::onAccent);
+            pill.setSize(pill.getPreferredSize());
+            BufferedImage pillSyn = render(pill);
+
+            AccentButton btn = new AccentButton("Кнопка", UiTheme::pink, UiTheme::purple);
+            btn.setSize(140, 36);
+            layoutTree(btn);
+            BufferedImage btnSyn = render(btn);
+
+            StatusBarPanel status = new StatusBarPanel();
+            status.setSize(600, 30);
+            layoutTree(status);
+            status.showStatus(StatusMessage.ok("Проверка темы"));
+            status.showCycle(false, 3);
+            status.applyTheme();
+
+            Harness h = fresh();
+            AssignmentCard assignment;
+            try {
+                ColorPickerController c = h.controller;
+                c.onPickerColorChanged(AppColor.rgb(241, 17, 191), 321f, 93f, 95f);
+                c.onAddCurrentClicked();
+                assignment = new AssignmentCard(c.viewModel());
+                int ah = assignment.preferredHeightForWidth(792);
+                assignment.setSize(792, ah);
+                layoutTree(assignment);
+                BufferedImage assignmentSyn = render(assignment);
+
+                UiTheme.apply(wb);
+                header.applyTheme();
+                BufferedImage headerWb = render(header);
+                BufferedImage cardWb = render(card);
+                BufferedImage pillWb = render(pill);
+                BufferedImage btnWb = render(btn);
+                assignment.applyTheme();
+                BufferedImage assignmentWb = render(assignment);
+                status.applyTheme();
+                eqColor(UiTheme.cyan().getRGB() & 0xFFFFFF, status.getComponent(0).getForeground(),
+                        "status OK color restored to WB cyan");
+                eqColor(UiTheme.cyan().getRGB() & 0xFFFFFF, status.getComponent(1).getForeground(),
+                        "status cycle color restored to WB cyan");
+
+                check(pixelDiff(headerSyn, headerWb) > 50, "synthetic theme changes HeaderPanel pixels");
+                check(pixelDiff(cardSyn, cardWb) > 50, "synthetic theme changes CardPanel pixels");
+                check(pixelDiff(pillSyn, pillWb) > 10, "synthetic theme changes PillLabel pixels");
+                check(pixelDiff(btnSyn, btnWb) > 50, "synthetic theme changes AccentButton pixels");
+                check(pixelDiff(assignmentSyn, assignmentWb) > 50, "synthetic theme changes AssignmentCard pixels");
+                boolean htmlRestored = false;
+                collectComponents(header, javax.swing.JLabel.class, hLabels);
+                for (javax.swing.JLabel label : hLabels) {
+                    if (label.getText() != null && label.getText().contains("#E313BF")) {
+                        htmlRestored = true;
+                    }
+                }
+                check(htmlRestored, "HeaderPanel HTML color restored to WB pink hex after applyTheme");
+            } finally {
+                deleteTree(tmpDir(h));
+            }
+
+            Map<String, String> missing = new LinkedHashMap<>(wb.properties());
+            missing.remove("MacStudio.iceColor");
+            boolean missingThrown = false;
+            try {
+                UiTheme.apply(new ThemeModel("missing", "Missing", missing));
+            } catch (ThemeException ex) {
+                missingThrown = true;
+                check(ex.getMessage().contains("iceColor"), "ThemeException names missing token: " + ex.getMessage());
+            }
+            check(missingThrown, "missing MacStudio.*Color key throws ThemeException");
+
+        } finally {
+            UiTheme.apply(loadThemeResource("wildberries"));
+        }
+    }
+
+    private static ThemeModel loadThemeResource(String id) throws IOException {
+        Properties props = new Properties();
+        try (InputStream in = PresentationSelfTest.class.getClassLoader()
+                .getResourceAsStream("assets/themes/" + id + ".properties")) {
+            if (in == null) {
+                throw new IOException("theme resource missing: " + id);
+            }
+            props.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+        Map<String, String> map = new LinkedHashMap<>();
+        List<String> keys = new ArrayList<>(props.stringPropertyNames());
+        keys.sort(String::compareTo);
+        for (String key : keys) {
+            map.put(key, props.getProperty(key));
+        }
+        return new ThemeModel(id, props.getProperty("@themeName", id), map);
+    }
+
+    private static int rgbInt(Color color) {
+        return color.getRGB() & 0xFFFFFF;
+    }
+
+    private void eqColor(int expectedRgb, Color actual, String what) {
+        check(actual != null, what + ": color is null");
+        eq(String.format("#%06X", expectedRgb), String.format("#%06X", rgbInt(actual)), what);
+    }
+
+    private static boolean sameColor(Color a, Color b) {
+        return a != null && b != null && rgbInt(a) == rgbInt(b);
+    }
+
+    private static int pixelDiff(BufferedImage a, BufferedImage b) {
+        if (a == null || b == null || a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) {
+            return Integer.MAX_VALUE;
+        }
+        int diff = 0;
+        for (int y = 0; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                if (a.getRGB(x, y) != b.getRGB(x, y)) {
+                    diff++;
+                }
+            }
+        }
+        return diff;
     }
 
     private void testLayoutBoundariesAndGrowth() {

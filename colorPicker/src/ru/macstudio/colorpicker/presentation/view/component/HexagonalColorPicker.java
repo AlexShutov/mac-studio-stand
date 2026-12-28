@@ -309,9 +309,9 @@ public final class HexagonalColorPicker extends JComponent implements ColorPicke
             return;
         }
         ensureLayout();
-        g2.setColor(UiTheme.alpha(UiTheme.FIELD_BG, 190));
+        g2.setColor(UiTheme.alpha(UiTheme.fieldBg(), 190));
         g2.fill(PaintUtils.rr(1, 1, w - 2, h - 2, 14));
-        g2.setColor(UiTheme.alpha(UiTheme.BORDER, 170));
+        g2.setColor(UiTheme.alpha(UiTheme.border(), 170));
         g2.setStroke(new BasicStroke(1f));
         g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, 13));
 
@@ -348,12 +348,12 @@ public final class HexagonalColorPicker extends JComponent implements ColorPicke
         if (hoverKind == kind && hoverIndex == index) {
             g2.setColor(UiTheme.alpha(Color.WHITE, 42));
             g2.fill(path);
-            g2.setColor(UiTheme.alpha(UiTheme.ICE, 190));
+            g2.setColor(UiTheme.alpha(UiTheme.ice(), 190));
             g2.setStroke(new BasicStroke(1.2f));
             g2.draw(path);
         }
         if (selectedIndex == index) {
-            g2.setColor(UiTheme.ICE);
+            g2.setColor(UiTheme.ice());
             g2.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.draw(path);
         }
@@ -366,7 +366,7 @@ public final class HexagonalColorPicker extends JComponent implements ColorPicke
         g2.setColor(UiTheme.alpha(Color.WHITE, 36));
         g2.setStroke(new BasicStroke(1f));
         g2.draw(hexPath(layout.previewX, layout.previewY, layout.previewRadius * 0.68f));
-        g2.setColor(UiTheme.ICE);
+        g2.setColor(UiTheme.ice());
         g2.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g2.draw(hex);
     }

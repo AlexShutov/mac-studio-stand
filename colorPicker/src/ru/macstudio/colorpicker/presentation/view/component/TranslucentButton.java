@@ -173,29 +173,29 @@ public final class TranslucentButton extends JComponent {
         Color border;
         float borderAlpha;
         if (!enabled) {
-            fill = UiTheme.mix(UiTheme.SURFACE_RAISED, UiTheme.FIELD_BG, 0.55);
+            fill = UiTheme.mix(UiTheme.surfaceRaised(), UiTheme.fieldBg(), 0.55);
             fillAlpha = 0.42f;
-            border = UiTheme.BORDER;
+            border = UiTheme.border();
             borderAlpha = 0.42f;
         } else if (lit) {
-            fill = UiTheme.mix(UiTheme.PURPLE_DARK, UiTheme.PINK, 0.42);
+            fill = UiTheme.mix(UiTheme.purpleDark(), UiTheme.pink(), 0.42);
             fillAlpha = 0.94f;
-            border = UiTheme.PINK;
+            border = UiTheme.pink();
             borderAlpha = 0.96f;
         } else if (down) {
-            fill = UiTheme.mix(UiTheme.SURFACE_RAISED, UiTheme.PURPLE_DARK, 0.55);
+            fill = UiTheme.mix(UiTheme.surfaceRaised(), UiTheme.purpleDark(), 0.55);
             fillAlpha = 0.84f;
-            border = UiTheme.PINK;
+            border = UiTheme.pink();
             borderAlpha = 0.80f;
         } else if (hot) {
-            fill = UiTheme.mix(UiTheme.SURFACE_RAISED, UiTheme.SURFACE_HOVER, 0.85);
+            fill = UiTheme.mix(UiTheme.surfaceRaised(), UiTheme.surfaceHover(), 0.85);
             fillAlpha = 0.80f;
-            border = UiTheme.alpha(UiTheme.PINK, 190);
+            border = UiTheme.alpha(UiTheme.pink(), 190);
             borderAlpha = 0.86f;
         } else {
-            fill = UiTheme.mix(UiTheme.SURFACE_RAISED, UiTheme.SURFACE, 0.35);
+            fill = UiTheme.mix(UiTheme.surfaceRaised(), UiTheme.surface(), 0.35);
             fillAlpha = 0.64f;
-            border = UiTheme.BORDER_LIGHT;
+            border = UiTheme.borderLight();
             borderAlpha = 0.78f;
         }
         int arc = Math.max(8, Math.min(16, h - 4));
@@ -212,15 +212,15 @@ public final class TranslucentButton extends JComponent {
         String shown = ellipsize(text, fm, Math.max(0, w - 2 * TEXT_INSET));
         Color fg;
         if (!enabled) {
-            fg = UiTheme.alpha(UiTheme.TEXT_MUTED, 160);
+            fg = UiTheme.alpha(UiTheme.textMuted(), 160);
         } else if (lit) {
-            fg = UiTheme.TEXT;
+            fg = UiTheme.text();
         } else if (down) {
-            fg = UiTheme.mix(UiTheme.TEXT, UiTheme.TEXT_MUTED, 0.30);
+            fg = UiTheme.mix(UiTheme.text(), UiTheme.textMuted(), 0.30);
         } else if (hot) {
-            fg = UiTheme.mix(UiTheme.TEXT, UiTheme.ICE, 0.25);
+            fg = UiTheme.mix(UiTheme.text(), UiTheme.ice(), 0.25);
         } else {
-            fg = UiTheme.TEXT_SOFT;
+            fg = UiTheme.textSoft();
         }
         g2.setFont(getFont());
         g2.setColor(fg);

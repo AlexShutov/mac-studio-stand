@@ -71,7 +71,7 @@ public final class AppIconFactory {
         BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         UiTheme.aa(g);
-        g.setPaint(new GradientPaint(0, 0, UiTheme.PINK, s, s, UiTheme.PURPLE));
+        g.setPaint(new GradientPaint(0, 0, UiTheme.pink(), s, s, UiTheme.purple()));
         g.fill(PaintUtils.rr(4 * k, 4 * k, s - 8 * k, s - 8 * k, 16 * k));
         g.setPaint(new GradientPaint(0, 4, UiTheme.alpha(Color.WHITE, 80), 0,
                 (float) (s * 0.5), UiTheme.alpha(Color.WHITE, 0)));
@@ -79,7 +79,7 @@ public final class AppIconFactory {
         g.setColor(UiTheme.alpha(Color.WHITE, 110));
         g.setStroke(new BasicStroke((float) (1.6 * k)));
         g.draw(PaintUtils.rr(5 * k, 5 * k, s - 10 * k, s - 10 * k, 15 * k));
-        Color[] dots = {UiTheme.ICE, UiTheme.CYAN, UiTheme.CORAL, Color.WHITE};
+        Color[] dots = {UiTheme.ice(), UiTheme.cyan(), UiTheme.coral(), UiTheme.onAccent()};
         int[] xs = {17, 35, 17, 35};
         int[] ys = {17, 17, 35, 35};
         for (int i = 0; i < 4; i++) {

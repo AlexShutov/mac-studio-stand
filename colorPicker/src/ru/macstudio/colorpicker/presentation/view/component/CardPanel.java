@@ -10,8 +10,8 @@ import java.awt.LayoutManager;
 
 public class CardPanel extends JPanel {
     private final int radius;
-    private Color fill = UiTheme.SURFACE;
-    private Color border = UiTheme.BORDER;
+    private Color fillOverride;
+    private Color borderOverride;
 
     public CardPanel(LayoutManager layout) {
         this(layout, 18);
@@ -24,12 +24,19 @@ public class CardPanel extends JPanel {
     }
 
     public void setFill(Color fill) {
-        this.fill = fill;
+        this.fillOverride = fill;
         repaint();
     }
 
     public void setBorderColor(Color border) {
-        this.border = border;
+        this.borderOverride = border;
+        repaint();
+    }
+
+    /** Сброс явных override на токены темы. */
+    public void resetColors() {
+        fillOverride = null;
+        borderOverride = null;
         repaint();
     }
 
@@ -39,7 +46,9 @@ public class CardPanel extends JPanel {
         UiTheme.aa(g2);
         int w = getWidth();
         int h = getHeight();
-        Color top = UiTheme.mix(fill, new Color(0x2A1238), 0.22);
+        Color fill = fillOverride != null ? fillOverride : UiTheme.surface();
+        Color border = borderOverride != null ? borderOverride : UiTheme.border();
+        Color top = UiTheme.mix(fill, UiTheme.cardTop(), 0.22);
         g2.setPaint(new GradientPaint(0, 0, top, 0, Math.max(1, h), fill));
         g2.fill(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, radius));
         g2.setColor(UiTheme.alpha(Color.WHITE, 16));
