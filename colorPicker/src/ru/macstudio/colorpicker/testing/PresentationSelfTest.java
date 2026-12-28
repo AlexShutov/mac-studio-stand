@@ -145,6 +145,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("layout state: widths table, modes, fallback and button metrics at threshold widths", this::testLayoutStateWidthsFallbackButtons);
         test("layout state: height fallback floorH < fullH, details open/close, SHOW_ASSIGNMENT=false", this::testLayoutStateHeightDetails);
         test("tables measurement: preferred heights at width without visibility changes or tables preferred size", this::testTablesMeasureHeights);
+        test("ColorPickerCard modes: FULL/NO_DETAILS/HEX_ONLY sizes, visibility, clicks and round-trip", this::testPickerCardModes);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1760,6 +1761,166 @@ public final class PresentationSelfTest extends TestSuite {
         check(!colorA.sameRgb(colorB), "dragged cells differ");
         dispatchDrag(hex, b.x + 1, b.y);
         eq(6, events[0], "drag inside same cell does not re-emit");
+    }
+
+    private void testPickerCardModes() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerCard card = new ColorPickerCard(h.controller);
+            ColorPickerViewModel vmInit = h.controller.viewModel();
+            card.showEditedColor(vmInit.editedColor(), vmInit.hsv(), null);
+            CardView view = new CardView(card);
+            h.controller.attachView(view);
+            eq(ColorPickerLayoutState.Mode.FULL, card.mode(), "card defaults to FULL mode");
+            eq(792, card.getPreferredSize().width, "FULL preferred width 792");
+            eq(272, card.getPreferredSize().height, "FULL preferred height 272");
+            eq(792, card.getMinimumSize().width, "FULL minimum width 792");
+            eq(272, card.getMinimumSize().height, "FULL minimum height 272");
+
+            List<HexagonalColorPicker> hexes = new ArrayList<>();
+            collectComponents(card, HexagonalColorPicker.class, hexes);
+            List<ColorPickerPanel> rects = new ArrayList<>();
+            collectComponents(card, ColorPickerPanel.class, rects);
+            List<MainSwatch> swatches = new ArrayList<>();
+            collectComponents(card, MainSwatch.class, swatches);
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(card, JTextField.class, fields);
+            List<AccentButton> buttons = new ArrayList<>();
+            collectComponents(card, AccentButton.class, buttons);
+            List<javax.swing.JLabel> labels = new ArrayList<>();
+            collectComponents(card, javax.swing.JLabel.class, labels);
+            HexagonalColorPicker hex = hexes.get(0);
+            ColorPickerPanel rect = rects.get(0);
+            MainSwatch swatch = swatches.get(0);
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            AccentButton addButton = buttons.get(0);
+            javax.swing.JLabel title = null;
+            javax.swing.JLabel subtitle = null;
+            for (javax.swing.JLabel label : labels) {
+                if ("Цвет".equals(label.getText())) {
+                    title = label;
+                } else if (label.getText() != null && label.getText().contains("·")) {
+                    subtitle = label;
+                }
+            }
+            check(title != null && subtitle != null, "title and subtitle labels present");
+
+            card.setSize(1210, 282);
+            layoutTree(card);
+            eq(300, hex.getWidth(), "FULL hex width 300");
+            eq(204, hex.getHeight(), "FULL hex height 204");
+            eq(166, rect.getHeight(), "FULL rect height 166");
+            eq(212, swatch.getWidth(), "FULL east preview width 212");
+            check(isVisibleInTree(hex, card) && isVisibleInTree(rect, card) && isVisibleInTree(swatch, card),
+                    "FULL shows hex, rect and east preview");
+            check(isVisibleInTree(hexField, card) && isVisibleInTree(addButton, card),
+                    "FULL shows HEX field and add button");
+
+            card.setMode(ColorPickerLayoutState.Mode.NO_DETAILS);
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, card.mode(), "mode NO_DETAILS");
+            eq(570, card.getPreferredSize().width, "NO_DETAILS preferred width 570");
+            eq(570, card.getMinimumSize().width, "NO_DETAILS minimum width 570");
+            int noDetailsH = card.getPreferredSize().height;
+            check(noDetailsH >= 250 && noDetailsH <= 280, "NO_DETAILS height by layout ~269: " + noDetailsH);
+            eq(card.preferredHeightForWidth(700), noDetailsH, "NO_DETAILS measured height matches layout");
+            card.setSize(700, 300);
+            layoutTree(card);
+            check(isVisibleInTree(title, card) && isVisibleInTree(subtitle, card), "NO_DETAILS keeps title and subtitle");
+            check(isVisibleInTree(hex, card) && isVisibleInTree(rect, card), "NO_DETAILS keeps hex and rect");
+            check(!isVisibleInTree(hexField, card) && !isVisibleInTree(addButton, card),
+                    "NO_DETAILS hides HEX field and add button");
+            check(!isVisibleInTree(swatch, card), "NO_DETAILS hides east preview/fields");
+            eq(300, hex.getWidth(), "NO_DETAILS hex width 300");
+            eq(204, hex.getHeight(), "NO_DETAILS hex height 204");
+            eq(166, rect.getHeight(), "NO_DETAILS rect height 166");
+            check(rect.getWidth() >= 230, "NO_DETAILS rect at least 230 wide: " + rect.getWidth());
+            card.setSize(570, 300);
+            layoutTree(card);
+            eq(230, rect.getWidth(), "NO_DETAILS rect width 230 at 570");
+
+            int saves = h.repo.saves;
+            JComponent canvas = null;
+            for (Component ch : rect.getComponents()) {
+                if (ch instanceof JComponent jc && jc.getWidth() > 100) {
+                    canvas = jc;
+                    break;
+                }
+            }
+            check(canvas != null && canvas.getWidth() == 200, "NO_DETAILS rect canvas compact width 200");
+            AppColor beforeClick = h.controller.viewModel().editedColor();
+            dispatchPress(canvas, canvas.getWidth() * 2 / 10, canvas.getHeight() * 8 / 10);
+            check(h.repo.saves > saves, "rect click in NO_DETAILS persists edited color");
+            ColorPickerViewModel afterRect = h.controller.viewModel();
+            check(!afterRect.editedColor().sameRgb(beforeClick), "rect click changed edited color");
+            check(hex.selectedColor().sameRgb(afterRect.editedColor()), "hidden hex picker synced in NO_DETAILS");
+
+            card.setMode(ColorPickerLayoutState.Mode.HEX_ONLY);
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, card.mode(), "mode HEX_ONLY");
+            eq(330, card.getPreferredSize().width, "HEX_ONLY preferred width 330");
+            eq(224, card.getPreferredSize().height, "HEX_ONLY preferred height 224");
+            eq(330, card.getMinimumSize().width, "HEX_ONLY minimum width 330");
+            eq(224, card.getMinimumSize().height, "HEX_ONLY minimum height 224");
+            eq(224, card.preferredHeightForWidth(560), "HEX_ONLY measured height 224");
+            card.setSize(560, 300);
+            layoutTree(card);
+            check(isVisibleInTree(hex, card), "HEX_ONLY shows hex picker");
+            check(!isVisibleInTree(rect, card) && !isVisibleInTree(swatch, card) && !isVisibleInTree(hexField, card)
+                    && !isVisibleInTree(addButton, card), "HEX_ONLY hides header controls, rect and east");
+            check(!isVisibleInTree(title, card) && !isVisibleInTree(subtitle, card), "HEX_ONLY hides header title/subtitle");
+            eq(300, hex.getWidth(), "HEX_ONLY hex width 300");
+            eq(204, hex.getHeight(), "HEX_ONLY hex height 204");
+            int hexCenter = absX(hex) + hex.getWidth() / 2;
+            check(Math.abs(hexCenter - card.getWidth() / 2) <= 1, "HEX_ONLY centers hex horizontally: center="
+                    + hexCenter + " card=" + card.getWidth());
+
+            int savesHex = h.repo.saves;
+            AppColor beforeHex = h.controller.viewModel().editedColor();
+            Point cell = hex.colorCellCenter(30);
+            dispatchPress(hex, cell.x, cell.y);
+            check(h.repo.saves > savesHex, "hex click in HEX_ONLY persists edited color");
+            ColorPickerViewModel afterHex = h.controller.viewModel();
+            check(!afterHex.editedColor().sameRgb(beforeHex), "hex click changed edited color in HEX_ONLY");
+            check(rect.selectedColor().sameRgb(afterHex.editedColor()), "hidden rect picker synced in HEX_ONLY");
+            eq(afterHex.editedColor().hex(), hexField.getText(), "hidden HEX field still synced in HEX_ONLY");
+
+            card.setMode(ColorPickerLayoutState.Mode.FULL);
+            card.setSize(792, 272);
+            layoutTree(card);
+            eq(300, hex.getWidth(), "round-trip FULL hex width 300");
+            eq(204, hex.getHeight(), "round-trip FULL hex height 204");
+            eq(230, rect.getWidth(), "round-trip FULL rect width 230 at 792");
+            eq(166, rect.getHeight(), "round-trip FULL rect height 166");
+            eq(212, swatch.getWidth(), "round-trip FULL east width 212");
+            eq(116, hexField.getWidth(), "round-trip FULL HEX field width 116");
+            eq(196, addButton.getWidth(), "round-trip FULL add button width 196");
+            check(isVisibleInTree(swatch, card) && isVisibleInTree(hexField, card) && isVisibleInTree(addButton, card),
+                    "round-trip FULL restores all controls visibility");
+            int savesFull = h.repo.saves;
+            Point cellAfter = hex.colorCellCenter(20);
+            dispatchPress(hex, cellAfter.x, cellAfter.y);
+            check(h.repo.saves > savesFull, "hex click still works after mode round-trip");
+            check(rect.selectedColor().sameRgb(h.controller.viewModel().editedColor()),
+                    "rect synced after FULL round-trip click");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private static boolean isVisibleInTree(Component component, Container root) {
+        if (component == null) {
+            return false;
+        }
+        Component cur = component;
+        while (cur != null) {
+            if (!cur.isVisible()) {
+                return false;
+            }
+            if (cur == root) {
+                return true;
+            }
+            cur = cur.getParent();
+        }
+        return false;
     }
 
     private void testPickerCardUnifiedState() throws IOException {

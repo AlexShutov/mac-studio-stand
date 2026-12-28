@@ -5,6 +5,8 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.event.FocusAdapter;
@@ -25,6 +27,7 @@ import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
@@ -55,6 +58,17 @@ public final class ColorPickerCard extends CardPanel {
     private final JTextField satField;
     private final JTextField valField;
     private final JLabel mainNameLabel;
+    private final JLabel titleLabel;
+    private final JPanel inner;
+    private final JPanel header;
+    private final JPanel controls;
+    private final JPanel content;
+    private final JPanel hexHolder;
+    private final JPanel pickerHolder;
+    private final JPanel east;
+    private final JPanel centerWrap;
+    private final AccentButton addButton;
+    private ColorPickerLayoutState.Mode mode = ColorPickerLayoutState.Mode.FULL;
     private boolean syncing;
 
     public ColorPickerCard(ColorPickerController controller) {
@@ -62,27 +76,27 @@ public final class ColorPickerCard extends CardPanel {
         this.controller = controller;
         ColorPickerViewModel vm = controller.viewModel();
 
-        JPanel inner = new JPanel(new BorderLayout(0, 8));
+        inner = new JPanel(new BorderLayout(0, 8));
         inner.setOpaque(false);
         inner.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 16));
 
-        JPanel header = new JPanel(new BorderLayout(10, 0));
+        header = new JPanel(new BorderLayout(10, 0));
         header.setOpaque(false);
         JPanel titles = new JPanel();
         titles.setOpaque(false);
         titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
-        JLabel title = new JLabel("Цвет");
-        title.setFont(UiTheme.font(Font.BOLD, 15));
-        title.setForeground(UiTheme.TEXT);
+        titleLabel = new JLabel("Цвет");
+        titleLabel.setFont(UiTheme.font(Font.BOLD, 15));
+        titleLabel.setForeground(UiTheme.TEXT);
         mainNameLabel = new JLabel(subtitleFor(vm.editedColor(), vm.editingMain() ? vm.activeMainRole() : null));
         mainNameLabel.setFont(UiTheme.font(Font.PLAIN, 12));
         mainNameLabel.setForeground(UiTheme.ICE);
-        titles.add(title);
+        titles.add(titleLabel);
         titles.add(Box.createVerticalStrut(2));
         titles.add(mainNameLabel);
         header.add(titles, BorderLayout.WEST);
 
-        JPanel controls = new JPanel();
+        controls = new JPanel();
         controls.setOpaque(false);
         controls.setLayout(new BoxLayout(controls, BoxLayout.X_AXIS));
         hexField = new JTextField(vm.editedColor().hex(), 9);
@@ -104,7 +118,7 @@ public final class ColorPickerCard extends CardPanel {
         hexBox.add(hexField, BorderLayout.CENTER);
         controls.add(hexBox);
         controls.add(Box.createHorizontalStrut(10));
-        AccentButton addButton = new AccentButton("Добавить в список", UiTheme.PURPLE, UiTheme.PINK);
+        addButton = new AccentButton("Добавить в список", UiTheme.PURPLE, UiTheme.PINK);
         addButton.setPreferredSize(new Dimension(196, 40));
         addButton.setMaximumSize(new Dimension(196, 40));
         addButton.setMinimumSize(new Dimension(196, 40));
@@ -114,8 +128,10 @@ public final class ColorPickerCard extends CardPanel {
         header.add(controls, BorderLayout.EAST);
         inner.add(header, BorderLayout.NORTH);
 
-        JPanel content = new JPanel(new BorderLayout(10, 0));
+        content = new JPanel(new BorderLayout(10, 0));
         content.setOpaque(false);
+        centerWrap = new JPanel(new GridBagLayout());
+        centerWrap.setOpaque(false);
         hexPicker = new HexagonalColorPicker();
         rectPicker = new ColorPickerPanel(vm.editedColor());
         pickers.add(hexPicker);
@@ -125,25 +141,23 @@ public final class ColorPickerCard extends CardPanel {
         rectPicker.setOnColorChanged(this::forwardPickerChange);
         // Hex-пикер вертикально постоянен 300×204: BoxLayout.Y держит высоту 204 и кладёт
         // свободное место в glue, даже если контейнер строки почему-то выше.
-        JPanel hexHolder = new JPanel();
+        hexHolder = new JPanel();
         hexHolder.setOpaque(false);
         hexHolder.setLayout(new BoxLayout(hexHolder, BoxLayout.Y_AXIS));
         hexPicker.component().setAlignmentX(Component.LEFT_ALIGNMENT);
         hexHolder.add(hexPicker.component());
         hexHolder.add(Box.createVerticalGlue());
-        content.add(hexHolder, BorderLayout.WEST);
 
         // Прямоугольный пикер — единственный растягиваемый по ширине контрол в карточке:
         // BoxLayout.X растягивает его до max width = Integer.MAX_VALUE, а по высоте держит 166.
-        JPanel pickerHolder = new JPanel();
+        pickerHolder = new JPanel();
         pickerHolder.setOpaque(false);
         pickerHolder.setLayout(new BoxLayout(pickerHolder, BoxLayout.X_AXIS));
         rectPicker.component().setAlignmentY(Component.TOP_ALIGNMENT);
         rectPicker.component().setMaximumSize(new Dimension(Integer.MAX_VALUE, ColorPickerPanel.PREFIX_H));
         pickerHolder.add(rectPicker.component());
-        content.add(pickerHolder, BorderLayout.CENTER);
 
-        JPanel east = new JPanel();
+        east = new JPanel();
         east.setOpaque(false);
         east.setLayout(new BoxLayout(east, BoxLayout.Y_AXIS));
         east.setPreferredSize(new Dimension(212, 200));
@@ -183,10 +197,91 @@ public final class ColorPickerCard extends CardPanel {
         fields.add(makeFieldCell("V", UiTheme.CORAL, valField));
         east.add(fields);
         east.add(Box.createVerticalGlue());
-        content.add(east, BorderLayout.EAST);
 
         inner.add(content, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
+        applyMode(ColorPickerLayoutState.Mode.FULL);
+    }
+
+    /** Текущий режим карточки «Цвет»: FULL, NO_DETAILS или HEX_ONLY. */
+    public ColorPickerLayoutState.Mode mode() {
+        return mode;
+    }
+
+    /** Идемпотентно меняет раскладку и видимость под режим без пересоздания полей и пикеров. */
+    public void setMode(ColorPickerLayoutState.Mode newMode) {
+        if (newMode == null) {
+            throw new IllegalArgumentException("Режим карточки не задан");
+        }
+        if (mode == newMode) {
+            applyMode(newMode);
+            return;
+        }
+        applyMode(newMode);
+    }
+
+    private void applyMode(ColorPickerLayoutState.Mode newMode) {
+        mode = newMode;
+        boolean full = newMode == ColorPickerLayoutState.Mode.FULL;
+        boolean hexOnly = newMode == ColorPickerLayoutState.Mode.HEX_ONLY;
+        header.setVisible(!hexOnly);
+        controls.setVisible(full);
+        east.setVisible(full);
+        hexHolder.setVisible(true);
+        pickerHolder.setVisible(!hexOnly);
+        hexPicker.component().setAlignmentX(hexOnly ? Component.CENTER_ALIGNMENT : Component.LEFT_ALIGNMENT);
+        if (hexHolder.getParent() != null) {
+            hexHolder.getParent().remove(hexHolder);
+        }
+        if (pickerHolder.getParent() != null) {
+            pickerHolder.getParent().remove(pickerHolder);
+        }
+        if (east.getParent() != null) {
+            east.getParent().remove(east);
+        }
+        content.removeAll();
+        if (hexOnly) {
+            centerWrap.removeAll();
+            content.setLayout(new BorderLayout());
+            GridBagConstraints gc = new GridBagConstraints();
+            gc.gridx = 0;
+            gc.gridy = 0;
+            gc.anchor = GridBagConstraints.CENTER;
+            centerWrap.add(hexHolder, gc);
+            content.add(centerWrap, BorderLayout.CENTER);
+        } else {
+            centerWrap.removeAll();
+            content.setLayout(new BorderLayout(10, 0));
+            content.add(hexHolder, BorderLayout.WEST);
+            content.add(pickerHolder, BorderLayout.CENTER);
+            if (full) {
+                content.add(east, BorderLayout.EAST);
+            }
+        }
+        revalidate();
+        repaint();
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        if (mode == ColorPickerLayoutState.Mode.FULL) {
+            return new Dimension(792, 272);
+        }
+        if (mode == ColorPickerLayoutState.Mode.NO_DETAILS) {
+            return new Dimension(570, super.getPreferredSize().height);
+        }
+        return new Dimension(330, 224);
+    }
+
+    @Override
+    public Dimension getMinimumSize() {
+        if (mode == ColorPickerLayoutState.Mode.FULL) {
+            return new Dimension(792, 272);
+        }
+        if (mode == ColorPickerLayoutState.Mode.NO_DETAILS) {
+            return new Dimension(570, super.getPreferredSize().height);
+        }
+        return new Dimension(330, 224);
     }
 
     /** Высота карточки при заданной ширине (по текущему режиму) без смены видимости. */
