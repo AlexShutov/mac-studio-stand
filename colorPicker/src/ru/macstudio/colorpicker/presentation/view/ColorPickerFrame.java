@@ -43,7 +43,7 @@ import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout
 public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = true;
     private static final int HALF_GAP = 14;
-    private static final int TABLES_GAP = 8;
+    private static final int TABLES_GAP = 4;
     private static final int BOUNDS_SAVE_DELAY_MS = 350;
 
     private ColorPickerCard colorPickerCard;
@@ -411,7 +411,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         return statusBar == null ? 0 : statusBar.getPreferredSize().height;
     }
 
-    /** Полная высота колонки таблиц при заданной ширине: preferred-высоты карточек + зазоры 8 px. */
+    /** Полная высота колонки таблиц при заданной ширине: preferred-высоты карточек + зазоры 4 px. */
     private int tablesHeightForWidth(int tablesWidth) {
         if (tablesPanel == null) {
             return 0;
@@ -482,8 +482,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
 
     /**
      * Не даёт окну сжиматься ниже контентного минимума: ширина фиксирована стартовым контентом
-     * текущего режима, высота считается по фактической ширине окна и растёт при росте контента
-     * (например, при добавлении цветов в список); окно может только увеличиваться.
+     * текущего режима, высота считается по эффективной ширине контента (не меньше базовой ширины
+     * режима, чтобы live-resize не заставлял таблицы временно «толстеть») и растёт при росте
+     * контента (например, при добавлении цветов в список); окно может только увеличиваться.
      */
     private void enforceMinimumSizeFromLayout() {
         if (rootPanel == null || enforcingMinimum) {
@@ -495,14 +496,14 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 return;
             }
             boolean docked = standDockHost == null || standDockHost.isDocked();
-            int contentWidth = rootPanel.getWidth();
-            int centerLR = centerInsetsLR();
-            int tablesWidth = docked ? Math.max(1, (contentWidth - centerLR - HALF_GAP) / 2)
-                    : Math.max(1, contentWidth - centerLR);
-            int requiredTablesHeight = tablesHeightForWidth(tablesWidth);
-            int requiredContentHeight = headerHeight() + centerInsetsTB() + requiredTablesHeight + statusHeight();
             int baseContentWidth = docked ? dockedContentWidth : compactContentWidth;
             int baseContentHeight = docked ? dockedContentHeight : compactContentHeight;
+            int effectiveContentWidth = Math.max(baseContentWidth, rootPanel.getWidth());
+            int centerLR = centerInsetsLR();
+            int tablesWidth = docked ? Math.max(1, (effectiveContentWidth - centerLR - HALF_GAP) / 2)
+                    : Math.max(1, effectiveContentWidth - centerLR);
+            int requiredTablesHeight = tablesHeightForWidth(tablesWidth);
+            int requiredContentHeight = headerHeight() + centerInsetsTB() + requiredTablesHeight + statusHeight();
             int minWidth = baseContentWidth + decorationWidth;
             int minHeight = Math.max(baseContentHeight, requiredContentHeight) + decorationHeight;
             Dimension min = new Dimension(minWidth, minHeight);

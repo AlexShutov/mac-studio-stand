@@ -655,7 +655,7 @@ public final class PresentationSelfTest extends TestSuite {
         eq(44, PaletteSwatch.HEIGHT, "palette swatch height 44");
         eq(64, ColorSlot.SMALL_W, "palette swatch width matches selected color slot");
         eq(44, ColorSlot.SMALL_H, "palette swatch height matches selected color slot");
-        eq(236, PaletteCard.CARD_WIDTH, "palette card narrow width = 3 swatches 64 + gaps + padding + scrollbar");
+        eq(236, PaletteCard.CARD_WIDTH, "palette card narrow width = 3 swatches 64 + gaps + padding + former scrollbar allowance");
         PaletteCard card = new PaletteCard(PALETTE_SERVICE.all());
         eq(236, card.getPreferredSize().width, "palette card preferred width stays narrow baseline 236");
         eq(24, PALETTE_SERVICE.all().size(), "24 presets in palette strip (4 themes)");

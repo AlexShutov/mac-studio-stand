@@ -11,7 +11,6 @@ import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
@@ -35,8 +34,9 @@ public final class PaletteCard extends CardPanel implements ColorPicker {
     private static final int SWATCH_H = PaletteSwatch.HEIGHT;
     private static final int GAP = 6;
     private static final int PADDING = 10;
+    /** Правый запас ширины карточки (бывший вертикальный скроллбар) для расчёта колонок. */
     private static final int SCROLLBAR_WIDTH = 12;
-    private static final int TITLE_GAP = 8;
+    private static final int TITLE_GAP = 4;
     private static final int FALLBACK_WIDTH = 792;
     /** Базовая узкая ширина полосы (3 свотча в ряд) — минимальный ориентир карточки: 236 px. */
     public static final int CARD_WIDTH = PADDING * 2 + COLUMNS * SWATCH_W + (COLUMNS - 1) * GAP + SCROLLBAR_WIDTH;
@@ -74,14 +74,7 @@ public final class PaletteCard extends CardPanel implements ColorPicker {
             swatches.add(swatch);
             grid.add(swatch);
         }
-        JScrollPane paletteScroll = new JScrollPane(new PaletteStrip(grid),
-                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        paletteScroll.setBorder(BorderFactory.createEmptyBorder());
-        paletteScroll.setOpaque(false);
-        paletteScroll.getViewport().setOpaque(false);
-        paletteScroll.getVerticalScrollBar().setUnitIncrement(18);
-        paletteScroll.getVerticalScrollBar().setBlockIncrement(120);
-        inner.add(paletteScroll, BorderLayout.CENTER);
+        inner.add(new PaletteStrip(grid), BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
     }
 
