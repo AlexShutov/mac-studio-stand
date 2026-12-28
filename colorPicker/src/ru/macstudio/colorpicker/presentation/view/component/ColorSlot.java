@@ -122,6 +122,7 @@ public final class ColorSlot extends JComponent {
         if (kind == Kind.SECONDARY) {
             installSecondaryMenu();
             getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "remove");
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "remove");
             getActionMap().put("remove", new AbstractAction() {
                 @Override
                 public void actionPerformed(ActionEvent e) {
@@ -307,7 +308,7 @@ public final class ColorSlot extends JComponent {
             html = "<html><b>Позиция " + (index + 1) + " из " + total + "</b><br>"
                     + color.fullLabel() + " · " + color.hex() + "<br>RGB " + color.rgbText()
                     + "<br><span style='color:#8E7AA6'>ЛКМ — выделить для правки в пикере · "
-                    + "ПКМ — переместить / удалить</span></html>";
+                    + "ПКМ — переместить / удалить · Del или Backspace — удалить</span></html>";
         }
         setToolTipText(html);
     }
