@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.render;
 
+import java.awt.EventQueue;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Queue;
@@ -12,6 +13,7 @@ import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
+import com.sun.jna.Function;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
@@ -51,6 +53,7 @@ public final class StandRenderEngine {
     private int[] frameA = new int[0];
     private int[] frameB = new int[0];
     private boolean flip;
+    private volatile long macAwtDelegate;
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener) {
         this.geometry = Objects.requireNonNull(geometry, "geometry");
@@ -112,6 +115,7 @@ public final class StandRenderEngine {
         try {
             if (isMac()) {
                 Lwjgl3ApplicationConfiguration.useGlfwAsync();
+                EventQueue.invokeAndWait(() -> macAwtDelegate = currentAppDelegate());
             }
             Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
             config.setTitle("stand-render");
@@ -129,6 +133,32 @@ public final class StandRenderEngine {
         }
     }
 
+    private static final String OBJC_LIBRARY = "/usr/lib/libobjc.A.dylib";
+
+    /** macOS, только EDT: делегат NSApplication (объект AWT), который GLFW подменяет своим при glfwInit. */
+    private static long currentAppDelegate() {
+        Function msgSend = Function.getFunction(OBJC_LIBRARY, "objc_msgSend");
+        Function getClass = Function.getFunction(OBJC_LIBRARY, "objc_getClass");
+        Function selector = Function.getFunction(OBJC_LIBRARY, "sel_registerName");
+        long app = msgSend.invokeLong(new Object[]{getClass.invokeLong(new Object[]{"NSApplication"}),
+                selector.invokeLong(new Object[]{"sharedApplication"})});
+        long delegate = msgSend.invokeLong(new Object[]{app, selector.invokeLong(new Object[]{"delegate"})});
+        if (delegate != 0) {
+            msgSend.invokeLong(new Object[]{delegate, selector.invokeLong(new Object[]{"retain"})});
+        }
+        return delegate;
+    }
+
+    /** macOS, только EDT: вернуть делегат AWT после инициализации GLFW, иначе Cmd+Q закрывает только скрытое окно GLFW. */
+    private static void restoreAppDelegate(long delegate) {
+        Function msgSend = Function.getFunction(OBJC_LIBRARY, "objc_msgSend");
+        Function getClass = Function.getFunction(OBJC_LIBRARY, "objc_getClass");
+        Function selector = Function.getFunction(OBJC_LIBRARY, "sel_registerName");
+        long app = msgSend.invokeLong(new Object[]{getClass.invokeLong(new Object[]{"NSApplication"}),
+                selector.invokeLong(new Object[]{"sharedApplication"})});
+        msgSend.invokeLong(new Object[]{app, selector.invokeLong(new Object[]{"setDelegate:"}), delegate});
+    }
+
     private final class GlListener implements ApplicationListener {
         @Override
         public void create() {
@@ -136,6 +166,10 @@ public final class StandRenderEngine {
             GL11.glDisable(GL11.GL_CULL_FACE);
             renderer = new StandSceneRenderer(geometry);
             renderer.setBloomEnabled(bloomEnabled);
+            if (macAwtDelegate != 0) {
+                final long delegate = macAwtDelegate;
+                EventQueue.invokeLater(() -> restoreAppDelegate(delegate));
+            }
             glReady.set(true);
             publishState();
         }
