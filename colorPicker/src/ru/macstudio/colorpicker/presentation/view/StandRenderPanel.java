@@ -156,7 +156,7 @@ public final class StandRenderPanel extends JPanel {
                     return;
                 }
                 if (engine != null && !rotationState.rotating()) {
-                    engine.send(new StandCommand.Manipulate(0f, 0f, 0f, 0f, 0f, e.getWheelRotation() * 0.15f));
+                    engine.send(StandRenderViewState.wheelZoom(e.getPreciseWheelRotation()));
                 }
             }
         });

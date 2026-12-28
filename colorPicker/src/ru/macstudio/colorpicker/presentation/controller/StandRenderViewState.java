@@ -131,6 +131,11 @@ public final class StandRenderViewState {
         return (long) Math.max(1, width) * Math.max(1, height) <= PIXEL_LIMIT ? 4 : 0;
     }
 
+    /** Колесо/трекпад: 0,15 лог-ед. зума на «щелчок» колеса; дробные щелчки (macOS трекпад) сохраняются. */
+    public static StandCommand.Manipulate wheelZoom(double wheelRotation) {
+        return new StandCommand.Manipulate(0f, 0f, 0f, 0f, 0f, (float) (wheelRotation * 0.15));
+    }
+
     /** Перетаскивание мышью: модель следует за курсором (вправо тянет вправо, yaw растёт), dy — наклон камеры. */
     public static StandCommand dragOrbit(int dx, int dy) {
         return new StandCommand.Orbit(-dx * 0.5f, dy * 0.3f);
