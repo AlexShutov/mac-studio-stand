@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GraphicsConfiguration;
 import java.awt.GridLayout;
+import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.event.ComponentAdapter;
@@ -11,6 +12,8 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.geom.AffineTransform;
+import java.util.List;
+import java.util.Locale;
 
 import javax.swing.BorderFactory;
 import javax.swing.JFrame;
@@ -98,7 +101,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 }
             }
         });
-        setIconImage(AppIconFactory.createAppIcon());
+        setIconImages(List.of(AppIconFactory.createAppIcon(64), AppIconFactory.createAppIcon(256),
+                AppIconFactory.createAppIcon(1024)));
 
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(UiTheme.BG_DEEP);
@@ -149,28 +153,38 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         minimumWindowWidth = dockedMinimumWidth;
         setMinimumSize(new Dimension(dockedMinimumWidth, minimumWindowHeight));
 
-        // Окно занимает почти весь экран: экран в физических пикселях делится на масштаб HiDPI.
-        double sx = 1.0;
-        double sy = 1.0;
-        GraphicsConfiguration gc = getGraphicsConfiguration();
-        if (gc != null) {
-            AffineTransform transform = gc.getDefaultTransform();
-            if (transform != null) {
-                sx = Math.max(0.1, transform.getScaleX());
-                sy = Math.max(0.1, transform.getScaleY());
+        if (isMacOs()) {
+            // macOS: экран уже в логических точках, рамка окна системная — берём рабочую область без меню-бара.
+            GraphicsConfiguration config = getGraphicsConfiguration();
+            Rectangle startup = startupBoundsMacOs(config.getBounds(),
+                    Toolkit.getDefaultToolkit().getScreenInsets(config), minimumWindowWidth, minimumWindowHeight);
+            setBounds(startup);
+            dockedDefaultWidth = startup.width;
+            dockedDefaultHeight = startup.height;
+        } else {
+            // Окно занимает почти весь экран: экран в физических пикселях делится на масштаб HiDPI.
+            double sx = 1.0;
+            double sy = 1.0;
+            GraphicsConfiguration gc = getGraphicsConfiguration();
+            if (gc != null) {
+                AffineTransform transform = gc.getDefaultTransform();
+                if (transform != null) {
+                    sx = Math.max(0.1, transform.getScaleX());
+                    sy = Math.max(0.1, transform.getScaleY());
+                }
             }
+            Dimension screenPhysical = Toolkit.getDefaultToolkit().getScreenSize();
+            int screenLogicalW = Math.max(1, (int) Math.round(screenPhysical.width / sx));
+            int screenLogicalH = Math.max(1, (int) Math.round(screenPhysical.height / sy));
+            int w = Math.max(minimumWindowWidth, screenLogicalW - 24);
+            int h = Math.max(minimumWindowHeight, screenLogicalH - 48);
+            setSize(w, h);
+            int x = Math.max(0, (screenLogicalW - w) / 2);
+            int y = Math.max(0, Math.min(6, screenLogicalH - h));
+            setLocation(x, y);
+            dockedDefaultWidth = w;
+            dockedDefaultHeight = h;
         }
-        Dimension screenPhysical = Toolkit.getDefaultToolkit().getScreenSize();
-        int screenLogicalW = Math.max(1, (int) Math.round(screenPhysical.width / sx));
-        int screenLogicalH = Math.max(1, (int) Math.round(screenPhysical.height / sy));
-        int w = Math.max(minimumWindowWidth, screenLogicalW - 24);
-        int h = Math.max(minimumWindowHeight, screenLogicalH - 48);
-        setSize(w, h);
-        int x = Math.max(0, (screenLogicalW - w) / 2);
-        int y = Math.max(0, Math.min(6, screenLogicalH - h));
-        setLocation(x, y);
-        dockedDefaultWidth = w;
-        dockedDefaultHeight = h;
 
         addComponentListener(new ComponentAdapter() {
             @Override
@@ -181,6 +195,26 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         if (!standDockHost.isDocked()) {
             applyDockLayout(false);
         }
+    }
+
+    private static boolean isMacOs() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
+    }
+
+    /**
+     * Стартовые границы окна на macOS (логические точки): почти вся рабочая область экрана
+     * (экран без меню-бара) с теми же полями 24/48, что и на Windows; меньше минимума окно не сжимается.
+     */
+    public static Rectangle startupBoundsMacOs(Rectangle screen, Insets insets, int minWidth, int minHeight) {
+        int left = screen.x + insets.left;
+        int top = screen.y + insets.top;
+        int usableWidth = screen.width - insets.left - insets.right;
+        int usableHeight = screen.height - insets.top - insets.bottom;
+        int w = Math.max(minWidth, usableWidth - 24);
+        int h = Math.max(minHeight, usableHeight - 48);
+        int x = left + Math.max(0, (usableWidth - w) / 2);
+        int y = top + Math.max(0, Math.min(6, usableHeight - h));
+        return new Rectangle(x, y, w, h);
     }
 
     private void onDockChanged() {
