@@ -1,5 +1,3 @@
-import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 
@@ -47,17 +45,8 @@ public final class RenderIcon {
     private static void renderAll(File dir) throws IOException {
         for (int i = 0; i < SIZES.length; i++) {
             int s = SIZES[i];
-            int tile = (int) Math.round(s * 824 / 1024.0);
-            BufferedImage tileImg = AppIconFactory.createAppIcon(tile);
-            BufferedImage canvas = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = canvas.createGraphics();
-            try {
-                g.drawImage(tileImg, (s - tile) / 2, (s - tile) / 2, null);
-            } finally {
-                g.dispose();
-            }
             File out = new File(dir, NAMES[i]);
-            if (!ImageIO.write(canvas, "png", out)) {
+            if (!ImageIO.write(AppIconFactory.createAppIcon(s), "png", out)) {
                 throw new IOException("PNG writer not found for " + out);
             }
         }

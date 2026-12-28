@@ -4,13 +4,22 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.net.URL;
+
+import javax.imageio.ImageIO;
 
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.PaintUtils;
 
-/** Фабрика значка окна приложения (64×64, градиент и 4 светодиодных «окна»). */
+/**
+ * Значок приложения: растровый ассет студии с нижней подсветкой без фона
+ * ({@code assets/app_icon.png}, 1024×1024, прозрачные поля как у иконок macOS/Windows).
+ * Векторный градиент с четырьмя «окнами» остаётся запасным вариантом, если ассет недоступен.
+ */
 public final class AppIconFactory {
+    private static final String ICON_RESOURCE = "/assets/app_icon.png";
 
     private AppIconFactory() {
     }
@@ -19,8 +28,44 @@ public final class AppIconFactory {
         return createAppIcon(64);
     }
 
-    /** Значок заданного размера с той же геометрией (Dock macOS, .icns). */
+    /** Значок заданного размера из растрового ассета (или запасной векторной геометрии). */
     public static BufferedImage createAppIcon(int size) {
+        int s = size <= 0 ? 64 : size;
+        BufferedImage master = loadRasterIcon();
+        if (master == null) {
+            return createVectorIcon(s);
+        }
+        BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.drawImage(master, 0, 0, s, s, null);
+        g.dispose();
+        return img;
+    }
+
+    private static BufferedImage loadRasterIcon() {
+        try {
+            URL url = AppIconFactory.class.getResource(ICON_RESOURCE);
+            if (url == null) {
+                return null;
+            }
+            BufferedImage loaded = ImageIO.read(url);
+            if (loaded == null) {
+                return null;
+            }
+            BufferedImage argb = new BufferedImage(loaded.getWidth(), loaded.getHeight(), BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = argb.createGraphics();
+            g.drawImage(loaded, 0, 0, null);
+            g.dispose();
+            return argb;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static BufferedImage createVectorIcon(int size) {
         int s = size;
         double k = s / 64.0;
         BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);

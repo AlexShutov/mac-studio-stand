@@ -89,8 +89,9 @@ sh mac/build-app.sh
 
 Скрипт требует macOS и arm64, находит JDK (`JDK_HOME`, `JAVA_HOME`, `/usr/libexec/java_home -v 21`,
 затем 17), проверяет `os.arch = aarch64`, вызывает `build.sh`, собирает иконку через
-`mac/make-icon.sh` + `mac/tools/RenderIcon.java` (10 PNG 16..1024, плитка `round(size*824/1024)`
-по центру, `iconutil -c icns` → `mac/build/AppIcon.icns`), затем `jpackage` в режиме `app-image`
+`mac/make-icon.sh` + `mac/tools/RenderIcon.java` (10 PNG 16..1024 из `assets/app_icon.png` —
+студия с нижней подсветкой без фона, прозрачные поля 100 px по сетке macOS; запасной вариант —
+векторный градиент, если ассет недоступен; `iconutil -c icns` → `mac/build/AppIcon.icns`), затем `jpackage` в режиме `app-image`
 кладёт `mac/dist/Mac Studio Color Picker.app`. Состав `mac/`: `build-app.sh`, `make-icon.sh`,
 `tools/RenderIcon.java`, а также создаваемые `build/` и `dist/`. jpackage сам делает ad-hoc подпись;
 для JDK major ≥ 24 скрипт добавляет `--java-options=--enable-native-access=ALL-UNNAMED`.
