@@ -157,6 +157,17 @@ public final class StandRenderEngine {
         long app = msgSend.invokeLong(new Object[]{getClass.invokeLong(new Object[]{"NSApplication"}),
                 selector.invokeLong(new Object[]{"sharedApplication"})});
         msgSend.invokeLong(new Object[]{app, selector.invokeLong(new Object[]{"setDelegate:"}), delegate});
+        activateApp();
+    }
+
+    /** macOS, только EDT: вернуть фокус приложения после GLFW, иначе первый клик уходит на активацию окна. */
+    private static void activateApp() {
+        Function msgSend = Function.getFunction(OBJC_LIBRARY, "objc_msgSend");
+        Function getClass = Function.getFunction(OBJC_LIBRARY, "objc_getClass");
+        Function selector = Function.getFunction(OBJC_LIBRARY, "sel_registerName");
+        long app = msgSend.invokeLong(new Object[]{getClass.invokeLong(new Object[]{"NSApplication"}),
+                selector.invokeLong(new Object[]{"sharedApplication"})});
+        msgSend.invokeInt(new Object[]{app, selector.invokeLong(new Object[]{"activateIgnoringOtherApps:"}), 1});
     }
 
     private final class GlListener implements ApplicationListener {
