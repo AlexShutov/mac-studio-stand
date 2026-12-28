@@ -153,18 +153,28 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Интерфейс адаптивный: при растягивании окна по ширине растёт только прямоугольный пикер; hex
   (300×204), EAST-превью/поля (232), HEX-поле (116×40) и кнопка (196×40) постоянны. По вертикали
   размеры постоянны (карточки не растягиваются; hex в BoxLayout.Y-обёртке 300×204, rect 166/SV 150,
-  EAST 84/110). Окно стартует по полному preferred контенту **без `JScrollPane`**: правые таблицы
-  (`ColorTablesPanel.MIN_WIDTH=792`) добавляются в `centerPanel` напрямую; контентные размеры —
-  пристыковано `dockedContentWidth = centerLR(36) + HALF_GAP(14) + 2·max(tablesPreferredWidth,
-  standPref)`, высота = header + center insets + `tablesHeightForWidth(ширина правой половины)` +
-  status; компактно `compactContentWidth = centerLR + tablesPreferredWidth`, высота аналогично для
-  полной ширины таблиц. Минимум окна = контентный размер + фактические декорации (фиксируются при
-  создании после `pack()`, `decorationWidth/Height`), окно может только увеличиваться;
-  `enforceMinimumSizeFromLayout` пересчитывает требуемую высоту по текущей ширине контента, поэтому
-  при росте контента (vertical-роли 260, добавление цветов в список) окно автоматически подрастает
-  без полос прокрутки, а меньше стартового контентного минимума не сжимается. Прежняя формула
-  декораций `height окна − height корня` во время динамического роста давала раздувание минимума —
-  исправлено.
+  EAST 84/110). Окно стартует по полному preferred контенту **без какого-либо `JScrollPane`**:
+  правые таблицы (`ColorTablesPanel.MIN_WIDTH=792`, `VerticalColumnLayout` с зазорами 4 px)
+  добавляются в `centerPanel` напрямую, палитра — `PaletteStrip` без `Scrollable` и без
+  скроллбаров (в окне полос прокрутки нет); `PaletteCard.TITLE_GAP=4`, высота палитры на полной
+  ширине ~187–188 px (узкая 8 рядов ~439). Контентные размеры — пристыковано
+  `dockedContentWidth = centerLR(36) + HALF_GAP(14) + 2·max(tablesPreferredWidth, standPref)`,
+  высота = header + center insets + `tablesHeightForWidth(ширина правой половины)` + status;
+  компактно `compactContentWidth = centerLR + tablesPreferredWidth`, высота аналогично для полной
+  ширины таблиц. На экране 1728×1117 (рабочая область 1079 при меню-баре 38) полная высота окна
+  равна 1079 и целиком помещается без обрезки. Минимум окна = контентный размер + фактические
+  декорации (фиксируются при создании после `pack()`, `decorationWidth/Height`), окно может только
+  увеличиваться; `enforceMinimumSizeFromLayout` пересчитывает требуемую высоту по эффективной
+  ширине контента не меньше базовой ширины режима
+  (`effectiveContentWidth = max(baseContentWidth, rootPanel.getWidth())`, таблицы не «толстеют»
+  при live-resize и минимум не прыгает), поэтому при росте контента (vertical-роли 260,
+  добавление цветов в список) окно автоматически подрастает без полос прокрутки, а меньше
+  стартового контентного минимума не сжимается. Прежняя формула декораций
+  `height окна − height корня` во время динамического роста давала раздувание минимума —
+  исправлено. Шапка (`HeaderPanel` с необязательным `IntSupplier fillWidth`) в пристыкованном
+  режиме рисует фон/свечения/линии ровно до правой границы левой ячейки визуализации (включая
+  левый отступ `centerPanel`), в отстыкованном — fallback по ширине бренда; перерисовывается при
+  resize окна и смене режима стыковки.
 - Персистентность окон: `domain.model.WindowBounds(x, y, width, height)` + default-методы
   `DockStateRepository.loadWindowBounds()`/`saveWindowBounds(...)`; в `PreferencesDockStateRepository`
   ключи `mainWindowPresent/mainWindowX/mainWindowY/mainWindowWidth/mainWindowHeight` в системном
@@ -218,7 +228,7 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  47 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку только в левой части, компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
+  47 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда и фиксированная ширина через `IntSupplier`), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
   `hasMotion`/`applyManipulate`), view-state
   визуализации (палитра 64 цветов с цветом нижней подсветки 60), маппинг кнопок, направление
@@ -287,17 +297,22 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Главное окно стартует по полному preferred контенту без полос прокрутки и разделено пополам
   `GridLayout(1, 2, 14, 0)`: контентная ширина докеда = `2·max(792, preferred визуализации) + 14 + 36`
   (1634 px при `ColorTablesPanel.MIN_WIDTH=792`), высота = header + insets + полная высота таблиц
-  `tablesHeightForWidth(правая половина)` + status; минимум = контентный размер + декорации, окно
-  только увеличивается и автоматически подрастает при росте контента (добавление цветов, vertical-роли).
+  `tablesHeightForWidth(правая половина)` + status (на 1728×1117 полная высота окна 1079 и
+  помещается в рабочую область); минимум = контентный размер + декорации, окно только
+  увеличивается и автоматически подрастает при росте контента (добавление цветов, vertical-роли);
+  при перетаскивании угла минимум считается по эффективной ширине не меньше базовой. Шапка в
+  пристыкованном режиме доходит до правой границы левой панели визуализации (в отстыкованном —
+  по ширине бренда).
   **слева половина окна — 3D-визуализация** (`StandDockHost` + `StandRenderPanel` + полоса кнопок) —
   окно/цикл LibGDX 1.14.2, GL напрямую LWJGL 3.3.3: вращение 9°/с, кнопки
   «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать», подпись «кадр N мс»
   (обновляется раз в 500 мс; в остановке не меняется); **справа половина — колонка таблиц цветов**
-  (`ColorTablesPanel` + `VerticalColumnLayout`, без `JScrollPane`): `ColorPickerCard` (272 px),
+  (`ColorTablesPanel` + `VerticalColumnLayout(4)`, без `JScrollPane`): `ColorPickerCard` (272 px),
   `SelectedColorsCard` (208 px wide, 322 при vertical), под ним `PaletteCard` **той же ширины**
   (сетка свотчей 64×44 перестраивает колонки: 10–11 колонок × 3 ряда на полной ширине,
-  `PaletteCard.columnsFor`), затем `AssignmentCard` (полная ширина). `StandTabsCard` и
-  `StandPlaceholderPanel` удалены.
+  `PaletteCard.columnsFor`; `PaletteStrip` без `Scrollable`, скроллбаров внутри окна нет,
+  `TITLE_GAP=4`, высота палитры на полной ширине ~187–188), затем `AssignmentCard` (полная ширина).
+  `StandTabsCard` и `StandPlaceholderPanel` удалены.
 - Состояния `AUTO`/`STOPPED` (`StandRotationState`), команды через `StandRenderEngine.send`;
   пристыковка через `DockStateRepository` (`PreferencesDockStateRepository`), отдельное окно
   «Mac Studio · Визуализация» (`StandDockHost`), закрытие окна возвращает панель в левую половину
@@ -522,3 +537,26 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   `testStartupBoundsMacOs` удалён; `DataSelfTest.testDockStateRepository` — `WindowBounds`
   пусто/round-trip/перезапись. Итого 89 проверок: 22 Domain, 14 Data, 47 Presentation,
   6 ArchitectureGuard; ожидаемый запуск — `SELF-TEST RESULT: PASS (89/89 tests)` (не запускался в сессии).
+
+Доработка 28.12.2026 (MAC-18/MAC-19; сборка/self-test/GUI не запускались по просьбе пользователя):
+- Убран внутренний скролл палитры: `PaletteCard` добавляет `new PaletteStrip(grid)` в CENTER без
+  `JScrollPane`, `PaletteStrip` больше не `Scrollable` (простой `JPanel(BorderLayout)`, сетка в
+  WEST); константа `SCROLLBAR_WIDTH=12` оставлена как правый запас ширины/бывший скроллбар
+  (`CARD_WIDTH=236`, `columnsFor` 236→3, 792→10, 809→11 не изменились). `PaletteCard.TITLE_GAP=4`,
+  `ColorPickerFrame.TABLES_GAP=4`: высота палитры на полной ширине ~187–188 px (было ~191–192),
+  узкая 8 рядов ~439; полная высота окна на экране 1728×1117 уменьшилась с 1095 до 1079 и
+  помещается в рабочую область 1079 (меню-бар 38). `enforceMinimumSizeFromLayout` считает высоту
+  таблиц по `effectiveContentWidth = max(baseContentWidth, rootPanel.getWidth())`, поэтому live-resize
+  не даёт таблицам временно «толстеть» и минимум не прыгает; окно не уходит ниже контентного
+  минимума и только подрастает.
+- Шапка до правой границы левой панели визуализации: `HeaderPanel(IntSupplier fillWidth)` (конструктор
+  без аргументов — fallback по ширине бренда), в `paintComponent` ширина заливки/свечений/линий
+  ограничена `leftW` (ничего правее не рисуется); `ColorPickerFrame` передаёт
+  `this::headerFillWidth` (левый отступ `centerPanel` + ширина левой ячейки GridLayout; в
+  отстыкованном режиме — −1/fallback) и вызывает `headerPanel.repaint()` при `componentResized` и
+  в `applyDockLayout`.
+- Тесты: `PresentationSelfTest.testHeaderPanelLeftWidth` дополнен режимом supplier (500 px:
+  alpha 499>0, 500==0 на фоне и акцентной линии, правый край прозрачен); проверки палитры
+  (CARD_WIDTH 236, колонки, диапазон 170..220, narrow>360) остаются валидными. Итого 89 проверок
+  (22 Domain, 14 Data, 47 Presentation, 6 Guard). Документы: `AGENTS.md`, `README.md`, `BUILD.md`,
+  `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md` (MAC-18/MAC-19).
