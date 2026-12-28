@@ -94,6 +94,59 @@ public final class StandRenderViewState {
         return new ClickTarget(Kind.NONE, null, -1);
     }
 
+    /** Радиус поиска ближайшего знака вокруг клика в пикселях физического буфера: 8..24, ~min(w,h)/50. */
+    public static int signPickRadius(int width, int height) {
+        int m = Math.min(Math.max(1, width), Math.max(1, height));
+        return Math.max(8, Math.min(24, m / 50));
+    }
+
+    /**
+     * Id знака для клика: окна 2..45 и центральный знак 46..49 имеют приоритет; иначе ищется
+     * ближайший знак 46..49 в патче width×height в пределах radius (dx²+dy² ≤ radius²),
+     * при равном расстоянии — меньший id; если знак не найден или патч/координаты некорректны —
+     * возвращается centerId.
+     */
+    public static int nearbySignId(int centerId, int[] ids, int width, int height,
+                                   int centerX, int centerY, int radius) {
+        if (ids == null || width <= 0 || height <= 0 || radius < 0
+                || centerX < 0 || centerX >= width || centerY < 0 || centerY >= height
+                || ids.length < (long) width * height) {
+            return centerId;
+        }
+        if (centerId >= StandGeometry.ID_WINDOW_FIRST && centerId <= StandGeometry.ID_WINDOW_LAST) {
+            return centerId;
+        }
+        if (centerId >= StandGeometry.ID_SIGN_FIRST && centerId <= StandGeometry.ID_SIGN_LAST) {
+            return centerId;
+        }
+        long radiusSq = (long) radius * radius;
+        int x0 = (int) Math.max(0L, (long) centerX - radius);
+        int x1 = (int) Math.min(width - 1L, (long) centerX + radius);
+        int y0 = (int) Math.max(0L, (long) centerY - radius);
+        int y1 = (int) Math.min(height - 1L, (long) centerY + radius);
+        int found = centerId;
+        long best = Long.MAX_VALUE;
+        for (int y = y0; y <= y1; y++) {
+            int dy = y - centerY;
+            for (int x = x0; x <= x1; x++) {
+                int dx = x - centerX;
+                long distSq = (long) dx * dx + (long) dy * dy;
+                if (distSq > radiusSq) {
+                    continue;
+                }
+                int id = ids[y * width + x];
+                if (id < StandGeometry.ID_SIGN_FIRST || id > StandGeometry.ID_SIGN_LAST) {
+                    continue;
+                }
+                if (distSq < best || (distSq == best && id < found)) {
+                    best = distSq;
+                    found = id;
+                }
+            }
+        }
+        return found;
+    }
+
     /** Команда для кнопки в текущем состоянии; null для DOCK (док обрабатывает панель, а не движок). */
     public static StandCommand commandFor(StandControlButton button, StandRotationState state) {
         boolean rotating = state != null && state.rotating();

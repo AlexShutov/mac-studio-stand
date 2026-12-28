@@ -14,6 +14,7 @@ import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.StandLighting;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
+import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 
 /** Один кадр: тень → HDR-сцена → bloom → композит; ID-проход для кликов. Все методы — только в потоке GL. */
@@ -256,16 +257,35 @@ public final class StandSceneRenderer {
         readFrom(targets.idFbo, outIds);
     }
 
-    /** Какая часть видна в пикселе (x вправо, y вниз от верха кадра); 0 = фон. */
+    /**
+     * Какая часть видна в пикселе (x вправо, y вниз от верха кадра); 0 = фон.
+     * Окна и центральный знак имеют приоритет, иначе ищется ближайший знак в радиусе
+     * {@link StandRenderViewState#signPickRadius(int, int)} вокруг клика.
+     */
     public int pick(int x, int y) {
         drawIdPass();
         GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, targets.idFbo);
-        ByteBuffer one = BufferUtils.createByteBuffer(4);
-        int px = Math.max(0, Math.min(targets.width - 1, x));
-        int py = Math.max(0, Math.min(targets.height - 1, y));
-        GL11.glReadPixels(px, py, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, one);
+        int w = targets.width;
+        int h = targets.height;
+        int px = Math.max(0, Math.min(w - 1, x));
+        int py = Math.max(0, Math.min(h - 1, y));
+        int radius = StandRenderViewState.signPickRadius(w, h);
+        int x0 = Math.max(0, px - radius);
+        int y0 = Math.max(0, py - radius);
+        int x1 = Math.min(w - 1, px + radius);
+        int y1 = Math.min(h - 1, py + radius);
+        int rw = x1 - x0 + 1;
+        int rh = y1 - y0 + 1;
+        ByteBuffer buf = BufferUtils.createByteBuffer(rw * rh * 4);
+        GL11.glReadPixels(x0, y0, rw, rh, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
-        return one.get(0) & 0xFF;
+        int[] ids = new int[rw * rh];
+        for (int i = 0; i < ids.length; i++) {
+            ids[i] = buf.get(i * 4) & 0xFF;
+        }
+        int cx = px - x0;
+        int cy = py - y0;
+        return StandRenderViewState.nearbySignId(ids[cy * rw + cx], ids, rw, rh, cx, cy, radius);
     }
 
     public void dispose() {

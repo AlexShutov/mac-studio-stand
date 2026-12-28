@@ -132,6 +132,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
+        test("stand sign hit area: nearby sign within radius including glyph holes/around, windows/center sign priority", this::testStandSignHitArea);
         test("stand view state: wheel zoom keeps Windows notch step and precise trackpad fractions", this::testWheelZoom);
         test("ColorSlot keyboard: Backspace and Delete both remove a secondary slot, main slot has no remove", this::testSecondarySlotBackspaceRemove);
         test("ClickGesture: trackpad jitter within 4 px still clicks, larger move/outside/right button do not", this::testClickGesture);
@@ -3132,6 +3133,62 @@ public final class PresentationSelfTest extends TestSuite {
         for (int id : new int[] {0, 1, 46, 49, 50, -1}) {
             eq(-1, StandRenderViewState.windowNumber(id), "non-window id has no tile: " + id);
         }
+    }
+
+    private void testStandSignHitArea() {
+        int[] patch = new int[7 * 7];
+        patch[3 * 7 + 3] = 1;
+        patch[3 * 7 + 5] = 46;
+        eq(46, StandRenderViewState.nearbySignId(1, patch, 7, 7, 3, 3, 3),
+                "nearby sign within radius fills click on body");
+        int[] far = new int[9 * 9];
+        far[4 * 9 + 4] = 1;
+        far[4 * 9 + 8] = 46;
+        eq(1, StandRenderViewState.nearbySignId(1, far, 9, 9, 4, 4, 3),
+                "sign at distance 4 outside radius 3 is not picked");
+
+        int[] ring = new int[7 * 7];
+        ring[3 * 7 + 3] = 1;
+        for (int[] p : new int[][] {{3, 1}, {5, 3}, {3, 5}, {1, 3}, {1, 1}, {5, 1}, {1, 5}, {5, 5}}) {
+            ring[p[1] * 7 + p[0]] = 46;
+        }
+        eq(46, StandRenderViewState.nearbySignId(1, ring, 7, 7, 3, 3, 4),
+                "glyph hole inside ring of sign picks nearest sign");
+
+        int[] window = new int[5 * 5];
+        window[2 * 5 + 2] = 5;
+        window[2 * 5 + 3] = 46;
+        eq(5, StandRenderViewState.nearbySignId(5, window, 5, 5, 2, 2, 2),
+                "window center has priority over nearby sign");
+
+        int[] centerSign = new int[5 * 5];
+        centerSign[2 * 5 + 2] = 47;
+        centerSign[2 * 5 + 3] = 46;
+        eq(47, StandRenderViewState.nearbySignId(47, centerSign, 5, 5, 2, 2, 2),
+                "center sign has priority over nearby smaller sign");
+
+        int[] tie = new int[5 * 5];
+        tie[2 * 5 + 2] = 1;
+        tie[2 * 5 + 3] = 48;
+        tie[2 * 5 + 1] = 46;
+        eq(46, StandRenderViewState.nearbySignId(1, tie, 5, 5, 2, 2, 2),
+                "equal distance picks smaller sign id");
+
+        eq(1, StandRenderViewState.nearbySignId(1, patch, 7, 7, -1, 3, 3), "control x out of patch");
+        eq(1, StandRenderViewState.nearbySignId(1, patch, 7, 7, 3, 7, 3), "control y out of patch");
+        eq(1, StandRenderViewState.nearbySignId(1, patch, 0, 7, 0, 0, 3), "zero width returns center");
+        eq(1, StandRenderViewState.nearbySignId(1, new int[3], 3, 3, 0, 0, 2), "short patch returns center");
+        eq(1, StandRenderViewState.nearbySignId(1, null, 7, 7, 3, 3, 3), "null patch returns center");
+        int[] edge = new int[3 * 3];
+        edge[0] = 1;
+        edge[2 * 3 + 2] = 46;
+        eq(46, StandRenderViewState.nearbySignId(1, edge, 3, 3, 0, 0, 3),
+                "search skips coordinates outside patch");
+
+        eq(8, StandRenderViewState.signPickRadius(1210, 250), "sign radius 1210x250 is 8");
+        eq(12, StandRenderViewState.signPickRadius(800, 600), "sign radius 800x600 is 12");
+        eq(24, StandRenderViewState.signPickRadius(1600, 1600), "sign radius 1600x1600 is 24");
+        eq(8, StandRenderViewState.signPickRadius(1, 1), "sign radius tiny frame is 8");
     }
 
     private void testStandControlMapping() {
