@@ -133,6 +133,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("ColorPickerFrame: macOS startup bounds cover usable screen minus margins and respect minimum", this::testStartupBoundsMacOs);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
+        test("stand grab: first drag stops auto-rotation and orbits immediately", this::testStandGrabStopsRotation);
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
@@ -749,6 +750,15 @@ public final class PresentationSelfTest extends TestSuite {
         eq(new Point(384, 238), StandDockHost.centerOnScreen(first, window), "window centered on first screen");
         eq(new Point(100, 50), StandDockHost.centerOnScreen(new Rectangle(100, 50, 400, 300), window),
                 "window larger than screen pins to screen origin");
+    }
+
+    private void testStandGrabStopsRotation() {
+        StandRotationState rotating = new StandRotationState(true, true, 0f, 15f);
+        StandRotationState stopped = new StandRotationState(false, true, 0f, 15f);
+        check(StandRenderViewState.grabStopsRotation(rotating, false), "rotating and not stopped -> grab stops rotation");
+        check(!StandRenderViewState.grabStopsRotation(rotating, true), "already stopped -> no repeated stop");
+        check(!StandRenderViewState.grabStopsRotation(stopped, false), "stopped state -> no stop");
+        check(!StandRenderViewState.grabStopsRotation(null, false), "null state -> no stop");
     }
 
     private void testAssignmentWindowSelection() throws IOException {

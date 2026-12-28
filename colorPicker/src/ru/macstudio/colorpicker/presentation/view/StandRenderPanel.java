@@ -67,6 +67,7 @@ public final class StandRenderPanel extends JPanel {
 
     private boolean pressed;
     private boolean dragged;
+    private boolean dragStopped;
     private int pressX;
     private int pressY;
     private int lastX;
@@ -100,6 +101,7 @@ public final class StandRenderPanel extends JPanel {
                 if (e.getButton() == MouseEvent.BUTTON1 && engine != null) {
                     pressed = true;
                     dragged = false;
+                    dragStopped = false;
                     pressX = e.getX();
                     pressY = e.getY();
                     lastX = pressX;
@@ -131,7 +133,7 @@ public final class StandRenderPanel extends JPanel {
         addMouseMotionListener(new MouseMotionAdapter() {
             @Override
             public void mouseDragged(MouseEvent e) {
-                if (!pressed || engine == null || rotationState.rotating()) {
+                if (!pressed || engine == null) {
                     return;
                 }
                 int dx = e.getX() - lastX;
@@ -140,6 +142,10 @@ public final class StandRenderPanel extends JPanel {
                     return;
                 }
                 dragged = true;
+                if (StandRenderViewState.grabStopsRotation(rotationState, dragStopped)) {
+                    dragStopped = true;
+                    engine.send(new StandCommand.Stop());
+                }
                 if (e.isShiftDown()) {
                     engine.send(new StandCommand.Manipulate(0f, 0f, 0f, -dx, dy, 0f));
                 } else {

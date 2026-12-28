@@ -141,6 +141,11 @@ public final class StandRenderViewState {
         return new StandCommand.Orbit(-dx * 0.5f, dy * 0.3f);
     }
 
+    /** Захват мышью во вращении: первый шаг драга останавливает авто-вращение и переводит в ручной орбитинг. */
+    public static boolean grabStopsRotation(StandRotationState state, boolean alreadyStopped) {
+        return !alreadyStopped && state != null && state.rotating();
+    }
+
     private static int argb(AppColor color) {
         return color == null ? 0 : 0xFF000000 | (color.r << 16) | (color.g << 8) | color.b;
     }
