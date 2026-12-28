@@ -87,8 +87,12 @@ import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
 import ru.macstudio.colorpicker.presentation.render.StandShaders;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
+import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.AppIconFactory;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
+import ru.macstudio.colorpicker.presentation.view.BrandMark;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.CardWindowHost;
 import ru.macstudio.colorpicker.presentation.view.DockedColumnsLayout;
@@ -186,6 +190,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("ui theme facade: WB fallback, apply/FlatLaf functions, tokens/HTML/pixels, missing key ThemeException", this::testUiThemeFacadeAndThemeApply);
         test("SceneTheme parse defaults/dark/WB/invalid, shader uniforms replace old constants, renderer/panel/host API", this::testSceneThemeAndShaders);
         test("ThemeController priority/refusals/switch/poster plus CLI --theme parsing, stdout/stderr empty", this::testThemeControllerCliAndPoster);
+        test("theme refresh: recursive ThemeRefresh updates pixels/HTML/tooltips/buttons, icon theme swap and vector fallback",
+                this::testThemeRefreshRuntimeAndIcon);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -2014,6 +2020,203 @@ public final class PresentationSelfTest extends TestSuite {
         } finally {
             UiTheme.apply(wb);
         }
+    }
+
+    private static final class ThemeProbe extends JComponent implements ThemeAware {
+        int calls;
+
+        @Override
+        public void applyTheme() {
+            calls++;
+        }
+    }
+
+    private static ThemeModel syntheticTheme(ThemeModel base, String id, String name) {
+        Map<String, String> synMap = new LinkedHashMap<>(base.properties());
+        synMap.put("@bgDeep", "#102030");
+        synMap.put("@bg", "#204060");
+        synMap.put("@surface", "darken(@bg, 10%)");
+        synMap.put("@surfaceRaised", "lighten(@bgDeep, 20%)");
+        synMap.put("@surfaceHover", "#305070");
+        synMap.put("@fieldBg", "#0A0B0C");
+        synMap.put("@border", "#334455");
+        synMap.put("@borderLight", "#445566");
+        synMap.put("@text", "#AABBCC");
+        synMap.put("@textSoft", "#BBCBDD");
+        synMap.put("@textMuted", "#112233");
+        synMap.put("@pink", "#123456");
+        synMap.put("@coral", "#FFAA11");
+        synMap.put("@cyan", "#ABCDEF");
+        synMap.put("@ice", "#778899");
+        synMap.put("@purple", "#654321");
+        synMap.put("@purpleDark", "#221100");
+        synMap.put("@graphite", "#555555");
+        synMap.put("@channelRed", "#AA0000");
+        synMap.put("@channelGreen", "#00AA00");
+        synMap.put("@channelBlue", "#0000AA");
+        synMap.put("@lavender", "#987654");
+        synMap.put("@cardTop", "#223344");
+        synMap.put("@slotNeutral", "#445566");
+        synMap.put("@onColorDark", "#010101");
+        synMap.put("@onColorLight", "#FAFAFA");
+        synMap.put("@onAccent", "#010203");
+        synMap.put("MacStudio.iconResource", "/assets/app_icon.png");
+        return new ThemeModel(id, name, synMap);
+    }
+
+    private void testThemeRefreshRuntimeAndIcon() throws IOException {
+        ThemeModel wb = loadThemeResource("wildberries");
+        ThemeModel dark = loadThemeResource("dark");
+        ThemeModel synthetic = syntheticTheme(wb, "synthetic-refresh", "Synthetic Refresh");
+        Harness h = fresh();
+        try {
+            UiTheme.apply(wb);
+            JPanel root = new JPanel();
+            root.setLayout(null);
+            root.setSize(1200, 700);
+            HeaderPanel header = new HeaderPanel();
+            header.setSize(810, 78);
+            CardPanel card = new CardPanel(new BorderLayout());
+            card.setSize(300, 120);
+            AccentButton accent = new AccentButton("Кнопка", UiTheme::purple, UiTheme::pink);
+            accent.setSize(220, 40);
+            RoundButton round = new RoundButton("Очистить список", UiTheme::coral, true);
+            round.setSize(140, 28);
+            PillLabel pill = new PillLabel("Цикл: 3 цвета", UiTheme::cyan, UiTheme::ice);
+            pill.setSize(pill.getPreferredSize());
+            ColorSlot slot = ColorSlot.empty(() -> { }, () -> { }, () -> { });
+            slot.setSize(ColorSlot.SMALL_W, ColorSlot.SMALL_H);
+            StatusBarPanel status = new StatusBarPanel();
+            status.setSize(600, 30);
+            status.showStatus(StatusMessage.ok("Проверка темы"));
+            status.showCycle(false, 3);
+            ColorPickerController c = h.controller;
+            c.onPickerColorChanged(AppColor.rgb(241, 17, 191), 321f, 93f, 95f);
+            c.onAddCurrentClicked();
+            AssignmentCard assignment = new AssignmentCard(c.viewModel());
+            int ah = assignment.preferredHeightForWidth(792);
+            assignment.setSize(792, ah);
+            BrandMark mark = new BrandMark();
+            mark.setSize(46, 46);
+            ThemeProbe probe = new ThemeProbe();
+            probe.setSize(10, 10);
+            JPanel nested = new JPanel();
+            nested.setLayout(null);
+            nested.setSize(20, 20);
+            nested.add(probe);
+            root.add(header);
+            root.add(card);
+            root.add(accent);
+            root.add(round);
+            root.add(pill);
+            root.add(slot);
+            root.add(status);
+            root.add(assignment);
+            root.add(mark);
+            root.add(nested);
+            layoutTree(root);
+
+            ThemeRefresh.apply(null);
+            ThemeRefresh.apply(root);
+            eq(1, probe.calls, "ThemeRefresh walks nested containers once");
+            check(ThemeAware.class.isInstance(pill), "PillLabel participates in ThemeRefresh");
+            check(ThemeAware.class.isInstance(accent) && ThemeAware.class.isInstance(round),
+                    "buttons participate in ThemeRefresh");
+            BufferedImage headerWb = render(header);
+            BufferedImage cardWb = render(card);
+            BufferedImage accentWb = render(accent);
+            BufferedImage roundWb = render(round);
+            BufferedImage pillWb = render(pill);
+            BufferedImage slotWb = render(slot);
+            BufferedImage assignmentWb = render(assignment);
+            BufferedImage markWb = render(mark);
+            BufferedImage iconWb = AppIconFactory.createAppIcon(64);
+            check(labelContains(header, "#E313BF"), "HeaderPanel HTML uses WB pink hex");
+            check(slot.getToolTipText() != null && slot.getToolTipText().contains("#A98EC4"),
+                    "ColorSlot tooltip uses WB textMuted hex");
+            eqColor(rgbInt(UiTheme.cyan()), status.getComponent(0).getForeground(),
+                    "status OK color WB cyan before refresh");
+
+            UiTheme.apply(synthetic);
+            ThemeRefresh.apply(root);
+            eq(2, probe.calls, "second ThemeRefresh visits nested ThemeAware again");
+            check(labelContains(header, "#123456"), "HeaderPanel HTML updated to synthetic pink hex after ThemeRefresh");
+            check(slot.getToolTipText() != null && slot.getToolTipText().contains("#112233"),
+                    "ColorSlot tooltip updated to synthetic textMuted hex after ThemeRefresh");
+            eqColor(0x010203, accent.getForeground(), "AccentButton cached foreground follows onAccent token");
+            eqColor(0xBBCBDD, round.getForeground(), "RoundButton cached foreground follows textSoft token");
+            eqColor(rgbInt(UiTheme.cyan()), status.getComponent(0).getForeground(),
+                    "status OK color follows synthetic cyan after ThemeRefresh");
+            eqColor(rgbInt(UiTheme.cyan()), status.getComponent(1).getForeground(),
+                    "status cycle color follows synthetic cyan after ThemeRefresh");
+            BufferedImage headerSyn = render(header);
+            BufferedImage cardSyn = render(card);
+            BufferedImage accentSyn = render(accent);
+            BufferedImage roundSyn = render(round);
+            BufferedImage pillSyn = render(pill);
+            BufferedImage slotSyn = render(slot);
+            BufferedImage assignmentSyn = render(assignment);
+            BufferedImage markSyn = render(mark);
+            check(pixelDiff(headerSyn, headerWb) > 50, "ThemeRefresh changes HeaderPanel pixels");
+            check(pixelDiff(cardSyn, cardWb) > 50, "ThemeRefresh changes CardPanel pixels");
+            check(pixelDiff(accentSyn, accentWb) > 30, "ThemeRefresh changes AccentButton pixels");
+            check(pixelDiff(roundSyn, roundWb) > 20, "ThemeRefresh changes RoundButton pixels");
+            check(pixelDiff(pillSyn, pillWb) > 10, "ThemeRefresh changes PillLabel pixels");
+            check(pixelDiff(slotSyn, slotWb) > 10, "ThemeRefresh changes ColorSlot pixels");
+            check(pixelDiff(assignmentSyn, assignmentWb) > 50, "ThemeRefresh changes AssignmentCard pixels");
+            check(pixelDiff(markSyn, markWb) > 10, "ThemeRefresh regenerates BrandMark icon cache");
+
+            UiTheme.apply(dark);
+            BufferedImage iconDark = AppIconFactory.createAppIcon(64);
+            check(pixelDiff(iconWb, iconDark) > 50, "WB and dark theme icons differ");
+            ThemeRefresh.apply(root);
+            BufferedImage markDark = render(mark);
+            check(pixelDiff(markDark, markWb) > 10, "BrandMark changes icon after dark theme refresh");
+            eq("/assets/app_icon.png", UiTheme.iconResource(), "dark iconResource");
+
+            Map<String, String> missMap = new LinkedHashMap<>(wb.properties());
+            missMap.put("MacStudio.iconResource", "/assets/no_such_icon_resource.png");
+            missMap.put("@pink", "#123456");
+            missMap.put("@purple", "#654321");
+            missMap.put("@cyan", "#ABCDEF");
+            missMap.put("@ice", "#778899");
+            missMap.put("@coral", "#FFAA11");
+            missMap.put("@onAccent", "#010203");
+            ThemeModel missingIcon = new ThemeModel("missingicon", "Missing Icon", missMap);
+            UiTheme.apply(missingIcon);
+            eq("/assets/no_such_icon_resource.png", UiTheme.iconResource(), "missing iconResource kept as token");
+            BufferedImage vectorA = AppIconFactory.createAppIcon(64);
+            eq(64, vectorA.getWidth(), "vector fallback width 64");
+            eq(64, vectorA.getHeight(), "vector fallback height 64");
+            missMap.put("@pink", "#ABCDEF");
+            missMap.put("@purple", "#123456");
+            missMap.put("@cyan", "#654321");
+            missMap.put("@ice", "#FFAA11");
+            missMap.put("@coral", "#112233");
+            UiTheme.apply(new ThemeModel("missingicon2", "Missing Icon 2", missMap));
+            BufferedImage vectorB = AppIconFactory.createAppIcon(64);
+            check(pixelDiff(vectorA, vectorB) > 50, "vector fallback icon uses current theme tokens");
+            check(pixelDiff(vectorA, iconWb) > 30, "vector fallback differs from raster WB icon");
+
+            UiTheme.applyFallback();
+            check(UiTheme.iconResource() == null, "fallback has no icon resource");
+            BufferedImage fallbackIcon = AppIconFactory.createAppIcon(64);
+            eq(64, fallbackIcon.getWidth(), "fallback vector icon width 64");
+        } finally {
+            deleteTree(tmpDir(h));
+            UiTheme.apply(wb);
+        }
+    }
+
+    private static boolean labelContains(Container root, String fragment) {
+        List<javax.swing.JLabel> labels = new ArrayList<>();
+        collectComponents(root, javax.swing.JLabel.class, labels);
+        for (javax.swing.JLabel label : labels) {
+            if (label.getText() != null && label.getText().contains(fragment)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static final class FakeRepo implements ThemeRepository {

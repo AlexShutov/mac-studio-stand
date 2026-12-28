@@ -14,6 +14,7 @@ import javax.swing.JPanel;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
@@ -27,7 +28,7 @@ import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
  * ColorPicker, поэтому меняется тот же текущий редактируемый слот, что и у прямоугольного/hex-
  * пикеров; пресеты палитры неизменяемы.
  */
-public final class PaletteCard extends CardPanel implements ColorPicker {
+public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAware {
 
     private static final int COLUMNS = 3;
     private static final int SWATCH_W = PaletteSwatch.WIDTH;

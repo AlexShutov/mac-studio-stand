@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.view.component;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -12,7 +13,7 @@ import java.awt.Graphics2D;
 import java.awt.Graphics;
 import java.util.function.Supplier;
 
-public final class AccentButton extends JButton {
+public final class AccentButton extends JButton implements ThemeAware {
     private final Supplier<Color> c1;
     private final Supplier<Color> c2;
 
@@ -29,6 +30,12 @@ public final class AccentButton extends JButton {
         setBorder(BorderFactory.createEmptyBorder(8, 16, 8, 16));
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setRolloverEnabled(true);
+    }
+
+    /** Переустановка кэшированного цвета текста кнопки под текущий токен onAccent. */
+    public void applyTheme() {
+        setForeground(UiTheme.onAccent());
+        repaint();
     }
 
     @Override

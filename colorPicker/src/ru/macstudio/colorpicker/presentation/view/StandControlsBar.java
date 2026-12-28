@@ -12,10 +12,11 @@ import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /** Панель кнопок поверх кадра: «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать», время кадра. */
-public final class StandControlsBar extends JPanel {
+public final class StandControlsBar extends JPanel implements ThemeAware {
     private final JButton toggle = new JButton("Остановить");
     private final JButton left = new JButton("Влево");
     private final JButton right = new JButton("Вправо");

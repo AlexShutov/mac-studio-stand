@@ -18,10 +18,11 @@ import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /** Шапка окна: градиентный фон с акцентной линией, логотип и заголовок приложения. */
-public final class HeaderPanel extends JPanel {
+public final class HeaderPanel extends JPanel implements ThemeAware {
 
     private final JPanel brand;
     private final BrandMark brandMark;

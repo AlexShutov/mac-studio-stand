@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.view.component;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import javax.swing.JComponent;
 import java.awt.BasicStroke;
@@ -11,7 +12,7 @@ import java.awt.Graphics2D;
 import java.awt.Graphics;
 import java.util.function.Supplier;
 
-public final class PillLabel extends JComponent {
+public final class PillLabel extends JComponent implements ThemeAware {
     private String text;
     private Supplier<Color> accent;
     private Supplier<Color> textColor;

@@ -15,6 +15,7 @@ import java.util.function.Consumer;
 import javax.swing.JDialog;
 import javax.swing.JPanel;
 import javax.swing.OverlayLayout;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import ru.macstudio.colorpicker.domain.model.DockState;
@@ -31,6 +32,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kin
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pick;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
+import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 
 /**
  * Панель визуализации в левой половине главного окна: рендер с кнопками либо (когда панель отстыкована)
@@ -104,6 +106,7 @@ public final class StandDockHost extends JPanel {
         window = new JDialog(owner, "Mac Studio · Визуализация", false);
         window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         window.setMinimumSize(new Dimension(480, 360));
+        window.setIconImages(AppIconFactory.createWindowIcons());
         window.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -126,6 +129,20 @@ public final class StandDockHost extends JPanel {
         if (controls != null) {
             controls.applyTheme();
         }
+        repaint();
+    }
+
+    /** Явное обновление темы 3D и отсоединённого окна визуализации (UI-дерево и иконка). */
+    public void applyThemeAndRefresh(SceneTheme theme) {
+        applyTheme(theme);
+        if (window != null) {
+            SwingUtilities.updateComponentTreeUI(window);
+            ThemeRefresh.apply(window.getContentPane());
+            window.setIconImages(AppIconFactory.createWindowIcons());
+            window.revalidate();
+            window.repaint();
+        }
+        revalidate();
         repaint();
     }
 

@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.view.component;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import javax.swing.JPanel;
 import java.awt.Color;
@@ -8,7 +9,7 @@ import java.awt.Graphics2D;
 import java.awt.Graphics;
 import java.awt.LayoutManager;
 
-public class CardPanel extends JPanel {
+public class CardPanel extends JPanel implements ThemeAware {
     private final int radius;
     private Color fillOverride;
     private Color borderOverride;
@@ -30,6 +31,11 @@ public class CardPanel extends JPanel {
 
     public void setBorderColor(Color border) {
         this.borderOverride = border;
+        repaint();
+    }
+
+    @Override
+    public void applyTheme() {
         repaint();
     }
 

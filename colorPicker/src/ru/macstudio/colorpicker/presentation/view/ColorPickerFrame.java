@@ -18,7 +18,9 @@ import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
+import java.util.function.Consumer;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.WindowBounds;
@@ -30,7 +32,9 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
+import ru.macstudio.colorpicker.domain.model.ThemeModel;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
+import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 
@@ -82,6 +86,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private Rectangle dockedWindowBounds;
     private Rectangle dockedDefaultBounds;
     private final ThemeController themeController;
+    private Consumer<ThemeModel> themeListener;
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository, Runnable onClosed) {
         this(controller, geometry, dockRepository, onClosed, null, null);
@@ -109,6 +114,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosed(WindowEvent e) {
+                if (themeController != null && themeListener != null) {
+                    themeController.removeListener(themeListener);
+                }
                 persistScreenId();
                 boundsSaveTimer.stop();
                 persistWindowBounds();
@@ -133,8 +141,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 }
             }
         });
-        setIconImages(List.of(AppIconFactory.createAppIcon(64), AppIconFactory.createAppIcon(256),
-                AppIconFactory.createAppIcon(1024)));
+        setIconImages(AppIconFactory.createWindowIcons());
 
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(UiTheme.bgDeep());
@@ -285,6 +292,43 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         });
         updateResponsiveLayout(false);
         startupPhase = false;
+        if (themeController != null) {
+            themeListener = model -> applyThemeAndRefresh();
+            themeController.addListener(themeListener);
+        }
+    }
+
+    /** Обновление темы в рантайме: UI-деревья окна и owned-окон, кэшированные цвета, иконки, 3D. */
+    public void applyThemeAndRefresh() {
+        SceneTheme scene = themeController == null ? SceneTheme.defaults() : themeController.currentSceneTheme();
+        SwingUtilities.updateComponentTreeUI(this);
+        if (rootPanel != null) {
+            rootPanel.setBackground(UiTheme.bgDeep());
+        }
+        centerPanel.setBackground(UiTheme.bgDeep());
+        leftColumn.setBackground(UiTheme.bgDeep());
+        standPane.setBackground(UiTheme.bgDeep());
+        tablesPane.setBackground(UiTheme.bgDeep());
+        ThemeRefresh.apply(rootPanel);
+        if (colorDetailHost != null) {
+            colorDetailHost.applyThemeAndRefresh();
+        }
+        if (paletteWindowHost != null) {
+            paletteWindowHost.applyThemeAndRefresh();
+        }
+        if (assignmentWindowHost != null) {
+            assignmentWindowHost.applyThemeAndRefresh();
+        }
+        if (standDockHost != null) {
+            standDockHost.applyThemeAndRefresh(scene);
+        }
+        setIconImages(AppIconFactory.createWindowIcons());
+        if (rootPanel != null) {
+            rootPanel.revalidate();
+            rootPanel.repaint();
+        }
+        updateResponsiveLayout(true);
+        repaint();
     }
 
     /** Полная высота пристыкованного контента: шапка слева над визуализацией, таблицы справа сверху. */

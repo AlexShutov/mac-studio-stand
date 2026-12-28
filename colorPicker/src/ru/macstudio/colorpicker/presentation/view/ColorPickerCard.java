@@ -29,6 +29,7 @@ import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
@@ -43,7 +44,7 @@ import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
  * справа превью редактируемого слота, поля HEX/RGB/HSV и кнопка «Добавить в список».
  * Единый HSV-снимок контроллера передаётся обоим пикерам; события обоих идут в один колбэк.
  */
-public final class ColorPickerCard extends CardPanel {
+public final class ColorPickerCard extends CardPanel implements ThemeAware {
 
     private final ColorPickerController controller;
     private final List<ColorPicker> pickers = new ArrayList<>();

@@ -10,10 +10,11 @@ import javax.swing.JPanel;
 
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /** Нижняя строка статуса: слева сообщение (цвет по уровню), справа сводка цикла. */
-public final class StatusBarPanel extends JPanel {
+public final class StatusBarPanel extends JPanel implements ThemeAware {
 
     private final JLabel statusLabel;
     private final JLabel statusCycleLabel;

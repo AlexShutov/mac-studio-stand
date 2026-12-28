@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.view.component;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -12,7 +13,7 @@ import java.awt.Graphics2D;
 import java.awt.Graphics;
 import java.util.function.Supplier;
 
-public final class RoundButton extends JButton {
+public final class RoundButton extends JButton implements ThemeAware {
     private final Supplier<Color> accent;
     private final boolean textButton;
 
@@ -33,6 +34,12 @@ public final class RoundButton extends JButton {
         } else {
             setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
         }
+    }
+
+    /** Переустановка кэшированного цвета текста кнопки под текущий токен textSoft. */
+    public void applyTheme() {
+        setForeground(UiTheme.textSoft());
+        repaint();
     }
 
     @Override

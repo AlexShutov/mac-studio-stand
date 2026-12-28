@@ -15,8 +15,10 @@ import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
+import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 
 /**
  * Независимое немодальное окно одной карточки таблиц (Цвет, Палитра проекта, Назначение):
@@ -61,6 +63,7 @@ public final class CardWindowHost {
             window = new JDialog(owner, this.title, false);
             window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
             window.setResizable(false);
+            window.setIconImages(AppIconFactory.createWindowIcons());
             window.setContentPane(content);
             window.addWindowListener(new WindowAdapter() {
                 @Override
@@ -92,6 +95,23 @@ public final class CardWindowHost {
 
     public JComponent card() {
         return card;
+    }
+
+    /** Обновление UI-дерева, кэшированных цветов карточки и иконки окна под текущую тему. */
+    public void applyThemeAndRefresh() {
+        if (window != null) {
+            SwingUtilities.updateComponentTreeUI(window);
+            window.setIconImages(AppIconFactory.createWindowIcons());
+        } else {
+            SwingUtilities.updateComponentTreeUI(content);
+        }
+        ThemeRefresh.apply(content);
+        if (window != null) {
+            window.revalidate();
+            window.repaint();
+        }
+        content.revalidate();
+        content.repaint();
     }
 
     /** Панель содержимого окна: поля 12 px и карточка ровно 792 px (для тестов и GUI-смоука). */

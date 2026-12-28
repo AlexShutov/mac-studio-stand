@@ -22,6 +22,7 @@ import javax.swing.KeyStroke;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /**
@@ -31,7 +32,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * ICE-обводкой, hover, split pending-состояние пустого слота) и механизмы выбора:
  * ЛКМ, Enter/Space, Esc, ПКМ-меню перемещения/удаления для второстепенных слотов.
  */
-public final class ColorSlot extends JComponent {
+public final class ColorSlot extends JComponent implements ThemeAware {
 
     public enum Kind { MAIN, SECONDARY, EMPTY }
 

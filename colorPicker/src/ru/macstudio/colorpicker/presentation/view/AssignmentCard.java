@@ -22,6 +22,7 @@ import javax.swing.JPanel;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.CornerLabel;
@@ -32,7 +33,7 @@ import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
  * Карточка «Назначение цветов окнам 1–44»: плитки 4 групп по 11 окон и сводка цикла.
  * Обновляется из снимка контроллера при каждом изменении цикла.
  */
-public final class AssignmentCard extends CardPanel {
+public final class AssignmentCard extends CardPanel implements ThemeAware {
 
     private final JLabel title;
     private final PillLabel cyclePill;

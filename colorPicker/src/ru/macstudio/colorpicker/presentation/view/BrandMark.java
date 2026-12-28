@@ -8,10 +8,11 @@ import java.awt.image.BufferedImage;
 
 import javax.swing.JComponent;
 
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /** Логотип приложения в шапке: студия с нижней подсветкой из ассета иконки (без фона). */
-public final class BrandMark extends JComponent {
+public final class BrandMark extends JComponent implements ThemeAware {
     private static final int ICON_RENDER_SIZE = 256;
     private BufferedImage icon = AppIconFactory.createAppIcon(ICON_RENDER_SIZE);
 

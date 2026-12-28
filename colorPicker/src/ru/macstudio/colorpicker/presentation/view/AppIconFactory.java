@@ -4,9 +4,11 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.net.URL;
+import java.util.List;
 
 import javax.imageio.ImageIO;
 
@@ -14,14 +16,17 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.PaintUtils;
 
 /**
- * Значок приложения: растровый ассет студии с нижней подсветкой без фона
- * ({@code assets/app_icon.png}, 1024×1024, прозрачные поля как у иконок macOS/Windows).
- * Векторный градиент с четырьмя «окнами» остаётся запасным вариантом, если ассет недоступен.
+ * Значок приложения: необязательный растровый ресурс темы {@code MacStudio.iconResource}
+ * (dark → /assets/app_icon.png, wildberries → /assets/app_icon_wb.png). При отсутствии или
+ * ошибке ресурса — векторная иконка из текущих токенов pink/purple/cyan/ice/onAccent.
  */
 public final class AppIconFactory {
-    private static final String ICON_RESOURCE = "/assets/app_icon.png";
-
     private AppIconFactory() {
+    }
+
+    /** Набор иконок окон приложения из текущей темы. */
+    public static List<Image> createWindowIcons() {
+        return List.of(createAppIcon(64), createAppIcon(256), createAppIcon(1024));
     }
 
     public static BufferedImage createAppIcon() {
@@ -31,7 +36,8 @@ public final class AppIconFactory {
     /** Значок заданного размера из растрового ассета (или запасной векторной геометрии). */
     public static BufferedImage createAppIcon(int size) {
         int s = size <= 0 ? 64 : size;
-        BufferedImage master = loadRasterIcon();
+        String resource = UiTheme.iconResource();
+        BufferedImage master = resource == null ? null : loadRasterIcon(resource);
         if (master == null) {
             return createVectorIcon(s);
         }
@@ -45,9 +51,9 @@ public final class AppIconFactory {
         return img;
     }
 
-    private static BufferedImage loadRasterIcon() {
+    private static BufferedImage loadRasterIcon(String resource) {
         try {
-            URL url = AppIconFactory.class.getResource(ICON_RESOURCE);
+            URL url = AppIconFactory.class.getResource(resource);
             if (url == null) {
                 return null;
             }

@@ -19,6 +19,7 @@ import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
+import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.CapacityOrientationStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
@@ -37,7 +38,7 @@ import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
  * цветную (коммит) и правую серую (отмена) половины. Карточка растягивается по ширине
  * правой колонки и имеет высоту по содержимому (wrap_content).
  */
-public final class SelectedColorsCard extends CardPanel {
+public final class SelectedColorsCard extends CardPanel implements ThemeAware {
 
     private final ColorPickerController controller;
     private final MainColorsContainer mainColors;
