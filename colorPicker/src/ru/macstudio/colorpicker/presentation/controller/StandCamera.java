@@ -117,6 +117,18 @@ public final class StandCamera {
         return (float) Math.max(sphere * 1.05f, Math.max(vertical, horizontal));
     }
 
+    /**
+     * Дистанция фиксированного пиксельного масштаба относительно опорного кадра: модель занимает
+     * одинаковое число пикселей независимо от размера кадра. Пиксельный масштаб ∝ height / distance.
+     */
+    public static float fixedScaleDistance(float[] min, float[] max, float fovYDeg, int height,
+                                           int referenceWidth, int referenceHeight) {
+        float refAspect = (float) referenceWidth / (float) Math.max(1, referenceHeight);
+        float baseReference = fitDistance(min, max, fovYDeg, refAspect);
+        float heightScale = (float) Math.max(1, height) / (float) Math.max(1, referenceHeight);
+        return baseReference * heightScale;
+    }
+
     /** Радиус описанной сферы габарита вокруг его центра: половина диагонали коробки. */
     public static float radius(float[] min, float[] max) {
         float dx = max[0] - min[0];

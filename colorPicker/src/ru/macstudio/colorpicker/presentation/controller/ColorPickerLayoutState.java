@@ -12,8 +12,10 @@ public final class ColorPickerLayoutState {
     public static final int TABLES_GAP = 4;
     public static final int TABLES_FULL_WIDTH = 792;
     public static final int TABLES_MIN_WIDTH = 330;
-    public static final int VIEW_MIN = 189;
-    public static final int DOCKED_MIN_WIDTH = 569;
+    public static final int VIEW_MIN_WIDTH = 490;
+    public static final int VIEW_MIN_HEIGHT = 466;
+    public static final int DOCKED_MIN_WIDTH = CELL_INSET + VIEW_MIN_WIDTH + HALF_GAP
+            + TABLES_MIN_WIDTH + CELL_INSET;
     public static final int COMPACT_MIN_WIDTH = 366;
     public static final int COLOR_FULL_MIN = 792;
     public static final int COLOR_NO_DETAILS_MIN = 570;
@@ -61,20 +63,22 @@ public final class ColorPickerLayoutState {
             return new Widths(0, tables, tables, 0);
         }
         int w = Math.max(DOCKED_MIN_WIDTH, contentW);
+        int tablesFullCell = TABLES_FULL_WIDTH + CELL_INSET;
+        int viewCellMin = CELL_INSET + VIEW_MIN_WIDTH;
         int leftCell;
         int rightCell;
-        if (w >= 1634) {
+        if (w >= 2 * tablesFullCell + HALF_GAP) {
             leftCell = (w - HALF_GAP) / 2;
             rightCell = w - HALF_GAP - leftCell;
-        } else if (w >= 1031) {
-            leftCell = w - HALF_GAP - 810;
-            rightCell = 810;
+        } else if (w >= viewCellMin + HALF_GAP + tablesFullCell) {
+            leftCell = w - HALF_GAP - tablesFullCell;
+            rightCell = tablesFullCell;
         } else {
-            leftCell = 207;
+            leftCell = viewCellMin;
             rightCell = w - HALF_GAP - leftCell;
         }
         int tables = Math.max(TABLES_MIN_WIDTH, rightCell - CELL_INSET);
-        int view = Math.max(VIEW_MIN, leftCell - CELL_INSET);
+        int view = Math.max(VIEW_MIN_WIDTH, leftCell - CELL_INSET);
         return new Widths(leftCell, rightCell, tables, view);
     }
 
@@ -132,13 +136,13 @@ public final class ColorPickerLayoutState {
         }
 
         int requiredContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(visibleH, in.headerH() + VIEW_MIN)
+                ? in.statusH() + VERTICAL_INSET + Math.max(visibleH, in.headerH() + VIEW_MIN_HEIGHT)
                 : in.headerH() + VERTICAL_INSET + visibleH + in.statusH();
         int requiredFullContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(fullH, in.headerH() + VIEW_MIN)
+                ? in.statusH() + VERTICAL_INSET + Math.max(fullH, in.headerH() + VIEW_MIN_HEIGHT)
                 : in.headerH() + VERTICAL_INSET + fullH + in.statusH();
         int minContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(floorH, in.headerH() + VIEW_MIN)
+                ? in.statusH() + VERTICAL_INSET + Math.max(floorH, in.headerH() + VIEW_MIN_HEIGHT)
                 : in.headerH() + VERTICAL_INSET + floorH + in.statusH();
         int minContentW = in.docked() ? DOCKED_MIN_WIDTH : COMPACT_MIN_WIDTH;
 

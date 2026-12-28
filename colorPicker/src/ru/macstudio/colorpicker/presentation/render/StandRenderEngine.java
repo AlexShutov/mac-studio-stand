@@ -16,6 +16,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.sun.jna.Function;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
@@ -56,15 +57,22 @@ public final class StandRenderEngine {
     private boolean flip;
     private volatile long macAwtDelegate;
     private SceneTheme theme;
+    private final boolean fixedViewScale;
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener) {
-        this(geometry, listener, SceneTheme.defaults());
+        this(geometry, listener, SceneTheme.defaults(), false);
     }
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener, SceneTheme theme) {
+        this(geometry, listener, theme, false);
+    }
+
+    public StandRenderEngine(StandGeometry geometry, StandEngineListener listener, SceneTheme theme,
+                             boolean fixedViewScale) {
         this.geometry = Objects.requireNonNull(geometry, "geometry");
         this.listener = Objects.requireNonNull(listener, "listener");
         this.theme = theme == null ? SceneTheme.defaults() : theme;
+        this.fixedViewScale = fixedViewScale;
     }
 
     /** Запускает поток GL (демон). */
@@ -183,6 +191,10 @@ public final class StandRenderEngine {
             Gdx.app.setApplicationLogger(new StandEngineLogger(listener));
             GL11.glDisable(GL11.GL_CULL_FACE);
             renderer = new StandSceneRenderer(geometry, theme);
+            if (fixedViewScale) {
+                renderer.setViewScaleReference(ColorPickerLayoutState.VIEW_MIN_WIDTH,
+                        ColorPickerLayoutState.VIEW_MIN_HEIGHT);
+            }
             renderer.setBloomEnabled(bloomEnabled);
             if (macAwtDelegate != 0) {
                 final long delegate = macAwtDelegate;

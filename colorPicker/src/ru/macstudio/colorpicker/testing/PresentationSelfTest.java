@@ -169,6 +169,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
+        test("stand: fixed pixel scale keeps model size/isotropy across frame sizes relative to 490x466",
+                this::testStandFixedPixelScale);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
         test("stand sign hit area: nearby sign within radius including glyph holes/around, windows/center sign priority", this::testStandSignHitArea);
@@ -183,7 +185,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("ColorPickerCard modes: FULL/NO_DETAILS/HEX_ONLY sizes, visibility, clicks and round-trip", this::testPickerCardModes);
         test("fallback plaque: button composition, metrics, active, clicks, ellipsis and translucent paint", this::testFallbackButtons);
         test("card window host: fixed 792 card width, heights, toggle/setOpen idempotent and open callbacks", this::testCardWindowHost);
-        test("docked columns layout: policy widths, full preferred 1634 and min 569; stand panel min side 189", this::testDockedColumnsAndStandMin);
+        test("docked columns layout: policy widths, full preferred 1634 and min 870; stand panel min 490x466", this::testDockedColumnsAndStandMin);
         test("responsive header and selected card header rows: 207/348/366/810 and narrow 330", this::testResponsiveHeaderAndSelectedCard);
         test("dialog card duplicates sync color/HSV/palette/assignment from view-model", this::testDialogCardSync);
         test("layout boundaries ±1 px: modes, fallback, buttons switch once; height threshold and growth in fallback", this::testLayoutBoundariesAndGrowth);
@@ -975,6 +977,9 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testLayoutStateWidthsFallbackButtons() {
+        eq(490, ColorPickerLayoutState.VIEW_MIN_WIDTH, "view min width 490");
+        eq(466, ColorPickerLayoutState.VIEW_MIN_HEIGHT, "view min height 466");
+        eq(870, ColorPickerLayoutState.DOCKED_MIN_WIDTH, "docked min width 870");
         ColorPickerLayoutState.Widths w1634 = ColorPickerLayoutState.widths(true, 1634);
         eq(810, w1634.leftCell(), "1634 left cell 810");
         eq(810, w1634.rightCell(), "1634 right cell 810");
@@ -983,32 +988,43 @@ public final class PresentationSelfTest extends TestSuite {
         ColorPickerLayoutState.Result r1634 = ColorPickerLayoutState.solve(input(true, 1634, 1200));
         eq(ColorPickerLayoutState.Mode.FULL, r1634.mode(), "1634 mode FULL");
         check(!r1634.fallback(), "1634 no fallback");
+        ColorPickerLayoutState.Widths w1332 = ColorPickerLayoutState.widths(true, 1332);
+        eq(508, w1332.leftCell(), "1332 left cell 508");
+        eq(810, w1332.rightCell(), "1332 right cell 810");
+        eq(792, w1332.tablesWidth(), "1332 tables 792");
+        eq(490, w1332.viewWidth(), "1332 view 490");
+        ColorPickerLayoutState.Result r1332 = ColorPickerLayoutState.solve(input(true, 1332, 1200));
+        eq(ColorPickerLayoutState.Mode.FULL, r1332.mode(), "1332 mode FULL");
+        check(!r1332.fallback(), "1332 no fallback");
+        ColorPickerLayoutState.Widths w1331 = ColorPickerLayoutState.widths(true, 1331);
+        eq(508, w1331.leftCell(), "1331 left cell 508");
+        eq(809, w1331.rightCell(), "1331 right cell 809");
+        eq(791, w1331.tablesWidth(), "1331 tables 791");
+        eq(490, w1331.viewWidth(), "1331 view 490");
+        ColorPickerLayoutState.Result r1331 = ColorPickerLayoutState.solve(input(true, 1331, 1200));
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, r1331.mode(), "1331 mode NO_DETAILS");
+        check(r1331.fallback(), "1331 fallback true");
+        eq(3, r1331.buttons().count(), "1331 three buttons");
         ColorPickerLayoutState.Widths w1200 = ColorPickerLayoutState.widths(true, 1200);
-        eq(792, w1200.tablesWidth(), "1200 tables 792");
-        eq(358, w1200.viewWidth(), "1200 view 358");
-        ColorPickerLayoutState.Widths w1031 = ColorPickerLayoutState.widths(true, 1031);
-        eq(189, w1031.viewWidth(), "1031 view 189");
-        eq(792, w1031.tablesWidth(), "1031 tables 792");
-        ColorPickerLayoutState.Widths w1030 = ColorPickerLayoutState.widths(true, 1030);
-        eq(791, w1030.tablesWidth(), "1030 tables 791");
-        ColorPickerLayoutState.Result r1030 = ColorPickerLayoutState.solve(input(true, 1030, 1200));
-        eq(ColorPickerLayoutState.Mode.NO_DETAILS, r1030.mode(), "1030 mode NO_DETAILS");
-        check(r1030.fallback(), "1030 fallback true");
-        eq(3, r1030.buttons().count(), "1030 three buttons");
+        eq(508, w1200.leftCell(), "1200 left cell 508");
+        eq(678, w1200.rightCell(), "1200 right cell 678");
+        eq(660, w1200.tablesWidth(), "1200 tables 660");
+        eq(490, w1200.viewWidth(), "1200 view 490");
+        ColorPickerLayoutState.Widths w1110 = ColorPickerLayoutState.widths(true, 1110);
+        eq(570, w1110.tablesWidth(), "1110 tables 570");
+        ColorPickerLayoutState.Widths w1109 = ColorPickerLayoutState.widths(true, 1109);
+        eq(569, w1109.tablesWidth(), "1109 tables 569");
+        ColorPickerLayoutState.Result r1109 = ColorPickerLayoutState.solve(input(true, 1109, 1200));
+        eq(ColorPickerLayoutState.Mode.HEX_ONLY, r1109.mode(), "1109 mode HEX_ONLY");
         ColorPickerLayoutState.Widths w900 = ColorPickerLayoutState.widths(true, 900);
-        eq(661, w900.tablesWidth(), "900 tables 661");
-        ColorPickerLayoutState.Widths w809 = ColorPickerLayoutState.widths(true, 809);
-        eq(570, w809.tablesWidth(), "809 tables 570");
-        ColorPickerLayoutState.Widths w808 = ColorPickerLayoutState.widths(true, 808);
-        eq(569, w808.tablesWidth(), "808 tables 569");
-        ColorPickerLayoutState.Widths w800 = ColorPickerLayoutState.widths(true, 800);
-        eq(561, w800.tablesWidth(), "800 tables 561");
-        ColorPickerLayoutState.Result r800 = ColorPickerLayoutState.solve(input(true, 800, 1200));
-        eq(ColorPickerLayoutState.Mode.HEX_ONLY, r800.mode(), "800 mode HEX_ONLY");
-        ColorPickerLayoutState.Widths w569 = ColorPickerLayoutState.widths(true, 569);
-        eq(330, w569.tablesWidth(), "569 tables 330");
-        eq(207, w569.leftCell(), "569 left cell 207");
-        eq(189, w569.viewWidth(), "569 view 189");
+        eq(360, w900.tablesWidth(), "900 tables 360");
+        eq(490, w900.viewWidth(), "900 view 490");
+        ColorPickerLayoutState.Widths w870 = ColorPickerLayoutState.widths(true, 870);
+        eq(330, w870.tablesWidth(), "870 tables 330");
+        eq(508, w870.leftCell(), "870 left cell 508");
+        eq(490, w870.viewWidth(), "870 view 490");
+        ColorPickerLayoutState.Widths w869 = ColorPickerLayoutState.widths(true, 869);
+        eq(w870, w869, "below 870 clamped to policy minimum widths");
         ColorPickerLayoutState.Widths wCompact828 = ColorPickerLayoutState.widths(false, 828);
         eq(792, wCompact828.tablesWidth(), "compact 828 tables 792");
         ColorPickerLayoutState.Widths wCompact827 = ColorPickerLayoutState.widths(false, 827);
@@ -1029,21 +1045,21 @@ public final class PresentationSelfTest extends TestSuite {
         eq(13, b792Two.fontSize(), "792/2 font 13");
         eq(56, b792Two.pagerHeight(), "792/2 pager height 56");
 
-        ColorPickerLayoutState.Result rf1030 = ColorPickerLayoutState.solve(input(true, 1030, 1200));
-        ColorPickerLayoutState.ButtonMetrics b792Three = rf1030.buttons();
-        eq(3, b792Three.count(), "1030 fallback pager 3 buttons");
+        ColorPickerLayoutState.Result rf1331 = ColorPickerLayoutState.solve(input(true, 1331, 1200));
+        ColorPickerLayoutState.ButtonMetrics b792Three = rf1331.buttons();
+        eq(3, b792Three.count(), "791 fallback pager 3 buttons");
         eq(250, b792Three.buttonWidth(), "792/3-ish button width 250");
         eq(26, b792Three.buttonHeight(), "792/3-ish button height 26");
         eq(9, b792Three.fontSize(), "792/3-ish font 9");
 
-        ColorPickerLayoutState.Result rf569 = ColorPickerLayoutState.solve(input(true, 569, 1200));
-        ColorPickerLayoutState.ButtonMetrics b330Three = rf569.buttons();
+        ColorPickerLayoutState.Result rf870 = ColorPickerLayoutState.solve(input(true, 870, 1200));
+        ColorPickerLayoutState.ButtonMetrics b330Three = rf870.buttons();
         eq(3, b330Three.count(), "330 pager 3 buttons");
         eq(96, b330Three.buttonWidth(), "330/3 button width 96");
         eq(24, b330Three.buttonHeight(), "330/3 button height 24");
         eq(9, b330Three.fontSize(), "330/3 font 9");
 
-        ColorPickerLayoutState.Result rfNoAssign = ColorPickerLayoutState.solve(input(true, 569, 1200, false));
+        ColorPickerLayoutState.Result rfNoAssign = ColorPickerLayoutState.solve(input(true, 870, 1200, false));
         ColorPickerLayoutState.ButtonMetrics b330Two = rfNoAssign.buttons();
         eq(2, b330Two.count(), "SHOW_ASSIGNMENT=false pager 2 buttons");
         eq(149, b330Two.buttonWidth(), "330/2 button width 149");
@@ -1074,12 +1090,12 @@ public final class PresentationSelfTest extends TestSuite {
         eq(taller.fullH(), taller.visibleH(), "exit fallback returns visibleH to fullH");
 
         ColorPickerLayoutState.Result noDetails = ColorPickerLayoutState.solve(
-                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 208, 188, 210, true, false));
-        eq(ColorPickerLayoutState.Mode.NO_DETAILS, noDetails.mode(), "1030 no details mode");
+                new ColorPickerLayoutState.Input(true, 1300, 1200, 30, 78, 269, 208, 188, 210, true, false));
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, noDetails.mode(), "1300 no details mode");
         check(!noDetails.detailsOpen(), "details not open without request");
         check(noDetails.showDetailsButton(), "details button offered in fallback with non-FULL mode");
         ColorPickerLayoutState.Result details = ColorPickerLayoutState.solve(
-                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 208, 188, 210, true, true));
+                new ColorPickerLayoutState.Input(true, 1300, 1200, 30, 78, 269, 208, 188, 210, true, true));
         check(details.detailsOpen(), "details open in fallback non-FULL");
         check(!details.showColor() && !details.showSelected(), "details hide color and selected cards in main window");
         eq(details.buttons().pagerHeight(), details.visibleH(), "details window content is pager only");
@@ -1094,17 +1110,24 @@ public final class PresentationSelfTest extends TestSuite {
         check(!detailsFull.detailsOpen(), "details do not open in FULL mode even in height fallback");
 
         ColorPickerLayoutState.Result fullWidthDocked = ColorPickerLayoutState.solve(input(true, 1634, 1200));
-        eq(30 + 18 + Math.max(fullWidthDocked.visibleH(), 78 + 189), fullWidthDocked.requiredContentH(),
-                "docked requiredContentH uses status+18+max(visible, header+189)");
-        eq(30 + 18 + Math.max(fullWidthDocked.fullH(), 78 + 189), fullWidthDocked.requiredFullContentH(),
+        eq(30 + 18 + Math.max(fullWidthDocked.visibleH(), 78 + 466), fullWidthDocked.requiredContentH(),
+                "docked requiredContentH uses status+18+max(visible, header+466)");
+        eq(30 + 18 + Math.max(fullWidthDocked.fullH(), 78 + 466), fullWidthDocked.requiredFullContentH(),
                 "docked requiredFullContentH uses fullH");
-        eq(30 + 18 + Math.max(fullWidthDocked.floorH(), 78 + 189), fullWidthDocked.minContentH(),
+        eq(30 + 18 + Math.max(fullWidthDocked.floorH(), 78 + 466), fullWidthDocked.minContentH(),
                 "docked minContentH uses floorH");
-        eq(569, fullWidthDocked.minContentW(), "docked min width 569");
+        eq(870, fullWidthDocked.minContentW(), "docked min width 870");
+        eq(592, fullWidthDocked.minContentH(), "measured docked content minimum height 592");
+        ColorPickerLayoutState.Result tinyCards = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1332, 150, 30, 78, 10, 10, 10, 0, false, false));
+        check(tinyCards.floorH() < 78 + 466, "tiny cards floor below view height");
+        eq(30 + 18 + (78 + 466), tinyCards.minContentH(), "docked min height still keeps view 466");
+        eq(30 + 18 + (78 + 466), tinyCards.requiredContentH(), "docked required height keeps view 466");
+        eq(30 + 18 + (78 + 466), tinyCards.requiredFullContentH(), "docked required full height keeps view 466");
         ColorPickerLayoutState.Result compact = ColorPickerLayoutState.solve(input(false, 828, 1200));
         eq(78 + 18 + compact.visibleH() + 30, compact.requiredContentH(), "compact requiredContentH");
         eq(366, compact.minContentW(), "compact min width 366");
-        ColorPickerLayoutState.Result noAssign = ColorPickerLayoutState.solve(input(true, 1030, 1200, false));
+        ColorPickerLayoutState.Result noAssign = ColorPickerLayoutState.solve(input(true, 1300, 1200, false));
         eq(2, noAssign.buttons().count(), "no assignment -> 2 buttons");
         eq(272 + 208 + 188 + 4 * 2, ColorPickerLayoutState.solve(input(true, 1634, 1200, false)).fullH(),
                 "SHOW_ASSIGNMENT=false fullH uses 3 cards");
@@ -2463,7 +2486,8 @@ public final class PresentationSelfTest extends TestSuite {
         StandRenderPanel stand = new StandRenderPanel(null, "нет модели", null, dark);
         stand.applyTheme(wbDefault);
         stand.applyTheme(null);
-        eq(189, stand.getMinimumSize().width, "stand panel headless applyTheme keeps MIN_SIDE");
+        eq(490, stand.getMinimumSize().width, "stand panel headless applyTheme keeps MIN_WIDTH");
+        eq(466, stand.getMinimumSize().height, "stand panel headless applyTheme keeps MIN_HEIGHT");
     }
 
     private void classify(Class<?> type) {
@@ -2705,34 +2729,34 @@ public final class PresentationSelfTest extends TestSuite {
         check(!d1633.fallback(), "1633 still no fallback");
         eq(0, d1633.buttons().count(), "1633 no fallback buttons");
 
-        ColorPickerLayoutState.Result d1031 = ColorPickerLayoutState.solve(input(true, 1031, 1200));
-        ColorPickerLayoutState.Result d1030 = ColorPickerLayoutState.solve(input(true, 1030, 1200));
-        eq(792, d1031.widths().tablesWidth(), "1031 tables 792");
-        eq(ColorPickerLayoutState.Mode.FULL, d1031.mode(), "1031 FULL");
-        check(!d1031.fallback(), "1031 no fallback");
-        eq(0, d1031.buttons().count(), "1031 0 buttons");
-        eq(791, d1030.widths().tablesWidth(), "1030 tables 791");
-        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d1030.mode(), "1030 NO_DETAILS");
-        check(d1030.fallback(), "1030 fallback");
-        eq(3, d1030.buttons().count(), "1030 3 buttons");
+        ColorPickerLayoutState.Result d1332 = ColorPickerLayoutState.solve(input(true, 1332, 1200));
+        ColorPickerLayoutState.Result d1331 = ColorPickerLayoutState.solve(input(true, 1331, 1200));
+        eq(792, d1332.widths().tablesWidth(), "1332 tables 792");
+        eq(490, d1332.widths().viewWidth(), "1332 view 490");
+        eq(ColorPickerLayoutState.Mode.FULL, d1332.mode(), "1332 FULL");
+        check(!d1332.fallback(), "1332 no fallback");
+        eq(0, d1332.buttons().count(), "1332 0 buttons");
+        eq(791, d1331.widths().tablesWidth(), "1331 tables 791");
+        eq(490, d1331.widths().viewWidth(), "1331 view 490");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d1331.mode(), "1331 NO_DETAILS");
+        check(d1331.fallback(), "1331 fallback");
+        eq(3, d1331.buttons().count(), "1331 3 buttons");
 
-        ColorPickerLayoutState.Result d810 = ColorPickerLayoutState.solve(input(true, 810, 1200));
-        ColorPickerLayoutState.Result d809 = ColorPickerLayoutState.solve(input(true, 809, 1200));
-        ColorPickerLayoutState.Result d808 = ColorPickerLayoutState.solve(input(true, 808, 1200));
-        eq(571, d810.widths().tablesWidth(), "810 tables 571");
-        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d810.mode(), "810 NO_DETAILS");
-        eq(570, d809.widths().tablesWidth(), "809 tables 570");
-        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d809.mode(), "809 NO_DETAILS");
-        eq(569, d808.widths().tablesWidth(), "808 tables 569");
-        eq(ColorPickerLayoutState.Mode.HEX_ONLY, d808.mode(), "808 HEX_ONLY");
-        eq(3, d808.buttons().count(), "808 still 3 buttons");
+        ColorPickerLayoutState.Result d1110 = ColorPickerLayoutState.solve(input(true, 1110, 1200));
+        ColorPickerLayoutState.Result d1109 = ColorPickerLayoutState.solve(input(true, 1109, 1200));
+        eq(570, d1110.widths().tablesWidth(), "1110 tables 570");
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, d1110.mode(), "1110 NO_DETAILS");
+        eq(569, d1109.widths().tablesWidth(), "1109 tables 569");
+        eq(ColorPickerLayoutState.Mode.HEX_ONLY, d1109.mode(), "1109 HEX_ONLY");
+        eq(3, d1109.buttons().count(), "1109 still 3 buttons");
 
-        ColorPickerLayoutState.Widths w569 = ColorPickerLayoutState.widths(true, 569);
-        ColorPickerLayoutState.Widths w570 = ColorPickerLayoutState.widths(true, 570);
-        ColorPickerLayoutState.Widths w568 = ColorPickerLayoutState.widths(true, 568);
-        eq(330, w569.tablesWidth(), "569 tables 330");
-        eq(331, w570.tablesWidth(), "570 tables 331");
-        eq(w569, w568, "below 569 clamped to policy minimum widths");
+        ColorPickerLayoutState.Widths w870 = ColorPickerLayoutState.widths(true, 870);
+        ColorPickerLayoutState.Widths w871 = ColorPickerLayoutState.widths(true, 871);
+        ColorPickerLayoutState.Widths w869 = ColorPickerLayoutState.widths(true, 869);
+        eq(330, w870.tablesWidth(), "870 tables 330");
+        eq(331, w871.tablesWidth(), "871 tables 331");
+        eq(w870, w869, "below 870 clamped to policy minimum widths");
+        eq(490, w871.viewWidth(), "871 view stays 490");
 
         ColorPickerLayoutState.Widths c827 = ColorPickerLayoutState.widths(false, 827);
         ColorPickerLayoutState.Widths c828 = ColorPickerLayoutState.widths(false, 828);
@@ -2760,15 +2784,22 @@ public final class PresentationSelfTest extends TestSuite {
         eq(fullH, backAbove.visibleH(), "exit fallback returns FULL visibleH");
 
         ColorPickerLayoutState.Result fallbackBefore = ColorPickerLayoutState.solve(
-                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 208, 188, 210, true, false));
+                new ColorPickerLayoutState.Input(true, 1331, 1200, 30, 78, 269, 208, 188, 210, true, false));
         ColorPickerLayoutState.Result fallbackGrown = ColorPickerLayoutState.solve(
-                new ColorPickerLayoutState.Input(true, 1030, 1200, 30, 78, 269, 322, 188, 210, true, false));
+                new ColorPickerLayoutState.Input(true, 1331, 1200, 30, 78, 269, 322, 188, 210, true, false));
         check(fallbackGrown.requiredContentH() > fallbackBefore.requiredContentH(),
                 "content growth in width fallback increases required height");
-        eq(322 - 208, fallbackGrown.requiredContentH() - fallbackBefore.requiredContentH(),
-                "growth delta equals selected height delta");
+        eq(30 + 18 + Math.max(269 + 322 + fallbackGrown.buttons().pagerHeight() + 8, 78 + 466),
+                fallbackGrown.requiredContentH(),
+                "growth in width fallback counts above fixed view minimum");
         check(fallbackGrown.minContentH() > fallbackBefore.minContentH(),
                 "fallback min height follows content growth");
+        ColorPickerLayoutState.Result heightFallbackBefore = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 400, 30, 78, 272, 208, 188, 210, true, false));
+        ColorPickerLayoutState.Result heightFallbackGrown = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1634, 400, 30, 78, 272, 322, 188, 210, true, false));
+        eq(322 - 208, heightFallbackGrown.requiredContentH() - heightFallbackBefore.requiredContentH(),
+                "full-width height fallback growth delta equals selected height delta");
 
         ColorPickerLayoutState.Result compactNoAssign = ColorPickerLayoutState.solve(
                 new ColorPickerLayoutState.Input(false, 828, 1200, 30, 78, 272, 208, 188, 0, false, false));
@@ -2795,34 +2826,41 @@ public final class PresentationSelfTest extends TestSuite {
         eq(824, right.getX(), "1634 right x=810+14");
         eq(810, right.getWidth(), "1634 right width 810");
         eq(500, right.getHeight(), "1634 right full height");
-        container.setSize(1031, 500);
+        container.setSize(1332, 500);
         container.doLayout();
-        eq(207, left.getWidth(), "1031 left width 207");
-        eq(810, right.getWidth(), "1031 right width 810");
-        eq(221, right.getX(), "1031 right x=207+14");
-        container.setSize(1030, 500);
+        eq(508, left.getWidth(), "1332 left width 508");
+        eq(810, right.getWidth(), "1332 right width 810");
+        eq(522, right.getX(), "1332 right x=508+14");
+        container.setSize(1331, 500);
         container.doLayout();
-        eq(207, left.getWidth(), "1030 left width 207");
-        eq(809, right.getWidth(), "1030 right width 809");
+        eq(508, left.getWidth(), "1331 left width 508");
+        eq(809, right.getWidth(), "1331 right width 809");
+        container.setSize(1200, 500);
+        container.doLayout();
+        eq(508, left.getWidth(), "1200 left width 508");
+        eq(678, right.getWidth(), "1200 right width 678");
         container.setSize(900, 500);
         container.doLayout();
-        eq(207, left.getWidth(), "900 left width 207");
-        eq(679, right.getWidth(), "900 right width 679");
-        container.setSize(569, 500);
+        eq(508, left.getWidth(), "900 left width 508");
+        eq(378, right.getWidth(), "900 right width 378");
+        container.setSize(870, 500);
         container.doLayout();
-        eq(207, left.getWidth(), "569 left width 207");
-        eq(348, right.getWidth(), "569 right width 348");
+        eq(508, left.getWidth(), "870 left width 508");
+        eq(348, right.getWidth(), "870 right width 348");
         eq(1634, layout.preferredLayoutSize(container).width, "docked layout preferred width 1634");
-        eq(569, layout.minimumLayoutSize(container).width, "docked layout minimum width 569 from policy");
+        eq(870, layout.minimumLayoutSize(container).width, "docked layout minimum width 870 from policy");
         check(left.getWidth() != left.getPreferredSize().width
                 && right.getWidth() != right.getPreferredSize().width,
                 "layout ignores children preferred widths");
 
         StandRenderPanel stand = new StandRenderPanel(null, "нет модели", null);
-        eq(189, StandRenderPanel.MIN_SIDE, "stand panel MIN_SIDE 189");
-        eq(ColorSequence.cmToPx(5), StandRenderPanel.MIN_SIDE, "MIN_SIDE equals 5 cm");
-        eq(189, stand.getMinimumSize().width, "stand minimum width 189");
-        eq(189, stand.getMinimumSize().height, "stand minimum height 189");
+        eq(490, StandRenderPanel.MIN_WIDTH, "stand panel MIN_WIDTH 490");
+        eq(466, StandRenderPanel.MIN_HEIGHT, "stand panel MIN_HEIGHT 466");
+        eq(ColorPickerLayoutState.VIEW_MIN_WIDTH, StandRenderPanel.MIN_WIDTH, "MIN_WIDTH equals policy view min");
+        eq(ColorPickerLayoutState.VIEW_MIN_HEIGHT, StandRenderPanel.MIN_HEIGHT,
+                "MIN_HEIGHT equals policy view min");
+        eq(490, stand.getMinimumSize().width, "stand minimum width 490");
+        eq(466, stand.getMinimumSize().height, "stand minimum height 466");
         eq(480, stand.getPreferredSize().width, "stand preferred width unchanged 480");
         eq(420, stand.getPreferredSize().height, "stand preferred height unchanged 420");
     }
@@ -4806,6 +4844,83 @@ public final class PresentationSelfTest extends TestSuite {
         float[] nearEye = StandCamera.eye(pose, center, minDistance);
         check(eyeDistance(nearEye, center) > sphere,
                 "eye stays outside model sphere at min zoom: " + eyeDistance(nearEye, center) + " > " + sphere);
+    }
+
+    private void testStandFixedPixelScale() {
+        float[] min = {-145f, -7f, -145f};
+        float[] max = {145f, 147f, 145f};
+        int refW = ColorPickerLayoutState.VIEW_MIN_WIDTH;
+        int refH = ColorPickerLayoutState.VIEW_MIN_HEIGHT;
+        eq(490, refW, "fixed scale reference width 490");
+        eq(466, refH, "fixed scale reference height 466");
+        StandOrbitPose pose = StandOrbitPose.canonical();
+        float[] center = StandCamera.center(min, max);
+        float sphere = StandCamera.radius(min, max);
+        float refFit = StandCamera.fitDistance(min, max, 30f, (float) refW / (float) refH);
+        float fixedRef = StandCamera.fixedScaleDistance(min, max, 30f, refH, refW, refH);
+        check(Math.abs(refFit - fixedRef) < 1e-3f,
+                "fixed scale distance at 490x466 equals baseline fitDistance: " + fixedRef + " vs " + refFit);
+        int[][] sizes = {{490, 466}, {792, 847}, {490, 900}, {1200, 466}, {980, 932}, {1584, 1694}};
+        double baseWidthPx = -1;
+        double baseHeightPx = -1;
+        for (int[] size : sizes) {
+            int w = size[0];
+            int h = size[1];
+            float distance = Math.max(StandCamera.fixedScaleDistance(min, max, 30f, h, refW, refH),
+                    sphere * 1.05f);
+            float aspect = (float) w / (float) h;
+            float[] viewProj = StandCamera.viewProj(pose, center, distance, 30f, aspect);
+            float[] right = pose.right();
+            float[] up = pose.up();
+            float[] rPlus = projectPixel(viewProj, offsetPoint(center, right, sphere), w, h);
+            float[] rMinus = projectPixel(viewProj, offsetPoint(center, right, -sphere), w, h);
+            float[] uPlus = projectPixel(viewProj, offsetPoint(center, up, sphere), w, h);
+            float[] uMinus = projectPixel(viewProj, offsetPoint(center, up, -sphere), w, h);
+            float[] c = projectPixel(viewProj, center, w, h);
+            double widthPx = Math.hypot(rPlus[0] - rMinus[0], rPlus[1] - rMinus[1]);
+            double heightPx = Math.hypot(uPlus[0] - uMinus[0], uPlus[1] - uMinus[1]);
+            check(widthPx > 300 && widthPx < 340, "projected sphere width constant ~318 px at " + w + "x" + h
+                    + ": " + widthPx);
+            check(heightPx > 300 && heightPx < 340, "projected sphere height constant ~318 px at " + w + "x" + h
+                    + ": " + heightPx);
+            check(Math.abs(widthPx - heightPx) / Math.max(1e-6, widthPx) < 1e-3,
+                    "horizontal and vertical pixel scale equal at " + w + "x" + h + ": "
+                            + widthPx + " vs " + heightPx);
+            check(widthPx <= w && heightPx <= h, "model sphere fits inside frame " + w + "x" + h);
+            check(Math.abs(c[0] - w / 2.0) < 0.05 && Math.abs(c[1] - h / 2.0) < 0.05,
+                    "model center stays frame center at " + w + "x" + h);
+            if (baseWidthPx < 0) {
+                baseWidthPx = widthPx;
+                baseHeightPx = heightPx;
+            } else {
+                check(Math.abs(widthPx - baseWidthPx) < 0.5 && Math.abs(heightPx - baseHeightPx) < 0.5,
+                        "model pixel size unchanged vs 490x466 at " + w + "x" + h);
+            }
+        }
+        float zoomedDistance = Math.max(StandCamera.fixedScaleDistance(min, max, 30f, 847, refW, refH) * 0.5f,
+                sphere * 1.05f);
+        float[] zoomedVp = StandCamera.viewProj(pose, center, zoomedDistance, 30f, 792f / 847f);
+        float[] zrPlus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), sphere), 792, 847);
+        float[] zrMinus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), -sphere), 792, 847);
+        double zoomedPx = Math.hypot(zrPlus[0] - zrMinus[0], zrPlus[1] - zrMinus[1]);
+        check(Math.abs(zoomedPx - 2 * baseWidthPx) < 1.0,
+                "zoom 0.5 doubles pixel scale uniformly: " + zoomedPx + " vs " + (2 * baseWidthPx));
+        float posterDistance = StandCamera.fitDistance(min, max, 30f, 1210f / 250f);
+        float widePoster = StandCamera.fitDistance(min, max, 30f, 1210f / 900f);
+        check(Math.abs(posterDistance - widePoster) < 0.01f,
+                "poster aspect-fit distance remains aspect-independent for 1210-wide frames");
+        check(Math.abs(fixedRef - 1168f) < 40f, "reference distance remains near docked baseline: " + fixedRef);
+    }
+
+    private static float[] offsetPoint(float[] base, float[] direction, float k) {
+        return new float[] {base[0] + direction[0] * k, base[1] + direction[1] * k, base[2] + direction[2] * k};
+    }
+
+    private static float[] projectPixel(float[] viewProj, float[] point, int width, int height) {
+        float[] clip = StandCamera.transformPoint(viewProj, point);
+        float ndcX = clip[0] / clip[3];
+        float ndcY = clip[1] / clip[3];
+        return new float[] {(ndcX * 0.5f + 0.5f) * width, (ndcY * 0.5f + 0.5f) * height};
     }
 
     private void testStandOrbitPose() {

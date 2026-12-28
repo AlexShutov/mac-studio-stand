@@ -105,7 +105,7 @@ public final class StandDockHost extends JPanel {
         add(view, BorderLayout.CENTER);
         window = new JDialog(owner, "Mac Studio · Визуализация", false);
         window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
-        window.setMinimumSize(new Dimension(480, 360));
+        window.setMinimumSize(new Dimension(StandRenderPanel.MIN_WIDTH, StandRenderPanel.MIN_HEIGHT));
         window.setIconImages(AppIconFactory.createWindowIcons());
         window.addWindowListener(new WindowAdapter() {
             @Override
@@ -259,8 +259,8 @@ public final class StandDockHost extends JPanel {
         remove(view);
         window.add(view, BorderLayout.CENTER);
         view.setVisible(true);
-        window.setSize(saved == null ? 960 : Math.max(480, saved.width()),
-                saved == null ? 640 : Math.max(360, saved.height()));
+        window.setSize(saved == null ? 960 : Math.max(StandRenderPanel.MIN_WIDTH, saved.width()),
+                saved == null ? 640 : Math.max(StandRenderPanel.MIN_HEIGHT, saved.height()));
         Rectangle screen = screenBoundsOf(owner);
         Point center = centerOnScreen(screen, window.getSize());
         window.setLocation(center.x, center.y);

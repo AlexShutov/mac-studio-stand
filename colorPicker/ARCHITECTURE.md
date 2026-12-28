@@ -622,12 +622,14 @@ NORTH с удалением из старого родителя (`buildDockedTr
 ## 10. Адаптивная раскладка, плашка фолбэка и окна карточек (28.12.2026)
 
 - `presentation.controller.ColorPickerLayoutState` — чистая политика без Swing: ширины ячеек/таблиц
-  (`widths(docked, contentW)`, пороги 1634/1031/569 и compact 366), режимы карточки «Цвет»
+  (`widths(docked, contentW)`, пороги 1634/1332/870 и compact 366, вьюшка не ниже 490×466:
+  `VIEW_MIN_WIDTH=490`, `VIEW_MIN_HEIGHT=466`, `DOCKED_MIN_WIDTH=870`), режимы карточки «Цвет»
   (`FULL ≥ 792`, `NO_DETAILS 570..791`, `HEX_ONLY < 570`), `solve(Input)` → `Result` с видимостью карточек,
   фолбэком (`tablesWidth < 792 || availableH < fullH`), кнопками плашки и метриками
   (`buttonW=floor((tablesWidth−24−8·(n−1))/n)`, высота 24..40, шрифт 9..13, `pagerH=16+H`), высотами
   `fullH/visibleH/floorH` и границами `requiredContentH/requiredFullContentH/minContentH` (docked
-  `status+18+max(visible, header+189)`, compact `header+18+visible+status`). `detailsOpen` только при
+  `status+18+max(visible, header+466)`, compact `header+18+visible+status`; при 30/78 минимум контента
+  592). `detailsOpen` только при
   `fallback && mode != FULL`; выход из фолбэка возвращает FULL без осцилляции.
 - Замеры высот без побочных эффектов: `ColorTablesPanel.measureHeights(width)` измеряет все четыре карточки
   (скрытые тоже) через `preferredHeightForWidth`; `ColorTablesPanel.FULL_WIDTH=792`, `MIN_WIDTH=330`, preferred
@@ -646,13 +648,26 @@ NORTH с удалением из старого родителя (`buildDockedTr
   активности; `dispose` вызывается при закрытии главного окна. `ColorPickerFrame.syncCardWindows`
   синхронизирует дубликаты (цвет/HSV, палитра → `onPaletteColorPicked`, назначение 44 плиток; клик 3D
   подсвечивает окно в основной и диалоговой карточке).
-- Главное окно: `DockedColumnsLayout` вместо GridLayout (ячейки из политики, preferred 1634, минимум 569),
-  `StandRenderPanel.MIN_SIDE=189` (5 см), визуализация/таблицы/статус прежние; `ColorPickerFrame` применяет
+- Главное окно: `DockedColumnsLayout` вместо GridLayout (ячейки из политики, preferred 1634, минимум 870),
+  `StandRenderPanel.MIN_WIDTH=490`, `MIN_HEIGHT=466` (заменяют `MIN_SIDE=189`; минимум отдельного окна
+  визуализации также 490×466), визуализация/таблицы/статус прежние; `ColorPickerFrame` применяет
   `updateResponsiveLayout(contentChanged)` (видимость, метрики, active кнопок, `minContentW/minContentH`,
   рост при `contentChanged`: предыдущий полный режим + ширина ≥792 → `requiredFullContentH`, иначе
   `requiredContentH`, без роста на старте/ресайзе; старт восстанавливает сохранённые сжатые границы с
   адаптивным минимумом по фактической ширине; dock↔undock сохраняет фактический размер docked в
   `dockedWindowBounds`; старый `enforceMinimumSizeFromLayout` удалён).
+- **Фиксированный пиксельный масштаб 3D (29.12.2026).** Измеренный у пользователя пристыкованный
+  кадр вьюшки 490×466 принят опорным: `StandCamera.fixedScaleDistance(min,max,fovDeg,height,490,466)`
+  = `fitDistance(min,max,fovDeg, 490.0/466.0) × height/466`. `StandSceneRenderer` при вызове
+  `setViewScaleReference(490,466)` (движок GUI `StandRenderEngine(..., fixedViewScale=true)` из
+  `StandRenderPanel`) в `render` использует фактический `aspect=w/h` в перспективе, но дистанцию от
+  опорного кадра; `distance=max(baseDistance*zoomFactor, sphere*1.05)`. Пиксельный масштаб модели
+  постоянен и изотропен (диаметр описанной сферы ≈318,5 px на любом кадре ≥490×466; 490×466 при zoom=1
+  совпадает с прежним baseline), больший кадр показывает больше пространства вокруг; тот же
+  `viewProj` идёт в ID-проход, поэтому клики `bufferX/bufferY` без смещения. Постерный движок
+  создаётся с `fixedViewScale=false` и сохраняет прежнюю аспектную подгонку (1210×250: WB/dark
+  48/48 OK, White clip OK). Проверка `PresentationSelfTest.testStandFixedPixelScale` сравнивает
+  490×466, 792×847, 490×900, 1200×466 и HiDPI×2 (980×932, 1584×1694), zoom 0,5 и базовую дистанцию.
 
 ## 11. Темы UI + 3D (блок B, 29.12.2026)
 
@@ -724,5 +739,6 @@ NORTH с удалением из старого родителя (`buildDockedTr
   (рекурсия, пиксели, HTML, тултипы, кнопки, иконка WB↔dark, векторный fallback); совместимость
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизации после смены темы. `DataSelfTest` — каталог,
   обе темы, обязательные ключи/формат чисел, битый/отсутствующий файл, Preferences round-trip.
-  Итог: `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data, 65 Presentation,
-  6 ArchitectureGuard). Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`.
+  Итог на момент блока B: `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data, 65 Presentation,
+  6 ArchitectureGuard); после доработки 29.12.2026 — `PASS (109/109 tests)` (66 Presentation).
+  Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`.
