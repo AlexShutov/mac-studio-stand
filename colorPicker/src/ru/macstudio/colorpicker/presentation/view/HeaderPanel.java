@@ -10,6 +10,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RadialGradientPaint;
 import java.awt.geom.Point2D;
+import java.util.function.IntSupplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -23,9 +24,16 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 public final class HeaderPanel extends JPanel {
 
     private final JPanel brand;
+    private final IntSupplier fillWidth;
 
     public HeaderPanel() {
+        this(null);
+    }
+
+    /** @param fillWidth ширина заливки шапки в пикселях (≤0 — fallback по ширине бренда) */
+    public HeaderPanel(IntSupplier fillWidth) {
         super(new BorderLayout());
+        this.fillWidth = fillWidth;
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(10, 22, 10, 20));
         setPreferredSize(new Dimension(100, 78));
@@ -60,7 +68,10 @@ public final class HeaderPanel extends JPanel {
         UiTheme.aa(g2);
         int w = getWidth();
         int h = getHeight();
-        int leftW = Math.max(0, Math.min(w, brand.getPreferredSize().width + getInsets().left + getInsets().right));
+        int requested = fillWidth == null ? -1 : fillWidth.getAsInt();
+        int leftW = requested > 0
+                ? Math.max(0, Math.min(w, requested))
+                : Math.max(0, Math.min(w, brand.getPreferredSize().width + getInsets().left + getInsets().right));
         if (leftW <= 0) {
             leftW = w;
         }

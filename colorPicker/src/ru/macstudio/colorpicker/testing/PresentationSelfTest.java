@@ -104,7 +104,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("MainColorsContainer: wide 2 cols x 3 rows 136x152, vertical 1 col x 5 rows 64x260, role slots/glyphs/clicks", this::testMainColorsContainerOrientations);
         test("environment: adaptive coordinator wide<->vertical threshold, no oscillation, bounds, wrap height", this::testCoordinatorAdaptiveOrientation);
         test("SelectedColorsCard: hosts 5 role slots + sequence with 19 px gap, adaptive orientation, wrap height", this::testSelectedColorsCardIntegration);
-        test("HeaderPanel: background, glows and accent line only in left brand width, right side transparent", this::testHeaderPanelLeftWidth);
+        test("HeaderPanel: left brand width fallback / fixed fill width via supplier, right side transparent", this::testHeaderPanelLeftWidth);
         test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
@@ -627,6 +627,22 @@ public final class PresentationSelfTest extends TestSuite {
         }
         check(rightmostPainted > 0 && rightmostPainted < 900,
                 "header painted only in left brand width: " + rightmostPainted);
+
+        HeaderPanel fixed = new HeaderPanel(() -> 500);
+        fixed.setSize(1200, 78);
+        BufferedImage fixedImg = new BufferedImage(1200, 78, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D fg = fixedImg.createGraphics();
+        try {
+            fixed.paint(fg);
+        } finally {
+            fg.dispose();
+        }
+        check(alphaAt(fixedImg, 499, 40) > 0, "header supplier fill paints background up to x=499");
+        check(alphaAt(fixedImg, 500, 40) == 0, "header supplier fill stops at x=500");
+        check(alphaAt(fixedImg, 10, 76) > 0, "header supplier fill paints accent line at left h-2");
+        check(alphaAt(fixedImg, 499, 76) > 0, "header supplier fill paints accent line up to x=499");
+        check(alphaAt(fixedImg, 500, 76) == 0, "header supplier fill accent line stops at x=500");
+        check(alphaAt(fixedImg, 1190, 40) == 0, "header supplier fill leaves right edge transparent");
     }
 
     private static int alphaAt(BufferedImage img, int x, int y) {

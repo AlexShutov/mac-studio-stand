@@ -57,7 +57,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private final Timer boundsSaveTimer;
     private String lastScreenId;
     private JPanel rootPanel;
-    private JPanel headerPanel;
+    private HeaderPanel headerPanel;
     private JPanel centerPanel;
     private boolean enforcingMinimum;
     private boolean switchingLayout;
@@ -123,9 +123,6 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         rootPanel = root;
         setContentPane(root);
 
-        headerPanel = new HeaderPanel();
-        root.add(headerPanel, BorderLayout.NORTH);
-
         // Половина окна — визуализация, вторая половина — таблицы цветов. GridLayout(1, 2)
         // делит ширину строго пополам при любом размере окна.
         centerPanel = new JPanel(new GridLayout(1, 2, HALF_GAP, 0));
@@ -140,6 +137,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         centerPanel.add(standDockHost);
         centerPanel.add(tablesPanel);
         root.add(centerPanel, BorderLayout.CENTER);
+
+        headerPanel = new HeaderPanel(this::headerFillWidth);
+        root.add(headerPanel, BorderLayout.NORTH);
 
         statusBar = new StatusBarPanel();
         root.add(statusBar, BorderLayout.SOUTH);
@@ -188,6 +188,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             @Override
             public void componentResized(ComponentEvent e) {
                 enforceMinimumSizeFromLayout();
+                if (headerPanel != null) {
+                    headerPanel.repaint();
+                }
                 scheduleBoundsSave();
             }
 
@@ -363,6 +366,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             }
             rootPanel.revalidate();
             rootPanel.repaint();
+            if (headerPanel != null) {
+                headerPanel.repaint();
+            }
             enforceMinimumSizeFromLayout();
         } finally {
             switchingLayout = false;
@@ -409,6 +415,23 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
 
     private int statusHeight() {
         return statusBar == null ? 0 : statusBar.getPreferredSize().height;
+    }
+
+    /**
+     * Ширина заливки шапки: в пристыкованном режиме — до правой границы левой ячейки
+     * (включая левый отступ centerPanel); в отстыкованном/до раскладки — fallback по бренду.
+     */
+    private int headerFillWidth() {
+        if (rootPanel == null || centerPanel == null || standDockHost == null || !standDockHost.isDocked()) {
+            return -1;
+        }
+        int contentW = centerPanel.getWidth();
+        if (contentW <= 0) {
+            return -1;
+        }
+        int lr = centerInsetsLR();
+        int cell = Math.max(0, (contentW - lr - HALF_GAP) / 2);
+        return centerPanel.getInsets().left + cell;
     }
 
     /** Полная высота колонки таблиц при заданной ширине: preferred-высоты карточек + зазоры 4 px. */
