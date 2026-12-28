@@ -158,8 +158,8 @@ public final class PresentationSelfTest extends TestSuite {
         eq(ColorSlot.SMALL_H, ColorSlot.MAIN_H, "main height equals 44");
         eq(19, ColorSequence.MAIN_TO_LIST_GAP, "0.5 cm at 96 dpi is 19 px");
         eq(19, ColorSequence.cmToPx(0.5), "cm to px converter");
-        eq(8, ColorSequence.HGAP, "sequence horizontal gap");
-        eq(10, ColorSequence.VGAP, "sequence vertical gap");
+        eq(4, ColorSequence.HGAP, "sequence horizontal gap 4 px");
+        eq(6, ColorSequence.VGAP, "sequence vertical gap 6 px");
 
         AppColor gray = PALETTE_SERVICE.resolve(90, 90, 90);
         ColorSequence sequence = new ColorSequence();
@@ -276,8 +276,8 @@ public final class PresentationSelfTest extends TestSuite {
         eq(11, sequence.columnsForWidth(800), "sequence width strategy at 800 -> 11 columns");
         eq(sequence.contentHeightForWidth(800), sequence.getPreferredSize().height,
                 "sequence height from shared grid template");
-        eq(2 * ColorSlot.SMALL_H + ColorGridContainer.VGAP, sequence.contentHeightForWidth(800),
-                "13 slots at 11 columns -> 2 rows wrap height 98");
+        eq(2 * ColorSlot.SMALL_H + ColorSequence.VGAP, sequence.contentHeightForWidth(800),
+                "13 slots at 11 columns -> 2 rows wrap height 94 (44+44+6)");
         for (ColorSlot slot : sequence.getSlots()) {
             eq(ColorSlot.SMALL_W, slot.getPreferredSize().width, "shared grid slot width 64");
             eq(ColorSlot.SMALL_H, slot.getPreferredSize().height, "shared grid slot height 44");
@@ -433,7 +433,7 @@ public final class PresentationSelfTest extends TestSuite {
         eq(64, CapacityOrientationStrategy.VERTICAL_MAIN_WIDTH, "policy vertical main width 64");
         eq(19, CapacityOrientationStrategy.MAIN_TO_LIST_GAP, "policy main-to-list gap 19");
         CapacityOrientationStrategy policy = new CapacityOrientationStrategy();
-        // contentWidth 800 -> availableWide = 800-136-19=645 -> colsWide=(645+8)/72=9
+        // contentWidth 800 -> availableWide = 800-136-19=645 -> colsWide=(645+4)/68=9
         eq(9, CapacityOrientationStrategy.wideColumnsForContentWidth(800), "wide line capacity at 800 is 9");
         eq(10, CapacityOrientationStrategy.verticalColumnsForContentWidth(800),
                 "vertical line capacity at 800 is 10 (more width for secondary)");
@@ -483,7 +483,7 @@ public final class PresentationSelfTest extends TestSuite {
         eq(260, panel.contentHeightForWidth(800), "body height max(main 260, seq 44) = 260");
         eq(260, panel.getPreferredSize().height, "panel preferred height 260 in vertical");
         eq(0, sequence.getSlots().get(9).getY(), "empty slot last in vertical single row");
-        eq(9 * (64 + 8), sequence.getSlots().get(9).getX(), "empty slot last at column 9 of wider secondary");
+        eq(9 * (64 + 4), sequence.getSlots().get(9).getX(), "empty slot last at column 9 of wider secondary");
 
         // Детерминированное правило без осцилляции: повторные раскладки не меняют ориентацию.
         for (int repeat = 0; repeat < 6; repeat++) {
@@ -508,12 +508,12 @@ public final class PresentationSelfTest extends TestSuite {
         setSecondaryCount(sequence, empty, 3); // 4 slots
         panel.setSize(400, 260);
         layoutTree(panel);
-        // at 400 colsWide=(400-155+8)/72=3 -> 4 > 3 -> vertical
+        // at 400 colsWide=(400-155+4)/68=3 -> 4 > 3 -> vertical
         eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "width 400: 4 slots force vertical");
         eq(64, main.getWidth(), "width 400 vertical main width 64");
         panel.setSize(700, 152);
         layoutTree(panel);
-        // at 700 colsWide=(700-155+8)/72=7 -> 4 <= 7 -> wide
+        // at 700 colsWide=(700-155+4)/68=8 -> 4 <= 8 -> wide
         eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "width 700: 4 slots fit wide -> wide");
         eq(136, main.getWidth(), "width 700 wide main width 136");
 
@@ -522,17 +522,17 @@ public final class PresentationSelfTest extends TestSuite {
         panel.setSize(400, 400);
         layoutTree(panel);
         eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "31 slots narrow stay vertical (multi-row)");
-        // vertical at 400 -> seqW=400-64-19=317 -> cols=4 -> rows=8 -> 8*44+7*10=422
+        // vertical at 400 -> seqW=400-64-19=317 -> cols=(317+4)/68=4 -> rows=8 -> 8*44+7*6=394
         eq(4, CapacityOrientationStrategy.columnsForAvailable(400 - 64 - 19), "vertical capacity at 400 is 4");
-        eq(422, panel.contentHeightForWidth(400), "31 slots at width 400 wrap to 422 high body");
-        eq(422, sequence.getHeight(), "sequence height 422 after layout");
+        eq(394, panel.contentHeightForWidth(400), "31 slots at width 400 wrap to 394 high body");
+        eq(394, sequence.getHeight(), "sequence height 394 after layout");
         eq(260, main.getHeight(), "vertical main height 260 not clipped by taller sequence");
-        eq(422, panel.getPreferredSize().height, "panel wrap height follows taller secondary grid");
+        eq(394, panel.getPreferredSize().height, "panel wrap height follows taller secondary grid");
         panel.setSize(800, 280);
         layoutTree(panel);
         eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "31 slots wide still vertical");
-        eq(260, panel.contentHeightForWidth(800), "31 slots at 800: seq rows 4 (206) < main 260 -> body 260");
-        eq(206, sequence.getHeight(), "31 slots at 800 vertical sequence height 4 rows = 206");
+        eq(260, panel.contentHeightForWidth(800), "31 slots at 800: seq rows 4 (194) < main 260 -> body 260");
+        eq(194, sequence.getHeight(), "31 slots at 800 vertical sequence height 4 rows = 194");
     }
 
     private void testSelectedColorsCardIntegration() throws IOException {
@@ -576,7 +576,7 @@ public final class PresentationSelfTest extends TestSuite {
             check(main.slotFor(MainColorRole.BACKLIGHT).getColor().sameRgb(PALETTE_SERVICE.all().get(6)),
                     "BACKLIGHT slot unchanged by LAPLACIAN edit");
 
-            // Сужаем карточку: при 13 слотах и ширине 820 порог wide-строки 8 -> vertical, высота растёт.
+            // Сужаем карточку: при 13 слотах и ширине 820 (контент 792) порог wide-строки 9 -> vertical, высота растёт.
             card.setSize(820, 600);
             layoutTree(card);
             eq(MainColorsContainer.Orientation.VERTICAL, main.getOrientation(), "narrow card switches roles to vertical");
@@ -1145,7 +1145,7 @@ public final class PresentationSelfTest extends TestSuite {
         sequence.setSize(2000, 100);
         sequence.getLayout().layoutContainer(sequence);
         int colsWide = sequence.columnsForWidth(2000);
-        eq(27, colsWide, "wide 2000 px fits 27 columns");
+        eq(29, colsWide, "wide 2000 px fits 29 columns");
         eq(2, (31 + colsWide - 1) / colsWide, "31 slots wrap into 2 rows wide");
         eq((30 % colsWide) * (ColorSlot.SMALL_W + ColorSequence.HGAP), emptySlot.getX(),
                 "wide: empty slot at last grid cell x");
@@ -1153,7 +1153,7 @@ public final class PresentationSelfTest extends TestSuite {
                 "wide: empty slot at last grid cell y");
         eq(2 * ColorSlot.SMALL_H + ColorSequence.VGAP, sequence.getPreferredSize().height,
                 "wide wrap height = 2 rows");
-        eq(98, sequence.contentHeightForWidth(2000), "content height wide 98");
+        eq(94, sequence.contentHeightForWidth(2000), "content height wide 94");
 
         sequence.setSize(240, 100);
         sequence.getLayout().layoutContainer(sequence);
@@ -1166,7 +1166,7 @@ public final class PresentationSelfTest extends TestSuite {
                 "narrow: empty slot on last row");
         eq(rowsNarrow * ColorSlot.SMALL_H + (rowsNarrow - 1) * ColorSequence.VGAP,
                 sequence.getPreferredSize().height, "narrow wrap height = 11 rows * slot height + gaps");
-        eq(584, sequence.getPreferredSize().height, "narrow wrap height 584");
+        eq(544, sequence.getPreferredSize().height, "narrow wrap height 544");
         for (int i = 0; i < 31; i++) {
             ColorSlot s = sequence.getSlots().get(i);
             eq((i % colsNarrow) * (ColorSlot.SMALL_W + ColorSequence.HGAP), s.getX(),

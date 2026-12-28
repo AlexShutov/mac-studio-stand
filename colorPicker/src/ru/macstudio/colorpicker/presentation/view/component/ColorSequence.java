@@ -6,14 +6,16 @@ import java.util.List;
 /**
  * Контейнер вьюшек второстепенных цветов ({@link ColorSlot}) на общем грид-контейнере
  * {@link ColorGridContainer}: колонки определяются доступной шириной
- * ({@link WidthColumnsStrategy}), высота — по строкам (wrap_content). Пустой слот
- * добавляется последним элементом последовательности и служит добавлению нового цвета.
+ * ({@link WidthColumnsStrategy}), высота — по строкам (wrap_content). Собственные шаги
+ * сетки последовательности компактнее общих: 4/6 px (у основных ролей остаются 8/10).
+ * Пустой слот добавляется последним элементом последовательности и служит добавлению
+ * нового цвета.
  */
 public final class ColorSequence extends ColorGridContainer {
 
-    /** Псевдонимы шагов сетки для совместимости тестов и документации. */
-    public static final int HGAP = ColorGridContainer.HGAP;
-    public static final int VGAP = ColorGridContainer.VGAP;
+    /** Шаги сетки последовательности (px): компактнее общих шагов основных ролей 8/10. */
+    public static final int HGAP = 4;
+    public static final int VGAP = 6;
 
     /** Логические пиксели Swing при 96 dpi: 1 см = 96 / 2.54 ≈ 37.795 px. */
     public static int cmToPx(double cm) {
@@ -58,6 +60,16 @@ public final class ColorSequence extends ColorGridContainer {
     public ColorSlot getEmptySlot() {
         List<ColorSlot> all = getSlots();
         return all.isEmpty() ? null : all.get(all.size() - 1);
+    }
+
+    @Override
+    protected int hgap() {
+        return HGAP;
+    }
+
+    @Override
+    protected int vgap() {
+        return VGAP;
     }
 
     @Override
