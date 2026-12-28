@@ -169,6 +169,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
+        test("stand: fixed pixel scale keeps model size/isotropy across frame sizes relative to 490x466",
+                this::testStandFixedPixelScale);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
         test("stand sign hit area: nearby sign within radius including glyph holes/around, windows/center sign priority", this::testStandSignHitArea);
@@ -4842,6 +4844,83 @@ public final class PresentationSelfTest extends TestSuite {
         float[] nearEye = StandCamera.eye(pose, center, minDistance);
         check(eyeDistance(nearEye, center) > sphere,
                 "eye stays outside model sphere at min zoom: " + eyeDistance(nearEye, center) + " > " + sphere);
+    }
+
+    private void testStandFixedPixelScale() {
+        float[] min = {-145f, -7f, -145f};
+        float[] max = {145f, 147f, 145f};
+        int refW = ColorPickerLayoutState.VIEW_MIN_WIDTH;
+        int refH = ColorPickerLayoutState.VIEW_MIN_HEIGHT;
+        eq(490, refW, "fixed scale reference width 490");
+        eq(466, refH, "fixed scale reference height 466");
+        StandOrbitPose pose = StandOrbitPose.canonical();
+        float[] center = StandCamera.center(min, max);
+        float sphere = StandCamera.radius(min, max);
+        float refFit = StandCamera.fitDistance(min, max, 30f, (float) refW / (float) refH);
+        float fixedRef = StandCamera.fixedScaleDistance(min, max, 30f, refH, refW, refH);
+        check(Math.abs(refFit - fixedRef) < 1e-3f,
+                "fixed scale distance at 490x466 equals baseline fitDistance: " + fixedRef + " vs " + refFit);
+        int[][] sizes = {{490, 466}, {792, 847}, {490, 900}, {1200, 466}, {980, 932}, {1584, 1694}};
+        double baseWidthPx = -1;
+        double baseHeightPx = -1;
+        for (int[] size : sizes) {
+            int w = size[0];
+            int h = size[1];
+            float distance = Math.max(StandCamera.fixedScaleDistance(min, max, 30f, h, refW, refH),
+                    sphere * 1.05f);
+            float aspect = (float) w / (float) h;
+            float[] viewProj = StandCamera.viewProj(pose, center, distance, 30f, aspect);
+            float[] right = pose.right();
+            float[] up = pose.up();
+            float[] rPlus = projectPixel(viewProj, offsetPoint(center, right, sphere), w, h);
+            float[] rMinus = projectPixel(viewProj, offsetPoint(center, right, -sphere), w, h);
+            float[] uPlus = projectPixel(viewProj, offsetPoint(center, up, sphere), w, h);
+            float[] uMinus = projectPixel(viewProj, offsetPoint(center, up, -sphere), w, h);
+            float[] c = projectPixel(viewProj, center, w, h);
+            double widthPx = Math.hypot(rPlus[0] - rMinus[0], rPlus[1] - rMinus[1]);
+            double heightPx = Math.hypot(uPlus[0] - uMinus[0], uPlus[1] - uMinus[1]);
+            check(widthPx > 300 && widthPx < 340, "projected sphere width constant ~318 px at " + w + "x" + h
+                    + ": " + widthPx);
+            check(heightPx > 300 && heightPx < 340, "projected sphere height constant ~318 px at " + w + "x" + h
+                    + ": " + heightPx);
+            check(Math.abs(widthPx - heightPx) / Math.max(1e-6, widthPx) < 1e-3,
+                    "horizontal and vertical pixel scale equal at " + w + "x" + h + ": "
+                            + widthPx + " vs " + heightPx);
+            check(widthPx <= w && heightPx <= h, "model sphere fits inside frame " + w + "x" + h);
+            check(Math.abs(c[0] - w / 2.0) < 0.05 && Math.abs(c[1] - h / 2.0) < 0.05,
+                    "model center stays frame center at " + w + "x" + h);
+            if (baseWidthPx < 0) {
+                baseWidthPx = widthPx;
+                baseHeightPx = heightPx;
+            } else {
+                check(Math.abs(widthPx - baseWidthPx) < 0.5 && Math.abs(heightPx - baseHeightPx) < 0.5,
+                        "model pixel size unchanged vs 490x466 at " + w + "x" + h);
+            }
+        }
+        float zoomedDistance = Math.max(StandCamera.fixedScaleDistance(min, max, 30f, 847, refW, refH) * 0.5f,
+                sphere * 1.05f);
+        float[] zoomedVp = StandCamera.viewProj(pose, center, zoomedDistance, 30f, 792f / 847f);
+        float[] zrPlus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), sphere), 792, 847);
+        float[] zrMinus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), -sphere), 792, 847);
+        double zoomedPx = Math.hypot(zrPlus[0] - zrMinus[0], zrPlus[1] - zrMinus[1]);
+        check(Math.abs(zoomedPx - 2 * baseWidthPx) < 1.0,
+                "zoom 0.5 doubles pixel scale uniformly: " + zoomedPx + " vs " + (2 * baseWidthPx));
+        float posterDistance = StandCamera.fitDistance(min, max, 30f, 1210f / 250f);
+        float widePoster = StandCamera.fitDistance(min, max, 30f, 1210f / 900f);
+        check(Math.abs(posterDistance - widePoster) < 0.01f,
+                "poster aspect-fit distance remains aspect-independent for 1210-wide frames");
+        check(Math.abs(fixedRef - 1168f) < 40f, "reference distance remains near docked baseline: " + fixedRef);
+    }
+
+    private static float[] offsetPoint(float[] base, float[] direction, float k) {
+        return new float[] {base[0] + direction[0] * k, base[1] + direction[1] * k, base[2] + direction[2] * k};
+    }
+
+    private static float[] projectPixel(float[] viewProj, float[] point, int width, int height) {
+        float[] clip = StandCamera.transformPoint(viewProj, point);
+        float ndcX = clip[0] / clip[3];
+        float ndcY = clip[1] / clip[3];
+        return new float[] {(ndcX * 0.5f + 0.5f) * width, (ndcY * 0.5f + 0.5f) * height};
     }
 
     private void testStandOrbitPose() {

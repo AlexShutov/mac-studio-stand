@@ -97,7 +97,7 @@ public final class StandRenderPanel extends JPanel {
             engine = null;
             message = "Визуализация недоступна без экрана";
         } else {
-            engine = new StandRenderEngine(geometry, new EdtListener(), this.sceneTheme);
+            engine = new StandRenderEngine(geometry, new EdtListener(), this.sceneTheme, true);
             message = "Загрузка визуализации…";
         }
         addComponentListener(new ComponentAdapter() {

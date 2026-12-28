@@ -56,6 +56,8 @@ public final class StandSceneRenderer {
     private boolean tableVisible = true;
     private boolean bloomEnabled = true;
     private SceneTheme theme;
+    private int scaleReferenceWidth;
+    private int scaleReferenceHeight;
 
     public StandSceneRenderer(StandGeometry geometry) {
         this(geometry, SceneTheme.defaults());
@@ -90,6 +92,15 @@ public final class StandSceneRenderer {
     /** Смена темы: uniforms читаются каждый кадр, поэтому достаточно сохранить объект. */
     public void setTheme(SceneTheme theme) {
         this.theme = theme == null ? SceneTheme.defaults() : theme;
+    }
+
+    /**
+     * Опорный кадр фиксированного пиксельного масштаба (модель не сжимается при изменении вьюшки);
+     * нулевые значения — прежняя подгонка по фактическому аспекту (постеры).
+     */
+    public void setViewScaleReference(int width, int height) {
+        scaleReferenceWidth = width > 0 ? width : 0;
+        scaleReferenceHeight = height > 0 ? height : 0;
     }
 
     private static void setVec3(StandProgram program, String name, float[] v) {
@@ -159,7 +170,10 @@ public final class StandSceneRenderer {
         updateEmissive(paletteArgb);
         float aspect = (float) w / (float) h;
         float sphere = StandCamera.radius(boundsMin, boundsMax);
-        float baseDistance = StandCamera.fitDistance(boundsMin, boundsMax, FOV_DEG, aspect);
+        float baseDistance = scaleReferenceWidth > 0 && scaleReferenceHeight > 0
+                ? StandCamera.fixedScaleDistance(boundsMin, boundsMax, FOV_DEG, h,
+                scaleReferenceWidth, scaleReferenceHeight)
+                : StandCamera.fitDistance(boundsMin, boundsMax, FOV_DEG, aspect);
         float distance = Math.max(baseDistance * pose.zoomFactor(), sphere * 1.05f);
         float[] eye = StandCamera.eye(pose, center, distance);
         tableVisible = eye[1] > StandOverlayMesh.TABLE_Y;
