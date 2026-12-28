@@ -71,6 +71,7 @@ import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 import ru.macstudio.colorpicker.presentation.view.ColorTablesPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
+import ru.macstudio.colorpicker.presentation.view.FallbackButtonsPanel;
 import ru.macstudio.colorpicker.presentation.view.HeaderPanel;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
@@ -90,6 +91,7 @@ import ru.macstudio.colorpicker.presentation.view.component.MainColorsContainer;
 import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
 import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
+import ru.macstudio.colorpicker.presentation.view.component.TranslucentButton;
 import ru.macstudio.colorpicker.presentation.view.component.WidthColumnsStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
@@ -146,6 +148,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("layout state: height fallback floorH < fullH, details open/close, SHOW_ASSIGNMENT=false", this::testLayoutStateHeightDetails);
         test("tables measurement: preferred heights at width without visibility changes or tables preferred size", this::testTablesMeasureHeights);
         test("ColorPickerCard modes: FULL/NO_DETAILS/HEX_ONLY sizes, visibility, clicks and round-trip", this::testPickerCardModes);
+        test("fallback plaque: button composition, metrics, active, clicks, ellipsis and translucent paint", this::testFallbackButtons);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1761,6 +1764,177 @@ public final class PresentationSelfTest extends TestSuite {
         check(!colorA.sameRgb(colorB), "dragged cells differ");
         dispatchDrag(hex, b.x + 1, b.y);
         eq(6, events[0], "drag inside same cell does not re-emit");
+    }
+
+    private void testFallbackButtons() {
+        int[] clicks = {0, 0, 0};
+        FallbackButtonsPanel three = new FallbackButtonsPanel(true, true,
+                () -> clicks[0]++, () -> clicks[1]++, () -> clicks[2]++);
+        List<TranslucentButton> btns = new ArrayList<>();
+        collectComponents(three, TranslucentButton.class, btns);
+        eq(3, btns.size(), "three buttons with assignment and details");
+        eq("Назначение цветов", btns.get(0).getToolTipText(), "first button assignment");
+        eq("Палитра проекта", btns.get(1).getToolTipText(), "second button palette");
+        eq("Детали цвета", btns.get(2).getToolTipText(), "third button details");
+        ColorPickerLayoutState.ButtonMetrics m330Three = ColorPickerLayoutState.buttons(330, true, true);
+        three.applyMetrics(m330Three);
+        eq(m330Three.pagerHeight(), three.getPreferredSize().height, "plaque preferred height = pagerH");
+        for (TranslucentButton b : btns) {
+            eq(m330Three.buttonWidth(), b.getPreferredSize().width, "button preferred width from policy");
+            eq(m330Three.buttonHeight(), b.getPreferredSize().height, "button preferred height from policy");
+            eq(m330Three.fontSize(), b.getFont().getSize(), "button font size from policy");
+        }
+        three.setSize(330, m330Three.pagerHeight());
+        layoutTree(three);
+        for (int i = 0; i < btns.size(); i++) {
+            TranslucentButton b = btns.get(i);
+            dispatchClick(b, b.getWidth() / 2, b.getHeight() / 2);
+        }
+        eq(1, clicks[0], "assignment click callback");
+        eq(1, clicks[1], "palette click callback");
+        eq(1, clicks[2], "details click callback");
+
+        three.setActive(FallbackButtonsPanel.Kind.PALETTE, true);
+        check(three.button(FallbackButtonsPanel.Kind.PALETTE).isActive(), "palette button active");
+        check(!three.button(FallbackButtonsPanel.Kind.ASSIGNMENT).isActive(), "assignment stays inactive");
+        three.setActive(FallbackButtonsPanel.Kind.PALETTE, false);
+        check(!three.button(FallbackButtonsPanel.Kind.PALETTE).isActive(), "palette button deactivated");
+
+        three.setShowDetails(false);
+        List<TranslucentButton> twoBtns = new ArrayList<>();
+        collectComponents(three, TranslucentButton.class, twoBtns);
+        eq(2, twoBtns.size(), "details hidden leaves 2 buttons");
+        eq("Назначение цветов", twoBtns.get(0).getToolTipText(), "assignment remains first");
+        eq("Палитра проекта", twoBtns.get(1).getToolTipText(), "palette remains second");
+        ColorPickerLayoutState.ButtonMetrics m792Two = ColorPickerLayoutState.buttons(792, true, false);
+        three.applyMetrics(m792Two);
+        eq(380, m792Two.buttonWidth(), "792/2 policy width 380");
+        eq(40, m792Two.buttonHeight(), "792/2 policy height 40");
+        eq(13, m792Two.fontSize(), "792/2 policy font 13");
+        for (TranslucentButton b : twoBtns) {
+            eq(380, b.getPreferredSize().width, "792/2 button width 380");
+            eq(40, b.getPreferredSize().height, "792/2 button height 40");
+            eq(13, b.getFont().getSize(), "792/2 button font 13");
+        }
+        eq(56, three.getPreferredSize().height, "792/2 plaque height 56");
+        three.setShowDetails(true);
+        ColorPickerLayoutState.ButtonMetrics m792Three = ColorPickerLayoutState.buttons(792, true, true);
+        three.applyMetrics(m792Three);
+        eq(250, m792Three.buttonWidth(), "792/3 policy width 250");
+        eq(26, m792Three.buttonHeight(), "792/3 policy height 26");
+        eq(9, m792Three.fontSize(), "792/3 policy font 9");
+        eq(42, three.getPreferredSize().height, "792/3 plaque height 42");
+
+        FallbackButtonsPanel one = new FallbackButtonsPanel(false, false, null, null, null);
+        List<TranslucentButton> oneBtns = new ArrayList<>();
+        collectComponents(one, TranslucentButton.class, oneBtns);
+        eq(1, oneBtns.size(), "no assignment/no details leaves 1 palette button");
+        eq("Палитра проекта", oneBtns.get(0).getToolTipText(), "single button is palette");
+        ColorPickerLayoutState.ButtonMetrics m330One = ColorPickerLayoutState.buttons(330, false, false);
+        one.applyMetrics(m330One);
+        eq(306, m330One.buttonWidth(), "330/1 policy width 306");
+        eq(32, m330One.buttonHeight(), "330/1 policy height 32 (scale 306/380)");
+        eq(10, m330One.fontSize(), "330/1 policy font 10 (scale 306/380)");
+
+        FallbackButtonsPanel twoNoAssign = new FallbackButtonsPanel(false, true, null, null, null);
+        List<TranslucentButton> noAssignBtns = new ArrayList<>();
+        collectComponents(twoNoAssign, TranslucentButton.class, noAssignBtns);
+        eq(2, noAssignBtns.size(), "no assignment with details leaves palette + details");
+        eq("Палитра проекта", noAssignBtns.get(0).getToolTipText(), "palette first without assignment");
+        eq("Детали цвета", noAssignBtns.get(1).getToolTipText(), "details second without assignment");
+        ColorPickerLayoutState.ButtonMetrics m330Two = ColorPickerLayoutState.buttons(330, false, true);
+        twoNoAssign.applyMetrics(m330Two);
+        eq(149, m330Two.buttonWidth(), "2/330 policy width 149");
+        eq(24, m330Two.buttonHeight(), "2/330 policy height 24");
+        eq(9, m330Two.fontSize(), "2/330 policy font 9");
+
+        TranslucentButton button = new TranslucentButton("Палитра проекта", null);
+        button.setMetrics(380, 40, 13);
+        button.setSize(380, 40);
+        check(!button.isOpaque(), "translucent button is not opaque");
+        BufferedImage normal = paintTransparent(button);
+        int partialNormal = 0;
+        int centerNormal = normal.getRGB(190, 20);
+        int brightNormal = brightness(centerNormal);
+        for (int y = 0; y < normal.getHeight(); y++) {
+            for (int x = 0; x < normal.getWidth(); x++) {
+                int a = (normal.getRGB(x, y) >>> 24) & 0xFF;
+                if (a > 0 && a < 255) {
+                    partialNormal++;
+                }
+            }
+        }
+        check(partialNormal > 1000, "normal paint has semi-transparent pixels 0<alpha<255: " + partialNormal);
+        int alphaNormal = (centerNormal >>> 24) & 0xFF;
+        check(alphaNormal > 0 && alphaNormal < 255, "center pixel translucent alpha: " + alphaNormal);
+
+        button.dispatchEvent(new MouseEvent(button, MouseEvent.MOUSE_ENTERED, System.currentTimeMillis(),
+                0, 190, 20, 0, false, MouseEvent.NOBUTTON));
+        BufferedImage hover = paintTransparent(button);
+        check(brightness(hover.getRGB(190, 20)) != brightNormal || ((hover.getRGB(190, 20) >>> 24) & 0xFF) != alphaNormal,
+                "hover state changes paint");
+        button.dispatchEvent(new MouseEvent(button, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                MouseEvent.BUTTON1_DOWN_MASK, 190, 20, 1, false, MouseEvent.BUTTON1));
+        BufferedImage pressed = paintTransparent(button);
+        check(brightness(pressed.getRGB(190, 20)) != brightness(hover.getRGB(190, 20)),
+                "pressed state changes paint vs hover");
+        button.dispatchEvent(new MouseEvent(button, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(),
+                0, 190, 20, 1, false, MouseEvent.BUTTON1));
+        button.dispatchEvent(new MouseEvent(button, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(),
+                0, -1, -1, 0, false, MouseEvent.NOBUTTON));
+
+        button.setActive(true);
+        BufferedImage active = paintTransparent(button);
+        int brightActive = brightness(active.getRGB(190, 20));
+        check(brightActive > brightNormal + 30, "active state noticeably stronger than normal: "
+                + brightNormal + " -> " + brightActive);
+        check(((active.getRGB(190, 20) >>> 24) & 0xFF) > alphaNormal, "active state more opaque than normal");
+        button.setActive(false);
+
+        button.setEnabled(false);
+        BufferedImage disabled = paintTransparent(button);
+        check(brightness(disabled.getRGB(190, 20)) != brightNormal, "disabled state changes paint");
+        button.setEnabled(true);
+
+        int[] keyboardClicks = {0};
+        TranslucentButton keyButton = new TranslucentButton("Палитра проекта", () -> keyboardClicks[0]++);
+        keyButton.setMetrics(200, 32, 11);
+        keyButton.setSize(200, 32);
+        javax.swing.Action activate = keyButton.getActionMap().get("activate");
+        check(activate != null, "space/enter activation action installed");
+        activate.actionPerformed(new ActionEvent(keyButton, ActionEvent.ACTION_PERFORMED, "activate"));
+        eq(1, keyboardClicks[0], "keyboard activation invokes callback");
+        dispatchClick(keyButton, 10, 10);
+        eq(2, keyboardClicks[0], "mouse click invokes callback");
+        keyButton.setEnabled(false);
+        dispatchClick(keyButton, 10, 10);
+        eq(2, keyboardClicks[0], "disabled button ignores click");
+        activate.actionPerformed(new ActionEvent(keyButton, ActionEvent.ACTION_PERFORMED, "activate"));
+        eq(2, keyboardClicks[0], "disabled button ignores keyboard activation");
+
+        BufferedImage dummy = new BufferedImage(10, 10, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = dummy.createGraphics();
+        java.awt.FontMetrics fm = g.getFontMetrics(UiTheme.font(Font.BOLD, 9));
+        String longText = "Назначение цветов";
+        String clipped = TranslucentButton.ellipsize(longText, fm, 40);
+        check(!clipped.equals(longText), "ellipsis shortens long label: " + clipped);
+        check(clipped.endsWith("…"), "ellipsis ends with U+2026: " + clipped);
+        check(fm.stringWidth(clipped) <= 40, "ellipsized text fits max width: " + fm.stringWidth(clipped));
+        eq("Палитра", TranslucentButton.ellipsize("Палитра", fm, 300), "short label fits without change");
+        eq("", TranslucentButton.ellipsize(longText, fm, 2), "zero-fit width returns empty text");
+        g.dispose();
+    }
+
+    private static BufferedImage paintTransparent(JComponent component) {
+        BufferedImage img = new BufferedImage(component.getWidth(), component.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        component.paint(g);
+        g.dispose();
+        return img;
+    }
+
+    private static int brightness(int argb) {
+        return ((argb >> 16) & 0xFF) + ((argb >> 8) & 0xFF) + (argb & 0xFF);
     }
 
     private void testPickerCardModes() throws IOException {
