@@ -39,10 +39,14 @@
 | lwjgl-glfw-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | GLFW (окно/контекст) |
 | lwjgl-opengl-3.3.3.jar (+natives-windows, natives-macos-arm64) | 3.3.3 | BSD-3-Clause | вызовы OpenGL |
 | lwjgl-openal-3.3.3.jar | 3.3.3 | BSD-3-Clause | только классы (аудио выключено), нативы не нужны |
+| hid4java-0.8.0.jar | 0.8.0 | MIT | прямой HID SpaceMouse (hidapi, нативы Windows x64 и macOS) |
+| jna-5.14.0.jar | 5.14.0 | LGPL-2.1/Apache-2.0 | JNA для hid4java (нативы `jnidispatch`) |
 
-Таблица совпадает с `lib/README.md`; лицензии лежат в `lib/` (`LICENSE-FlatLaf-Apache-2.0.txt`,
-`LICENSE-libGDX-Apache-2.0.txt`, `LICENSE-LWJGL-BSD-3-Clause.txt`, `NOTICE-FlatLaf.txt`), при сборке
-они копируются в fat-jar в `META-INF/` (`META-INF/LICENSE*`, `META-INF/NOTICE*`).
+Таблица совпадает с `lib/README.md` (всего 16 jar из `fetch_libs.py` + FlatLaf); лицензии лежат в `lib/`
+(`LICENSE-FlatLaf-Apache-2.0.txt`, `LICENSE-libGDX-Apache-2.0.txt`, `LICENSE-LWJGL-BSD-3-Clause.txt`,
+`NOTICE-FlatLaf.txt`, `LICENSE-hid4java-MIT.txt`, `LICENSE-hidapi-BSD-3-Clause.txt`; у JNA и FlatLaf
+файлы лицензий есть внутри jar), при сборке копируются в fat-jar в `META-INF/` (`META-INF/LICENSE*`,
+`META-INF/NOTICE*`, `META-INF/jna-5.14.0/LICENSE`, `META-INF/flatlaf-3.8/LICENSE`).
 
 Загрузка и проверка сумм: `python tools\fetch_libs.py` (закреплено в `tools/libs.lock`; одна команда
 скачивает и проверяет весь список jar визуализации и лицензии).
