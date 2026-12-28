@@ -79,7 +79,7 @@ printf '%s\n' "$PLIST_DUMP" | grep -q '"LSApplicationCategoryType" => "public.ap
   echo "build-app.sh: в Info.plist нет LSApplicationCategoryType = public.app-category.utilities" >&2
   exit 1
 }
-printf '%s\n' "$PLIST_DUMP" | grep -q '"NSHighResolutionCapable" => true' || {
+printf '%s\n' "$PLIST_DUMP" | grep -Eq '"NSHighResolutionCapable" => (true|"true")' || {
   echo "build-app.sh: в Info.plist нет NSHighResolutionCapable = true" >&2
   exit 1
 }
