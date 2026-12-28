@@ -58,6 +58,13 @@
 детерминирована по геометрии. Ассет упаковывается в fat-jar (папка `assets/`), при запуске читается
 из classpath как `/assets/stand.bin`; при отсутствии ассета панель показывает заглушку.
 
+Ресурсы тем и иконок (`assets/themes/catalog.txt`, `assets/themes/wildberries.properties`,
+`assets/themes/dark.properties`, `assets/app_icon.png`, `assets/app_icon_wb.png`) лежат в папке
+`assets/` и копируются в fat-jar теми же скриптами `build.sh`/`build.bat` (изменений сборки не
+требуется). Проверка состава: `unzip -l color-picker.jar | grep -E "assets/(themes|app_icon)"`.
+Свойства темы читаются из classpath (`ClassLoader`), при отсутствии каталога тем приложение
+работает на встроенном WB-fallback (`UiTheme.applyFallback()`).
+
 Сборка идёт через `build.bat` → `tools/build_step.ps1` (или `build.sh` — тот же алгоритм):
 javac `--release 17 -encoding UTF-8` с `-cp lib\*`, распаковка всех jar из `lib/` в один fat-jar с
 проверкой дублей, добавление классов, лицензий и манифеста. Нативы включают **Windows (x64)** и
@@ -75,11 +82,12 @@ jar и лицензий — в `lib/README.md` и `lib/`.
 export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 java -XshowSettings:properties -version   # os.arch = aarch64
 sh build.sh                                # → Built: .../color-picker.jar
-java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (92/92 tests)
+java -jar color-picker.jar --test          # → SELF-TEST RESULT: PASS (108/108 tests)
 ```
 
-`--test` на jar: `SELF-TEST RESULT: PASS (92/92 tests)` (22 Domain, 14 Data, 50 Presentation,
-6 ArchitectureGuard).
+`--test` на jar: `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data, 65 Presentation,
+6 ArchitectureGuard). Темы: `./run_colorPicker.sh --theme dark` (или без флага — `wildberries`),
+постеры `--stand-poster ... --report ...` → `Color check: 48/48 OK`, `White clip check: OK`.
 
 Настройки окон между запусками хранятся в системном `java.util.prefs.Preferences` (macOS plist,
 Windows реестр), без самодельных файлов: границы главного окна (`WindowBounds`, ключи

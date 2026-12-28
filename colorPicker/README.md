@@ -43,6 +43,7 @@
   `sh mac/build-app.sh` (JDK 21 LTS arm64) → `mac/dist/Mac Studio Color Picker.app`; подробности — в `BUILD.md`.
 - **Аргументы CLI:**
   - `--test` (или `--selftest`) — автономные проверки логики без GUI (см. раздел 6);
+  - `--theme <id>` или `--theme=<id>` — выбрать встроенную тему UI + 3D (`wildberries` по умолчанию, `dark` — прежняя схема 1:1; id из `assets/themes/catalog.txt`). Успешный выбор сохраняется в Preferences (`macstudio/colorpicker/theme`, ключ `themeId`) и запоминается при следующем запуске без флага; неизвестный id/битая тема → предупреждение и откат на `wildberries`/fallback без изменения сохранённого выбора; пустой или пропущенный id — ошибка CLI. Постеры берут тему из `--theme` или `wildberries` независимо от Preferences;
   - `--example` — записать пример `colors.example.json` (5 основных цветов-ролей и 3 цвета цикла) в текущую папку;
   - `--out <файл.json | папка>` — переопределить путь сохранения/загрузки;
   - `--stand-poster <png> [--size ШxВ] [--colors colors.json] [--yaw град] [--pitch град] [--roll град]
@@ -63,9 +64,19 @@
 
 ## 2. Интерфейс
 
-Тёмная тема проекта: фон `#07040D` / поверхности `#1A0924`, акценты темы (не пресеты палитры:
-малина `#F8268E`, коралл `#FF7E4A`, циан `#6EEEFF`, фиолетовый `#9628D2`, лёд `#8CE6FF`). Все
-элементы интерфейса — собственные компоненты Java2D поверх FlatLaf Dark.
+Тема по умолчанию — `wildberries` (тёмный WB-стиль: фон `#0F0618`, поверхности `#1B0B2C`,
+акценты темы — не пресеты палитры: маджента `#E313BF`, коралл `#EC238D`, лаванда/циан `#C77DFF`,
+фиолетовый `#A73AFD`, лёд `#E9DDFF`). Встроенная тема `dark` воспроизводит прежнюю схему 1:1
+(фон `#07040D` / поверхности `#1A0924`, акценты `#F8268E`, `#FF7E4A`, `#6EEEFF`, `#9628D2`,
+`#8CE6FF`). Все цвета интерфейса и 3D берутся из токенов темы (`MacStudio.*Color` и
+`MacStudio.render.*` в `assets/themes/<id>.properties`), элементы интерфейса — собственные
+компоненты Java2D поверх `FlatPropertiesLaf`; 3D-токены идут в uniforms шейдеров через `SceneTheme`.
+Стартовый приоритет: `--theme` → сохранённый Preferences → `wildberries` → первая валидная тема →
+встроенный fallback. Смена темы в рантайме (`ThemeController.switchTheme`) обновляет UI, иконки
+всех окон и 3D без перезапуска; иконка окна берётся из ресурса темы `MacStudio.iconResource`
+(`/assets/app_icon_wb.png` для WB, `/assets/app_icon.png` для dark), при отсутствии/ошибке ресурса
+рисуется векторный fallback из текущих токенов; `BrandMark` и окна обновляют её вместе с темой.
+Подробности формата, таблицы токенов и инструкция «Как добавить тему» — в разделе 11.
 
 ### Визуализация подставки — левая половина окна (вкладок нет)
 
@@ -671,6 +682,11 @@ colorPicker\
                               5 основных цветов-ролей wide (2 колонки × 3 ряда) и цикл из 3 цветов из --example
   colors.example.json         пример формата (5 разных основных ролей: B2/A2/C1/D1/A6, цикл A1 → A2 → B2, palette: []), НЕ colors.json
   colors.json                 пользовательское состояние (не перезаписывается тестами)
+  assets\themes\catalog.txt   список id встроенных тем (строки; пустые и # игнорируются)
+  assets\themes\wildberries.properties  тема по умолчанию (UI-токены, 3D-токены, iconResource WB)
+  assets\themes\dark.properties         прежняя тёмная схема 1:1
+  assets\app_icon.png         растровая иконка темы dark (старый вид 1:1)
+  assets\app_icon_wb.png      растровая иконка темы wildberries
   README.md                   этот файл (доменные правила, UI, формат)
   AGENTS.md                   домен-независимые правила для агентов (слои, SOLID, тесты, сборка)
   ARCHITECTURE.md             архитектура слоёв, порты/адаптеры, схема зависимостей
@@ -684,23 +700,26 @@ colorPicker\
   src\ru\macstudio\colorpicker\
     ColorPickerApp.java       тонкий composition root (Main-Class): CLI -> сборка зависимостей -> GUI
     app\
-      CliOptions.java         разбор --test/--selftest, --example, --out, --help
-      CliRunner.java          выполнение CLI-режимов без Swing (--example через сервис+репозиторий)
+      CliOptions.java         разбор --test/--selftest, --theme/--theme=, --example, --out, --help
+      CliRunner.java          выполнение CLI-режимов без Swing (--example, постер с темой, предупреждения тем)
     domain\                   только JDK: без Swing/AWT/FlatLaf/IO/JSON/статической палитры
       model\ AppColor, PaletteColor, PaletteGroup, Palette, MainColorRole (5 ролей-цветов: код/название/глиф),
              ColorState (EnumMap 5 основных цветов + активная роль + pending), SwatchSelection (MAIN(role)/SMALL/NEW/NONE),
-             Assignment, HsvColor, HslColor (чистая HSL↔RGB/HSL↔HSV-математика hex-сетки)
+             Assignment, HsvColor, HslColor (чистая HSL↔RGB/HSL↔HSV-математика hex-сетки),
+             ThemeModel (id/имя/упорядоченная Map свойств), ThemeCatalogModel (темы + предупреждения)
       service\ PaletteService, AssignmentService (резервный цвет — BACKLIGHT), ColorSelectionService
                (EditTarget.MAIN+role/SELECTED/PENDING, selectMain(role), setMainColor(role,...), begin/clear/commit pending)
-      port\ ColorStateRepository, PaletteSource
-      exception\ StorageException
+      port\ ColorStateRepository, PaletteSource, ThemeSource (loadCatalog), ThemeRepository (load/save id темы)
+      exception\ StorageException, ThemeException
     data\                     адаптеры портов; не зависит от presentation
       json\ Json, ColorJsonMapper, JsonColorStateRepository
       palette\ BuiltInPaletteSource (24 цвета, 4 темы: Киберпанк 2077, Wildberries, Лазурные, Весенние)
-      storage\ OutputPathResolver (COLOR_PICKER_OUT/--out/папка/файл/user.dir)
+      storage\ OutputPathResolver (COLOR_PICKER_OUT/--out/папка/файл/user.dir), PreferencesThemeRepository
+      theme\ PropertiesThemeSource (assets/themes/catalog.txt + <id>.properties, валидация и предупреждения)
     presentation\             Swing/Java2D; не импортирует data.*
       controller\ ColorPickerController, ColorPickerViewModel, StatusMessage, ColorInputParser,
-                  RussianPlural (без Swing/AWT, тестируются headless)
+                  RussianPlural, ThemeController (приоритет старта/переключение/откат/предупреждения,
+                  без консоли и static mutable), ColorPickerLayoutState (без Swing)
       view\ ColorPickerView, ColorPickerFrame (контентный старт/минимум, только рост; правые таблицы
             без JScrollPane (включая палитру), зазоры таблиц 4, границы главного окна в Preferences
             `WindowBounds`, экран `screenId`),
@@ -721,7 +740,9 @@ colorPicker\
                       AdaptiveColorsLayout (LayoutManager координатора), SelectedColorsPanel (композит:
                       основные + зазор 19 px + вторичные), PillLabel, CornerLabel, WindowTile
                       (один public-класс на файл; без wildcard-импортов)
-      theme\ UiTheme (FlatLaf Dark, цвета/шрифты, awt(AppColor))
+      theme\ UiTheme (фасад токенов из UIManager с WB-fallback, apply/applyFallback, FlatPropertiesLaf,
+             iconResource), SceneTheme (17 троек 3D-токенов, parse/defaults), ThemeAware, ThemeRefresh
+             (рекурсивный обход без static state)
     testing\                  SelfTest (агрегатор), TestRecorder, TestSuite, DomainSelfTest,
                               DataSelfTest, PresentationSelfTest, ArchitectureGuard
 ```
@@ -1126,7 +1147,7 @@ cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио под�
 `Multi-Release: true` и лицензией FlatLaf в `META-INF/`, затем удаляет временную папку
 `%TEMP%\color_picker_build`. Для Linux/macOS есть эквивалент `build.sh` (нужен JDK 17+ в PATH или `JAVA_HOME`).
 
-После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (64/64 tests)`).
+После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (108/108 tests)`).
 
 ## 9. Примечания
 
@@ -1179,4 +1200,139 @@ cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио под�
 «Цвет» и «Список» в главном окне и при закрытии возвращает их с ростом окна; закрытие главного окна
 уничтожает окна карточек. Шапка адаптивна по ширине (только знак <260, короткий `MAC STUDIO` <450, без
 подзаголовка <720), заголовок списка на узкой ширине (<430) переносится в две строки вместе с «Очистить
-список». Проверки: `--test` → `SELF-TEST RESULT: PASS (102/102 tests)`; GUI-пункты — в `tools/mac_check.md`.
+список». Проверки: `--test` → `SELF-TEST RESULT: PASS (108/108 tests)` (блок A 102/102 + темы блока B);
+GUI-пункты — в `tools/mac_check.md`.
+
+---
+
+## 11. Темы оформления UI + 3D и как добавить тему (29.12.2026)
+
+Темы лежат в `assets/themes/`: `catalog.txt` (по одному id на строку; пустые строки и `#`-комментарии
+игнорируются; id — `[a-z0-9_-]+`) и файлы `<id>.properties` в UTF-8 (`Properties.load(Reader)`).
+Встроены две темы: `wildberries` (дефолт, тёмный WB-стиль, `@themeName = Wildberries`,
+`@baseTheme = dark`) и `dark` (прежняя схема 1:1, `@themeName = Dark`, `@baseTheme = dark`).
+Каждый файл содержит **все обязательные ключи**: `@baseTheme`, `@themeName`, стандартные цветовые
+ключи FlatLaf, все `MacStudio.<name>Color`, все `MacStudio.render.<name>`; `MacStudio.iconResource`
+необязателен. Отсутствие/невалидность обязательного ключа отклоняет тему с предупреждением;
+битый/отсутствующий файл и некорректный id пропускаются каталогом без падения. UI-часть
+(`@baseTheme`, переменные `@...`, стандартные ключи, `MacStudio.*Color`) уходит в `FlatPropertiesLaf`;
+render-токены парсит `SceneTheme`, а `MacStudio.iconResource` кладётся в `UIManager` отдельно
+(FlatLaf не получает `MacStudio.render.*` и `MacStudio.iconResource` и не пытается парсить тройки
+как цвет). Перед `FlatLaf.setup` `UiTheme` раскрывает переменные `@...` и проверяет цвета токенов
+через `FlatLaf.parseDefaultsValue`, чтобы битый цвет отклонялся без лога FlatLaf в stderr.
+
+Приоритет старта GUI: валидный `--theme` → сохранённый Preferences → `wildberries` → первая
+валидная тема → встроенный fallback (токены WB + FlatDarkLaf). Успешный явный выбор сохраняется в
+`Preferences` (`macstudio/colorpicker/theme`, ключ `themeId`); ошибка/неизвестный id сохраняет
+текущую тему и Preferences, откатывает LAF и возвращает предупреждение вызывающему (контроллер сам
+не пишет в stdout/stderr). Постеры не зависят от Preferences: `--theme id` или `wildberries`.
+Рантайм-переключение (`ThemeController.switchTheme`) обновляет UI через `ThemeRefresh`, окна
+карточек/визуализации и иконки окон, а 3D — командой `SetTheme` (перерисовка даже в остановке и
+свёрнутом окне; первый кадр сразу в теме старта).
+
+### UI-токены (`MacStudio.<name>Color`)
+
+| Токен | Wildberries | Dark |
+|---|---|---|
+| `bgDeep` | `#0F0618` | `#07040D` |
+| `bg` = `surface` | `#1B0B2C` | `#1A0924` |
+| `surfaceRaised` | `#29123E` | `#241030` |
+| `surfaceHover` | `#371850` | `#2F1A40` |
+| `fieldBg` | `#140924` | `#120819` |
+| `border` | `#4C2B69` | `#3E2E4E` |
+| `borderLight` | `#6A3D8F` | `#4E3C62` |
+| `text` | `#F6F6F9` | `#EBFAFF` |
+| `textSoft` | `#D7CAE8` | `#B9C7D9` |
+| `textMuted` | `#A98EC4` | `#8E7AA6` |
+| `pink` | `#E313BF` | `#F8268E` |
+| `coral` | `#EC238D` | `#FF7E4A` |
+| `cyan` | `#C77DFF` | `#6EEEFF` |
+| `ice` | `#E9DDFF` | `#8CE6FF` |
+| `purple` | `#A73AFD` | `#9628D2` |
+| `purpleDark` | `#481173` | `#782878` |
+| `graphite` | `#5A3A75` | `#4E3C62` |
+| `channelRed` | `#FF4D8D` | `#FF5266` |
+| `channelGreen` | `#3ED598` | `#58E08C` |
+| `channelBlue` | `#8E6BFF` | `#7E8CFF` |
+| `lavender` | `#C77DFF` | `#9678BE` |
+| `cardTop` | `#33194F` | `#2A1238` |
+| `slotNeutral` | `#B8A5CF` | `#B0B6C6` |
+| `onColorDark` | `#242424` | `#0B0614` |
+| `onColorLight` | `#F6F6F9` | `#FFFFFF` |
+| `onAccent` | `#FFFFFF` | `#FFFFFF` |
+
+Стандартные ключи FlatLaf в файлах заданы ссылками на переменные: `Panel.background=@bg`,
+`Viewport/ScrollPane.background=@surface`, `Label.foreground=@text`, `Label.disabledForeground=@textMuted`,
+`TextField.background=@fieldBg`, `TextField.foreground=@text`, `TextField.caretForeground=@ice`,
+`TextField.selectionBackground=@purpleDark`, `TextField.selectionForeground=@text`,
+`TextField.borderColor=@borderLight`, `TextField.focusedBorderColor=@pink`,
+`Component.focusColor/focusedBorderColor=@pink`, `Button.background=@surfaceRaised`,
+`Button.foreground=@text`, `Button.hoverBackground=@surfaceHover`,
+`Button.pressedBackground=@purpleDark`, `Button.disabledText=@textMuted`,
+`Button.focusedBorderColor=@pink`, `ScrollBar.track=@bgDeep`, `ScrollBar.thumb=@borderLight`,
+`ScrollBar.hoverThumb=@purpleDark`, `ScrollBar.pressedThumb=@purple`, `ToolTip.background=@fieldBg`,
+`ToolTip.foreground=@text`, `ToolTip.borderColor=@borderLight`, `OptionPane.background=@surface`,
+`OptionPane.messageForeground=@text`, `Separator.foreground=@border`. Нецветные дуги/инсеты/шрифты
+и `JFrame/JDialog.setDefaultLookAndFeelDecorated(true)` ставит `UiTheme.apply`.
+
+### 3D-токены (`MacStudio.render.<name>`, линейные RGB float, могут быть >1)
+
+| Токен | Wildberries | Dark |
+|---|---|---|
+| `metalBase` | `0.120,0.095,0.155` | `0.105,0.112,0.135` |
+| `graphiteAlbedo` | `0.045,0.032,0.060` | `0.052,0.055,0.064` |
+| `graphiteF0` | `0.035,0.025,0.050` | `0.040,0.043,0.052` |
+| `tableAlbedo` | `0.035,0.022,0.050` | `0.024,0.026,0.032` |
+| `tableF0` | `0.04,0.04,0.04` | `0.04,0.04,0.04` |
+| `keyLight` | `3.0,2.4,2.8` | `3.0,2.9,2.8` |
+| `fillLight` | `0.55,0.35,1.0` | `0.35,0.45,0.70` |
+| `rimLight` | `0.014,0.003,0.009` | `0.0108,0.0042,0.0132` |
+| `envLow` | `0.020,0.008,0.030` | `0.010,0.008,0.014` |
+| `envMid` | `0.070,0.030,0.110` | `0.040,0.034,0.055` |
+| `envHigh` | `0.160,0.090,0.240` | `0.11,0.12,0.17` |
+| `softboxKey` | `2.6,2.5,2.4` | `2.6,2.5,2.4` |
+| `softboxFill` | `0.55,0.35,1.0` | `0.5,0.65,1.0` |
+| `softboxRim` | `0.70,0.15,0.55` | `0.55,0.18,0.8` |
+| `bgInner` | `0.130,0.055,0.190` | `0.070,0.050,0.100` |
+| `bgOuter` | `0.035,0.012,0.055` | `0.012,0.008,0.020` |
+| `bgGlow` | `0.30,0.09,0.45` | `0.10,0.035,0.12` |
+
+Тройки — ровно три конечных неотрицательных числа через запятую (парсер `Locale.ROOT`);
+направления/множители шейдера (`*1.3`, `*1.4`, `*0.45`, `*0.16`, `WINDOW_*`, `SIGN_*`, `GLASS_REFL`,
+`GLASS_HAZE`, `TABLE_RING`, `RIBBON_*`) остаются кодовыми константами. WB-значения откалиброваны
+постерами (`Color check: 48/48 OK`, `White clip check: OK`), `dark` 1:1 совпадает со старой схемой
+(пиксельные эталоны старой схемы совпадают по хешам).
+
+### FlatLaf-функции и ограничения `.properties`
+
+В `assets/themes/<id>.properties` используются синтаксис Java `Properties` и функции/переменные
+FlatLaf: объявление переменных `@bgDeep = #0F0618`, ссылки `@bgDeep`, CSS-подобные hex-цвета
+`#RGB`/`#RRGGBB`/`#RRGGBBAA`, функции `darken(color, % )`, `lighten(color, %)`, `mix(color1, color2, %)`
+и другие функции FlatLaf над цветами/числами. Ограничения формата `.properties`:
+- один файл — одна тема, плоский набор пар `ключ = значение` (без вложенности/массивов/секций);
+- кодировка UTF-8, комментарии только с начала строки (`#` или `!`), пробелы/спецсимволы в ключах
+  экранируются правилами `java.util.Properties`, переносы значений — только через `\`;
+- обязательные ключи должны присутствовать и быть непустыми; `MacStudio.render.*` — строго тройка
+  чисел без выражений FlatLaf; `MacStudio.iconResource` — необязательный путь classpath-ресурса;
+- ссылки `@имя` должны существовать и не образовывать цикл (иначе тема отклоняется с предупреждением);
+- `catalog.txt` содержит только id (`[a-z0-9_-]+`) по одному на строку; порядок строк — порядок тем.
+
+### Как добавить тему
+
+1. Скопируйте `assets/themes/wildberries.properties` в `assets/themes/<id>.properties` (например,
+   `assets/themes/mytheme.properties`).
+2. Измените `@themeName` (отображаемое имя), при необходимости `@baseTheme` (база FlatLaf, обычно
+   `dark`), значения переменных `@...` и/или `MacStudio.*Color` / `MacStudio.render.*`; при желании
+   задайте свой `MacStudio.iconResource` (путь к PNG в `assets/`, иначе будет векторный fallback).
+   Все обязательные ключи и формат тройки render-токенов сохраните; можно использовать переменные и
+   FlatLaf-функции (`darken`, `lighten`, `mix`, …).
+3. Добавьте строку `<id>` в `assets/themes/catalog.txt` (только строчные латинские буквы, цифры,
+   `_`, `-`).
+4. Пересоберите приложение из `colorPicker/`: `./build.sh` (Windows — `build.bat`) — `assets/`
+   копируется в `color-picker.jar` автоматически.
+5. Запустите с темой: `./run_colorPicker.sh --theme <id>` (или `--theme=<id>`; Windows —
+   `run_colorPicker.bat --theme <id>`), либо проверьте постер:
+   `./run_colorPicker.sh --theme <id> --stand-poster /tmp/t.png --report /tmp/t.txt` (ожидаются
+   `Color check: 48/48 OK` и `White clip check: OK`). Неверный id/битый файл не роняет приложение:
+   предупреждение в статусе/stderr и откат на `wildberries`/fallback; успешный выбор запоминается
+   в Preferences до следующего запуска без флага.

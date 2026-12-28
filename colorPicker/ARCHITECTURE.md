@@ -63,6 +63,8 @@ src/ru/macstudio/colorpicker/
       Assignment.java                    # нумерация 44 окон и циклическое назначение
       HsvColor.java                      # HSV-значение и чистая конвертация HSV <-> RGB
       HslColor.java                      # чистая HSL↔RGB и HSL↔HSV-математика hex-сетки (без Swing/IO)
+      ThemeModel.java                    # неизменяемая тема: id, displayName, упорядоченная Map свойств
+      ThemeCatalogModel.java             # темы из каталога + предупреждения загрузки (неизменяемо)
     service/
       PaletteService.java                # распознавание RGB/HEX с учётом палитры (через порт)
       AssignmentService.java             # расчёт назначения по состоянию (делегат Assignment)
@@ -71,8 +73,11 @@ src/ru/macstudio/colorpicker/
     port/
       ColorStateRepository.java          # загрузка/сохранение состояния
       PaletteSource.java                 # источник данных палитры
+      ThemeSource.java                   # ThemeCatalogModel loadCatalog() — источник встроенных тем
+      ThemeRepository.java               # Optional<String> loadThemeId(), void saveThemeId(String)
     exception/
       StorageException.java              # unchecked-ошибка хранилища
+      ThemeException.java                # unchecked-ошибка темы (нет ключа/битый токен/файл)
   data/
     package-info.java
     json/
@@ -84,6 +89,9 @@ src/ru/macstudio/colorpicker/
                                         # (Киберпанк 2077, Wildberries, Лазурные оттенки, Весенние свежие)
     storage/
       OutputPathResolver.java            # путь сохранения (COLOR_PICKER_OUT/--out/папка/файл/user.dir)
+      PreferencesThemeRepository.java    # Preferences-узел macstudio/colorpicker/theme, ключ themeId
+    theme/
+      PropertiesThemeSource.java         # classpath assets/themes/catalog.txt + <id>.properties, валидация, пропуск с предупреждением
   presentation/
     package-info.java
     controller/
@@ -92,6 +100,8 @@ src/ru/macstudio/colorpicker/
       StatusMessage.java                 # текст статуса + уровень (INFO/OK/WARN)
       ColorInputParser.java              # разбор/зажим HEX, RGB, HSV полей
       RussianPlural.java                 # склонение «цвет/цвета/цветов»
+      ThemeController.java               # приоритет старта, switchTheme, откаты LAF/Preferences, предупреждения (без консоли/static mutable)
+      ColorPickerLayoutState.java        # чистая политика адаптивной раскладки и фолбэка (без Swing)
     view/
       ColorPickerView.java               # узкий интерфейс отрисовки (порт окна для контроллера)
       ColorPickerFrame.java              # тонкое окно: собирает панели, реализует ColorPickerView, EDT
@@ -103,6 +113,10 @@ src/ru/macstudio/colorpicker/
       PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
       AssignmentCard.java                # карточка назначения окон 1–44 (4×11 плиток)
       StatusBarPanel.java                # нижняя строка статуса и цикла
+      AppIconFactory.java                # иконка из MacStudio.iconResource (WB/dark PNG) или векторный fallback из токенов
+      BrandMark.java                     # кэш иконки шапки с перегенерацией в applyTheme
+      CardWindowHost.java                # немодальный диалог карточки 792 px с обновлением темы и иконки
+      ColorTablesPanel.java, FallbackButtonsPanel.java, HeaderPanel.java, DockedColumnsLayout.java
     view/component/
       PaintUtils.java                    # rr(), paintSwatch(), truncateDraw(), paintSelectionOutline()
       CardPanel.java, AccentButton.java, RoundButton.java, MainSwatch.java, PaletteSwatch.java
@@ -123,7 +137,11 @@ src/ru/macstudio/colorpicker/
       ColorPickerPanel.java              # Photoshop-style пикер: минимум 230×166, растягивается по ширине,
                                          # высота постоянна 166 (SV 200×150 растёт по ширине, Hue 22×150), реализует ColorPicker
     theme/
-      UiTheme.java                       # FlatLaf Dark + цвета/шрифты темы, awt(AppColor)
+      UiTheme.java                       # фасад UI-токенов из UIManager (MacStudio.*Color) с WB-fallback; apply/applyFallback,
+                                         # FlatPropertiesLaf только UI-часть, iconResource, pre-validation цветов, awt(AppColor)
+      SceneTheme.java                    # неизменяемые 17 троек 3D-токенов MacStudio.render.*, parse/defaults, defensive copy
+      ThemeAware.java                    # интерфейс applyTheme() для кэшированных цветов/HTML/тултипов
+      ThemeRefresh.java                  # рекурсивный один проход ThemeAware.applyTheme() по дереву (без static state)
   testing/
     SelfTest.java                        # агрегатор проверок (--test), вывод [OK]/[FAIL], код 0/1
     TestRecorder.java / TestSuite.java   # формат [OK]/[FAIL] и общие утверждения для наборов
@@ -343,7 +361,9 @@ ColorPickerFrame ◀────────────── render(viewModel)
   сервис выбора, JSON-маппер, грид, стратегии, координатор и вьюхи разделены; OCP: новая стратегия
   колонок/ориентации без правки каркаса грида, новая роль добавляется в enum и попадает в слоты/JSON;
   LSP/ISP/DIP: маленькие порты и интерфейсы, presentation не импортирует `data.*`.
-- **Тема** `UiTheme` — только presentation: FlatLaf Dark, цвета/шрифты, `awt(AppColor)`.
+- **Тема** `UiTheme` — только presentation: фасад токенов из `UIManager` с WB-fallback,
+  `FlatPropertiesLaf`/`FlatDarkLaf` fallback, шрифты, `awt(AppColor)`, `iconResource`; токены заданы
+  в `assets/themes/*.properties` (дефолт `wildberries`, `dark` — прежняя схема 1:1).
 
 ## 6. Composition root и ручная сборка зависимостей
 
@@ -633,3 +653,76 @@ NORTH с удалением из старого родителя (`buildDockedTr
   `requiredContentH`, без роста на старте/ресайзе; старт восстанавливает сохранённые сжатые границы с
   адаптивным минимумом по фактической ширине; dock↔undock сохраняет фактический размер docked в
   `dockedWindowBounds`; старый `enforceMinimumSizeFromLayout` удалён).
+
+## 11. Темы UI + 3D (блок B, 29.12.2026)
+
+Поток темы: `assets/themes/catalog.txt` + `<id>.properties` → `data.theme.PropertiesThemeSource`
+(реализует `domain.port.ThemeSource`, отдаёт `ThemeCatalogModel` с предупреждениями) →
+`ThemeController` (composition root передаёт `ThemeSource`/`ThemeRepository`) → `UiTheme`/`SceneTheme`
+→ `ColorPickerFrame`/`StandSceneRenderer` (через `SetTheme`/uniforms). Слойность сохранена: домен —
+`ThemeModel`/`ThemeCatalogModel`/порты/`ThemeException` без Swing/IO/FlatLaf; данные —
+`PropertiesThemeSource` и `PreferencesThemeRepository` без presentation; presentation —
+`ThemeController`, `UiTheme`, `SceneTheme`, `ThemeAware`/`ThemeRefresh` и компоненты без `data.*`.
+
+- **Валидация и загрузка.** `PropertiesThemeSource` читает UTF-8 `Properties.load(Reader)`,
+  проверяет id (`[a-z0-9_-]+`), отсутствие обязательных ключей (`@baseTheme`, стандартные ключи,
+  `MacStudio.*Color`, `MacStudio.render.*`), формат render-тройки (3 конечных неотрицательных числа);
+  битый/отсутствующий файл, дубликат или плохой ключ → предупреждение и пропуск темы без падения;
+  недоступный каталог → пустой каталог + предупреждение. `@themeName` даёт displayName (fallback id).
+- **`ThemeController`** — только EDT для применения UI; API `themes()`, `currentTheme()`,
+  `currentSceneTheme()`, `warnings()`, `addListener`/`removeListener`, `switchTheme(id)`,
+  `applyStartup(requestedId)`, `resolvePosterTheme(requestedId)`. Старт: валидный `--theme` →
+  сохранённый Preferences → `wildberries` → первая валидная тема → встроенный fallback; сохраняет
+  только успешный явный выбор; слушатели на старте не уведомляются. Неизвестный id/битая тема →
+  `false`, текущая тема и Preferences целы, LAF откатывается (`restoreUi`), слушатели уведомляются
+  для восстановления дерева. Ошибки `UiTheme.apply` после частичной установки LAF откатываются
+  повторным применением прежней темы/fallback. Контроллер не пишет в stdout/stderr, предупреждения
+  отдаёт вызывающему; `resolvePosterTheme` работает без Swing и Preferences (ошибки → warning + WB).
+- **`UiTheme`** — без mutable static: геттеры `bgDeep()…onAccent()` читают
+  `UIManager.getColor("MacStudio.<name>Color")` с неизменяемыми WB-константами; `hex()`,
+  `iconResource()`, `font/mono/glyphFont/alpha/awt/mix/brighten/aa` сохранены. Перед `FlatLaf.setup`
+  раскрывает переменные `@...` и проверяет цвета `MacStudio.*Color` и стандартных ключей через
+  `FlatLaf.parseDefaultsValue(..., Color.class)` (ошибка → `ThemeException` без лога FlatLaf в stderr).
+  В `FlatPropertiesLaf` передаются только `@baseTheme`, переменные, стандартные ключи и
+  `MacStudio.*Color` (не `MacStudio.render.*` и не `MacStudio.iconResource`); после setup ставятся
+  нецветные дуги/инсеты/шрифты, декорации окон и `MacStudio.iconResource`. После setup обязательные
+  `MacStudio.*Color` проверяются через `UIManager.getColor`; `applyFallback()` = `FlatDarkLaf.setup`
+  + WB-токены/стандартные ключи/геометрия без ассетов.
+- **`SceneTheme` и 3D.** `SceneTheme.parse(ThemeModel)` читает ровно 17 троек
+  `MacStudio.render.*` (`Locale.ROOT`, запятая, конечные неотрицательные); `defaults()` равен
+  `wildberries.properties`; `dark` совпадает со старыми render-константами. `StandShaders.SCENE_FS`
+  и `COMPOSITE_FS` используют uniforms (`uMetalBase…`, `uBgInner/uBgOuter/uBgGlow`), старых цветовых
+  литералов нет; `StandSceneRenderer` хранит `SceneTheme`, `setTheme`, выставляет uniforms каждый
+  кадр. `StandCommand.SetTheme(SceneTheme)` обрабатывается на GL-потоке: `renderer.setTheme`,
+  `dirty=true` (перерисовка в остановке и после возврата из свёрнутого состояния). Начальная тема
+  передаётся `StandRenderEngine`/`StandRenderPanel`/`StandDockHost` конструктором, чтобы первый кадр
+  не был тёмным. `StandRenderPanel.applyTheme(SceneTheme)` шлёт команду (без no-arg `ThemeAware`),
+  `StandDockHost.applyTheme(SceneTheme)` делегирует; в `ThemeAware` эти классы не входят.
+- **Рантайм-обновление UI.** `ThemeAware.applyTheme()` реализуют компоненты с кэшированными
+  цветами/HTML/тултипами/явными `setForeground/setBorder` (`HeaderPanel`, `StatusBarPanel`,
+  `CardPanel`, `ColorPickerCard`, `PaletteCard`, `SelectedColorsCard`, `AssignmentCard`, `ColorSlot`,
+  `StandControlsBar`, `BrandMark`, `AccentButton`, `RoundButton`, `PillLabel`, `TranslucentButton`
+  и др.); компоненты, читающие токены только в `paintComponent`, перерисовываются автоматически.
+  `ThemeRefresh.apply(root)` делает один рекурсивный проход и вызывает `applyTheme()` у
+  реализующих (без static state). `ColorPickerFrame.applyThemeAndRefresh()` после применения токенов
+  вызывает `SwingUtilities.updateComponentTreeUI(this)` и обновляет все owned-окна
+  (`CardWindowHost.applyThemeAndRefresh`, `StandDockHost.applyThemeAndRefresh(scene)`), сбрасывает
+  фоны корневых панелей на `bgDeep`, пересоздаёт иконки окна/диалогов, делает
+  `ThemeRefresh.apply(rootPanel)` и `updateResponsiveLayout(true)` (пересчёт раскладки как
+  `contentChanged`), затем revalidate/repaint. Frame подписывается на `ThemeController` в конструкторе
+  и отписывается в `windowClosed`. `HeaderPanel` обновляет HTML-цвет бренда/подписи, `ColorSlot` —
+  тултипы с `textMuted`/`slotNeutral`, `AssignmentCard` хранит последний view-model и переустанавливает
+  подписи/пилюлю, `CardWindowHost` обновляет контент/иконку и сохраняет синхронизацию дубликатов.
+- **Иконка.** `AppIconFactory.createAppIcon(size)` читает `UiTheme.iconResource()` (`/assets/app_icon.png`
+  для dark, `/assets/app_icon_wb.png` для WB), при отсутствии/ошибке PNG строит векторную иконку из
+  текущих токенов `pink/purple/cyan/ice/onAccent`; `createWindowIcons()` даёт набор 64/256/1024 для
+  `setIconImages`. `BrandMark.applyTheme()` перегенерирует кэшированный `BufferedImage`;
+  `ColorPickerFrame` и хосты окон/диалогов обновляют иконки вместе с темой.
+- **Проверки.** `PresentationSelfTest`: `UiTheme` fallback/синтетическая тема/FlatLaf-функции/валидация/
+  пиксели/HTML; `SceneTheme` parse/WB/dark/невалидные токены и uniforms шейдеров; `ThemeController`
+  приоритет/отказы/откат LAF/Preferences/постер/CLI `--theme`/пустые stdout-stderr; `ThemeRefresh`
+  (рекурсия, пиксели, HTML, тултипы, кнопки, иконка WB↔dark, векторный fallback); совместимость
+  плашки/фолбэк-карточек/`CardWindowHost` и синхронизации после смены темы. `DataSelfTest` — каталог,
+  обе темы, обязательные ключи/формат чисел, битый/отсутствующий файл, Preferences round-trip.
+  Итог: `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data, 65 Presentation,
+  6 ArchitectureGuard). Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`.

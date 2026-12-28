@@ -84,7 +84,9 @@
 | `*Host`, `*Window` | `presentation.view` | хосты и отдельные окна Swing (пристыковка/отстыковка визуализации) |
 | `*View`, `*Frame`, `*Panel`, `*Card`, `*Bar`, `*Factory` | `presentation.view` | Swing-окно/панель/карточка/диалог |
 | кнопки, свотчи, плитки, layout-панели, `*Container`, `*Strategy`, `*Layout` | `presentation.view.component` | переиспользуемые визуальные элементы и политики раскладки (один public-класс на файл): `ColorGridContainer`, `ColorSequence`, `MainColorsContainer`, `SelectedColorsPanel`, `AdaptiveColorsLayout`, `ColumnStrategy`/`WidthColumnsStrategy`/`FixedColumnsStrategy`, `ColorsOrientationStrategy`/`CapacityOrientationStrategy` |
-| `*Theme`, `PaintUtils` | `presentation.theme` / `presentation.view.component` | тема, шрифты, отрисовка; адаптация домен-цвета к типам Swing |
+| `*Theme`, `PaintUtils`, `ThemeAware`, `ThemeRefresh`, `SceneTheme`, `UiTheme` | `presentation.theme` / `presentation.view.component` | тема, токены/шрифты/3D-палитра, рантайм-обновление; `UiTheme` без mutable static, `ThemeRefresh` один рекурсивный проход `applyTheme()` |
+| `ThemeModel`, `ThemeCatalogModel`, `ThemeSource`, `ThemeRepository`, `ThemeException` | `domain.model` / `domain.port` / `domain.exception` | тема и каталог тем (неизменяемо), порты загрузки/сохранения выбора, unchecked-ошибка темы |
+| `*ThemeSource`, `*ThemeRepository` | `data.theme` / `data.storage` | адаптеры тем: `PropertiesThemeSource` (classpath `assets/themes/*`, валидация/предупреждения) и `PreferencesThemeRepository` (`macstudio/colorpicker/theme/themeId`) |
 | `*Test` / `SelfTest` / `ArchitectureGuard` | `testing` | самопроверки без GUI |
 
 Правила имён:
@@ -235,19 +237,22 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 92 проверкиа: 22 доменная — включая `SpaceMouseSample`
-  (зажим осей, маска кнопок), 14 данных — включая парсер `stand.bin` на фикстурах v1/v2 и настоящий
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 108 проверок: 22 доменная — включая `SpaceMouseSample`
+  (зажим осей, маска кнопок), 15 данных — включая темы (каталог, обе темы, валидация/битые файлы,
+  Preferences round-trip) и парсер `stand.bin` на фикстурах v1/v2 и настоящий
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  50 presentation — включая общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
+  65 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
+  `ThemeController` приоритет/отказы/пустые потоки, `ThemeRefresh` пиксели/HTML/тултипы/иконки, совместимость
+  плашки/фолбэк-карточек/`CardWindowHost` и синхронизация), общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
   `hasMotion`/`applyManipulate`), view-state
   визуализации (палитра 64 цветов с цветом нижней подсветки 60, цели клика свечение/щель → MAIN BACKLIGHT,
   hit-test знаков `nearbySignId`/`signPickRadius`), маппинг кнопок, направление
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
-  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 92/92). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 108/108). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -630,3 +635,66 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
 - Окна карточек: `CardWindowHost` — одно немодальное `JDialog` на карточку (`Цвет`, `Палитра проекта`, `Назначение цветов окон 1–44`), внешние поля 12 px, карточка ровно 792 px и высота по раскладке на 792 (палитра 10×3 ряда ~187 px), `DO_NOTHING_ON_CLOSE`→hide без dispose, один путь `setOpen/toggle/closeRequested` с колбэком активности, `dispose` только при закрытии главного окна; дубликаты синхронизируются в `ColorPickerFrame.syncCardWindows` (цвет/HSV, палитра→`onPaletteColorPicked`, назначение 44 плиток, клик 3D подсвечивает плитку в основной и диалоговой карточках).
 - Главное окно: `DockedColumnsLayout` (ячейки из политики, preferred 1634, минимум 569), `StandRenderPanel.MIN_SIDE=189` (5 см), шапка адаптивна (<260 только BrandMark, <450 короткий `MAC STUDIO`, <720 без подзаголовка, высота 78), `SelectedColorsCard` при ширине <430 переводит заголовок и «Очистить список» в две строки. `ColorPickerFrame.updateResponsiveLayout(contentChanged)` применяет видимость карточек/плашки/окон, метрики, active кнопок, минимум `minContentW/minContentH` и рост при `contentChanged` (предыдущий полный режим + ширина ≥792 → `requiredFullContentH`, иначе `requiredContentH`), без роста на старте/ресайзе; старт восстанавливает сохранённые сжатые границы с адаптивным минимумом по фактической ширине; dock↔undock сохраняет фактический размер docked в `dockedWindowBounds`. Старый `enforceMinimumSizeFromLayout`/`syncRootToWindowWidth` удалены.
 - Тесты: `PresentationSelfTest` +10 проверок (политика ширин/фолбэка/метрик, высоты/детали, замеры, режимы карточки, плашка, хосты, docked layout/min side, адаптивные шапки, синхронизация диалогов, границы ±1 и рост); итог `SELF-TEST RESULT: PASS (102/102 tests)` (22 Domain, 14 Data, 60 Presentation, 6 Guard). Документы и ручные GUI-пункты: `README.md`, `ARCHITECTURE.md`, `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md` (BUG-A-01 — принято, раздел багхунтинга A).
+
+## 10. Темы UI + 3D (блок B, 29.12.2026)
+
+- **Дефолт — `wildberries`** (`assets/themes/wildberries.properties`), встроенная `dark` —
+  прежняя схема 1:1 (`assets/themes/dark.properties`); каталог `assets/themes/catalog.txt`
+  (`wildberries`, `dark`). Все цвета UI/3D — только из токенов темы (`MacStudio.<name>Color`
+  и `MacStudio.render.<name>`); хардкоды палитры в presentation запрещены, алгоритмические
+  белые/чёрные alpha-тени/блики и радужная HSV-математика допустимы. Fallback-константы
+  `UiTheme` равны WB (headless/до `apply`).
+- **Роли темы.** Домен: `ThemeModel` (id/displayName/упорядоченная Map), `ThemeCatalogModel`
+  (темы + предупреждения), порты `ThemeSource.loadCatalog()` и `ThemeRepository` (load/save id),
+  `ThemeException`. Данные: `PropertiesThemeSource` (UTF-8 `.properties`, проверка `@baseTheme`,
+  стандартных ключей, `MacStudio.*Color`, render-троек; битый/отсутствующий файл и плохой id →
+  предупреждение и пропуск, каталог недоступен → пустой + предупреждение) и
+  `PreferencesThemeRepository` (узел `macstudio/colorpicker/theme`, ключ `themeId`). Presentation:
+  `ThemeController` (только EDT для UI; `themes/currentTheme/currentSceneTheme/warnings`,
+  `addListener/removeListener`, `switchTheme`, `applyStartup`, `resolvePosterTheme`; без консоли и
+  static mutable), `UiTheme` (геттеры токенов из `UIManager` с WB-fallback, `hex/iconResource`,
+  `apply`/`applyFallback`, без mutable static), `SceneTheme` (17 троек float, `parse/defaults`,
+  defensive copy), `ThemeAware.applyTheme()` и `ThemeRefresh.apply(root)` (один рекурсивный проход,
+  без static state).
+- **Правила применения.** `UiTheme.apply`: pre-validation цветов (раскрытие `@переменных` и
+  `FlatLaf.parseDefaultsValue` до setup — ошибки не пишут лог FlatLaf в stderr), затем
+  `FlatPropertiesLaf` получает только UI-часть (`@baseTheme`, переменные, стандартные ключи и
+  `MacStudio.*Color`, **не** `MacStudio.render.*` и **не** `MacStudio.iconResource`), после setup —
+  нецветные дуги/инсеты/шрифты, декорации окон и `MacStudio.iconResource`; проверка обязательных
+  цветов через `UIManager.getColor`. `applyFallback()` = `FlatDarkLaf` + WB-токены/геометрия.
+  Старт GUI: валидный `--theme` → Preferences → `wildberries` → первая валидная → fallback; при
+  ошибке текущая тема/Preferences сохраняются, LAF откатывается, предупреждение возвращается
+  вызывающему (контроллер не печатает; печатают только app/CLI). Успешный явный выбор сохраняется.
+  Постеры игнорируют Preferences (`--theme` или WB). CLI: `--theme id`, `--theme=id`; пустой или
+  пропущенный id — ошибка CLI.
+- **Рантайм-обновление.** Компоненты с кэшем/HTML/тултипами/явными `setForeground/setBorder`
+  реализуют `ThemeAware` и переустанавливают токены (`HeaderPanel`, `StatusBarPanel`, `CardPanel`,
+  `ColorPickerCard`, `PaletteCard`, `SelectedColorsCard`, `AssignmentCard`, `ColorSlot`,
+  `StandControlsBar`, `BrandMark`, `AccentButton`, `RoundButton`, `PillLabel`, `TranslucentButton`);
+  читающие токены только в `paintComponent` перерисовываются автоматически. `AccentButton`,
+  `RoundButton`, `PillLabel` не хранят готовых `Color` (поставщики/токены, чтение в paint/applyTheme).
+  `ColorPickerFrame.applyThemeAndRefresh()` обновляет дерево (`updateComponentTreeUI(this)` и все
+  owned-окна), сбрасывает фоны корневых панелей на `bgDeep`, обновляет `ThemeRefresh`, иконки
+  frame/диалогов, вызывает `standDockHost.applyThemeAndRefresh(scene)` и `updateResponsiveLayout(true)`
+  (пересчёт раскладки как `contentChanged`), подписан на `ThemeController` и отписывается в
+  `windowClosed`. `CardWindowHost` обновляет содержимое/иконку и сохраняет синхронизацию дубликатов.
+- **Иконка.** `AppIconFactory.createAppIcon(size)`/`createWindowIcons()` берут `UiTheme.iconResource()`
+  (`/assets/app_icon.png` dark, `/assets/app_icon_wb.png` WB), при отсутствии/ошибке ресурса —
+  векторная иконка из текущих токенов `pink/purple/cyan/ice/onAccent` без падения; `BrandMark`
+  перегенерирует кэш в `applyTheme`, окна/диалоги обновляют `setIconImages`.
+- **3D.** `SceneTheme.parse` валидирует тройки (`Locale.ROOT`, конечные неотрицательные);
+  `StandShaders` использует uniforms (`uMetalBase…`, `uBgInner/uBgOuter/uBgGlow`), старых цветовых
+  литералов нет; `StandSceneRenderer` выставляет uniforms каждый кадр; `SetTheme` на GL-потоке
+  обновляет renderer и ставит `dirty=true` (перерисовка в остановке и после возврата из свёрнутого
+  окна); начальная тема передаётся движку/панели/хосту конструктором (первый кадр не тёмный).
+  `StandRenderPanel`/`StandDockHost` не входят в `ThemeAware` — только явный
+  `applyTheme(SceneTheme)`/`applyThemeAndRefresh(scene)`.
+- **Проверки и документы.** Итог `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data,
+  65 Presentation, 6 ArchitectureGuard); WB/dark постеры `Color check: 48/48 OK`,
+  `White clip check: OK`; эталоны старой схемы совпадают по хешам. Дефекты багхунта:
+  `BUG-B-01` (невалидный цвет UI-токена логировался FlatLaf в stderr — pre-validation до setup,
+  коммит `0684ce6`), `BUG-B-02` (guard ловил `System.out.` только с точкой — проверка текста
+  `System.out/err` без точки в комментариях, коммит `9865a36`). Подробности формата и инструкция
+  «Как добавить тему» — в `README.md` раздел 11, архитектура — `ARCHITECTURE.md` раздел 11,
+  проверки и ручные пункты — `TESTING.md` раздел 7 и `tools/mac_check.md` (раздел «Проверка тем»,
+  статус ручных пунктов «ждёт пользователя»), журнал — `docs/BUGS.md`.

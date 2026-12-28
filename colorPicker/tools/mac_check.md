@@ -2,7 +2,7 @@
 
 1. `java -XshowSettings:properties -version` в Terminal должно показывать `os.arch = aarch64` (arm64, не Rosetta/x86_64).
 2. В папке colorPicker: `./build.sh` — ожидание: `Built: .../color-picker.jar`.
-3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (102/102 tests)`, код возврата 0.
+3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (108/108 tests)`, код возврата 0.
 4. `./run_colorPicker.sh --stand-poster /tmp/stand_mac.png --report /tmp/stand_mac.txt` — ожидание:
    `Poster written: ...` и в отчёте `/tmp/stand_mac.txt` строка `Color check: 48/48 OK`, код возврата 0.
 5. GUI-смоук на macOS: запустить `.app` (или `./run_colorPicker.sh --out /tmp/colors_mac.json`;
@@ -116,3 +116,45 @@ GUI-смоук запуска (`--out /tmp/kilo/rt/a_gui.json`): окно отк
   отстыковка/пристыковка сохраняет фактический размер.
 - [ ] `SHOW_ASSIGNMENT=false` (сборкой/правкой константы) и рост контента (добавление цветов, vertical-роли)
   в сжатом состоянии подрастают без полос прокрутки.
+
+---
+
+## Проверка тем UI + 3D (блок B, 29.12.2026)
+
+Автоматические проверки (выполнены на Apple Silicon / JDK 21):
+- `./build.sh` → `Built: .../color-picker.jar`; `./run_colorPicker.sh --test` →
+  `SELF-TEST RESULT: PASS (108/108 tests)`, код 0 (22 Domain, 15 Data, 65 Presentation, 6 Guard).
+- WB-постер без флага: `./run_colorPicker.sh --stand-poster /tmp/kilo/rt/wb.png --report /tmp/kilo/rt/wb.txt` →
+  `Poster written: ...`, `White clip check: OK`, `Color check: 48/48 OK`, код 0.
+- Dark-постер: `./run_colorPicker.sh --theme dark --stand-poster /tmp/kilo/rt/dark.png --report /tmp/kilo/rt/dark.txt` →
+  те же строки `White clip check: OK`, `Color check: 48/48 OK`, код 0; хеши пиксельных эталонов
+  старой схемы (`/tmp/kilo/rt/old_baseline/hashes.txt`) совпадают с текущим dark.
+- Состав jar: `unzip -l color-picker.jar | grep -E "assets/(themes|app_icon)"` содержит
+  `assets/themes/catalog.txt`, `assets/themes/wildberries.properties`, `assets/themes/dark.properties`,
+  `assets/app_icon.png`, `assets/app_icon_wb.png`.
+- Автоматические harness (не входят в `--test`): 3D `SetTheme` перерисовывает кадр в остановке и после
+  снятия `SetActive(false)` (свёрнутое окно), первый кадр не тёмный; смена темы в реальном Swing-frame
+  обновляет шапку, статус, иконки frame/диалога, сохраняет размер/режим раскладки и пишет выбор в
+  Preferences.
+
+Ручные пункты (статус: **ждёт пользователя**):
+- [ ] Запуск без флага (`./run_colorPicker.sh --out /tmp/x.json`): интерфейс в теме `wildberries`
+  (фон `#0F0618`, поверхности `#1B0B2C`, маджента/лаванда акценты, WB-иконка в окне/Dock), все панели,
+  шапка, статус, карточки, пикеры, кнопки, подсказки и контраст текста читаемы; hover/focus/disabled
+  не сливаются с фоном.
+- [ ] Запуск `./run_colorPicker.sh --theme dark`: прежняя тёмная схема 1:1 (фон `#07040D`,
+  акценты `#F8268E/#FF7E4A/#6EEEFF`, иконка `app_icon.png`), визуально не хуже прежней версии.
+- [ ] Повторный запуск: после `--theme dark` без флага открывается `dark`, после `--theme wildberries` —
+  WB; сохранённый выбор в Preferences (`macstudio/colorpicker/theme/themeId`) не сбрасывается при
+  ошибке/неизвестном id; предупреждение видно в статусной строке, приложение не падает.
+- [ ] CLI: `--theme несуществующий`, `--theme=`, `--theme` без значения, битый/отсутствующий файл темы —
+  предупреждение/ошибка CLI без исключений; формы `--theme dark` и `--theme=wildberries` работают.
+- [ ] Иконка всех окон меняется вместе с темой: главное окно, окна карточек («Цвет», «Палитра проекта»,
+  «Назначение цветов окнам 1–44»), отстыкованное окно визуализации, `BrandMark` в шапке (WB vs dark).
+- [ ] 3D в обеих темах: фон/материалы/свет WB и прежние dark; первый кадр не тёмный; смена темы в
+  остановке и в свёрнутом окне перерисовывает кадр после разворачивания без перезапуска.
+- [ ] Блок A в обеих темах: пороги сжатия 1634/1633, 1031/1030, 810/809/808, 569/570 работают,
+  плашка и окна карточек рисуются токенами темы; смена темы пересчитывает раскладку как
+  `contentChanged` без скачка размера, окна карточек остаются 792 px и синхронизированы.
+- [ ] Реальный `colors.json` пользователя не изменился при проверках (`--out` во временный путь);
+  stdout/stderr без исключений (допустимы предупреждения JNA/LWJGL о restricted methods).
