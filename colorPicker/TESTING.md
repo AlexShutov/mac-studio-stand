@@ -40,8 +40,8 @@ PASS, 1 — FAIL). Правила перенесены из референса `
 | `ArchitectureGuard` | запреты импортов между слоями, один public top-level класс на файл, отсутствие wildcard-импортов, отсутствие статических сервисов/синглтонов, запрет `System.out`/`System.err` в domain/data/presentation (проверяется текстовое вхождение, включая комментарии) | читает исходники `src`, 0 нарушений |
 | Smoke (вручную/проба) | роль-проба `RoleProbe` (временный `--out`): старт окна по полному контентному размеру без полос прокрутки (включая палитру), минимум = контентный размер, окно только растёт и при перетаскивании угла не уходит ниже минимума (эффективная ширина не меньше базовой); на 1728×1117 пристыкованное окно ~1634×1001 (контент 1634×973) помещается в рабочую область 1079, справа таблицы начинаются сверху (верх карточек ~10 px, пустой полосы нет), шапка — в левой колонке шириной 810 над визуализацией; компактное окно при отстыковке ~828×1079 (контент 828×~1051), шапка сверху на всю ширину окна над таблицами; 5 ролей на экране (глифы/подписи в тултипах и отрисовка), wide 2 колонки × 3 ряда 136×152, слоты 64×44 на x=0/72, y=0/54/108; клик по роли INFINITY и LAPLACIAN выделяет только её, оба пикера/поля HEX-RGB и `main_colors` меняют только эту роль, зеркало `main_color` = BACKLIGHT не трогается; 19 вторичных цветов → vertical 64×260, sequence ширина 1099 против 1027, окно автоматически подрастает (карточка 322), пикеры hex 300×204, rect 166/SV 150; очистка → wide 136×152 и возврат минимума к стартовой контентной высоте; сужение до контентного минимума с 9 вторичными (10 слотов) → vertical (main 64, sequence 709), расширение → wide; палитра в правой колонке во всю ширину (11×3, высота ~187–188 px, без скроллбара; узкая база 236 px — 3 колонки, 8 рядов), зазоры таблиц 4 px, пустой слот pending-split/коммит с немедленным сохранением, ICE-выделение, назначение окон 1–44 (4×11 плиток), `preview.png` через `PrintWindow` на примере (5 ролей + wide); границы главного окна и отдельного окна визуализации восстанавливаются после перезапуска (Preferences) | после сборки |
 
-Актуальное число проверок — **108** (22 `DomainSelfTest`, 15 `DataSelfTest`, 65 `PresentationSelfTest`,
-6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (108/108 tests)` (75 после T3; +1 проверка тем в
+Актуальное число проверок — **109** (22 `DomainSelfTest`, 15 `DataSelfTest`, 66 `PresentationSelfTest`,
+6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (109/109 tests)` (75 после T3; +1 проверка тем в
 `DataSelfTest` и +5 в `PresentationSelfTest` блока B — см. раздел 7; +3 проверки T5:
 `SpaceMouseSample` — неизменяемость, зажим осей в [−1,1], нечисловые→0, маска кнопок 2 бита;
 `SpaceMouseReportParser` — фикстуры 13- и 7-байтовых отчётов, знаки и масштаб 350, зажим,
@@ -109,7 +109,8 @@ cmd /c build.bat
 ## 6. Проверки блока A — адаптивное сжатие (28.12.2026)
 
 Добавлены 10 проверок `PresentationSelfTest` (итог 102/102): чистая политика `ColorPickerLayoutState`
-(таблица ширин 1634/1200/1031/1030/900/809/808/800/569 и compact 828/827/366, режимы FULL/NO_DETAILS/HEX_ONLY,
+(таблица ширин 1634/1332/1331/1200/1110/1109/900/870/869 и compact 828/827/366, вьюшка не ниже 490:
+`VIEW_MIN_WIDTH=490`, `VIEW_MIN_HEIGHT=466`, `DOCKED_MIN_WIDTH=870`, режимы FULL/NO_DETAILS/HEX_ONLY,
 фолбэк, метрики кнопок 792/2=380×40/13, 792/3=250×26/9, 330/3=96×24/9, 330/2=149×24/9); высотный порог
 `floorH<fullH`, детали только при `fallback && mode != FULL`, `SHOW_ASSIGNMENT=false`; замер высот
 `ColorTablesPanel.measureHeights` без смены видимости и без `tablesPanel.getPreferredSize()` (скрытая палитра
@@ -117,16 +118,18 @@ cmd /c build.bat
 полей/EAST/заголовка, клики в каждом режиме, round-trip FULL); плашка `FallbackButtonsPanel` + `TranslucentButton`
 (состав 1/2/3, метрики политики, callbacks, active, полупрозрачные пиксели `0<alpha<255`, hover/pressed/disabled,
 ellipsis, Space/Enter); `CardWindowHost` (карточка ровно 792 px, палитра 10×3 ~187, внешние поля 12, toggle/setOpen/
-closeRequested идемпотентны с колбэком, dispose); `DockedColumnsLayout` + `StandRenderPanel.MIN_SIDE=189` и
-preferred 480×420; адаптивные шапки HeaderPanel 207/348/366/810 и двухстрочный заголовок SelectedColorsCard на
+closeRequested идемпотентны с колбэком, dispose); `DockedColumnsLayout` + `StandRenderPanel.MIN_WIDTH=490`,
+`MIN_HEIGHT=466` и preferred 480×420; адаптивные шапки HeaderPanel 207/348/366/810 и двухстрочный заголовок SelectedColorsCard на
 330; синхронизация диалоговых карточек (`syncCardWindows` — цвет/HSV, палитра, 44 плитки назначения); границы
-порогов ±1 (1634/1633, 1031/1030, 810/809/808, 569/570, compact 827/828), порог полной высоты ±1 и рост
+порогов ±1 (1634/1633, 1332/1331, 1110/1109, 870/869, compact 827/828), порог полной высоты ±1 и рост
 контента в фолбэке (selectedH 208→322). Ручные GUI-пункты блока A — в `tools/mac_check.md` (ждут пользователя).
+Доработка 29.12.2026 (вьюшка 490×466 и фиксированный масштаб 3D) обновила эти ожидания и добавила проверку
+`testStandFixedPixelScale` — см. раздел 8.
 
 ## 7. Проверки блока B — темы UI + 3D и багхунт (29.12.2026)
 
-Добавлена 1 проверка `DataSelfTest` и 5 проверок `PresentationSelfTest` (итог **108/108**: 22 Domain,
-15 Data, 65 Presentation, 6 ArchitectureGuard):
+Добавлена 1 проверка `DataSelfTest` и 5 проверок `PresentationSelfTest` (итог на тот момент **108/108**: 22 Domain,
+15 Data, 65 Presentation, 6 ArchitectureGuard; после доработки 29.12.2026 — 109/109, см. раздел 8):
 - `DataSelfTest` — каталог тем (`wildberries`, `dark`), загрузка обеих тем, обязательные ключи и
   формат id/чисел (`@themeName/@baseTheme`, стандартные ключи FlatLaf, `MacStudio.*Color`,
   `MacStudio.render.*` — тройка конечных неотрицательных), битый/отсутствующий файл и плохой id →
@@ -156,10 +159,34 @@ preferred 480×420; адаптивные шапки HeaderPanel 207/348/366/810 
   (guard не ловил текст `System.out/err` в комментарии без точки; фикс `9865a36`). Оба дефекта
   закрыты по протоколу красный→зелёный; раздел `docs/BUGS.md` «Багхунтинг тем (29.12.2026)».
 - Автоматические проверки запусков: `./build.sh` → `Built: .../color-picker.jar`;
-  `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (108/108 tests)`, код 0; WB-постер
+  `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)`, код 0; WB-постер
   (без флага) и `--theme dark` → `Color check: 48/48 OK`, `White clip check: OK`, код 0;
   эталоны старой схемы (хеши пикселей `old_baseline`) совпадают с текущим `dark`; 3D-harness:
   первый кадр не тёмный, `SetTheme` перерисовывает в остановке и после снятия `SetActive(false)`;
   GUI-harness: смена темы обновляет шапку, иконки frame/диалога, статус, сохраняет размер/режим
   раскладки и пишет выбор в Preferences. Ручные GUI-пункты иконок/визуального контраста — в
   `tools/mac_check.md` (ждут пользователя).
+
+## 8. Проверки несжимаемой вьюшки 490×466 и фиксированного масштаба 3D (29.12.2026)
+
+Замер пользователя: пристыкованное окно 1332×620, декорации top=28 → контент 1332×592; статус 30,
+шапка 78, поля `standPane` 10/8/18 → вьюшка 490×466. Новый минимум закреплён в
+`ColorPickerLayoutState` (`VIEW_MIN_WIDTH=490`, `VIEW_MIN_HEIGHT=466`, `DOCKED_MIN_WIDTH=870`) и
+`StandRenderPanel` (`MIN_WIDTH=490`, `MIN_HEIGHT=466`; минимальный размер отдельного окна визуализации
+тоже 490×466). Обновлены ожидания `testLayoutStateWidthsFallbackButtons`, `testLayoutStateHeightDetails`,
+`testLayoutBoundariesAndGrowth`, `testDockedColumnsAndStandMin`, `testSceneThemeAndShaders`:
+ширины 1634→810/810, 1332→508/810 (tables792, view490), 1331→508/809 (tables791, NO_DETAILS, 3 кнопки),
+1200→508/678 (tables660, view490), 1110/1109→tables570/569 (NO_DETAILS↔HEX_ONLY), 900→508/378 (tables360),
+870/869→508/348 (tables330, view490 clamp), compact 828/827/366 без изменений; высотный минимум docked
+`30+18+max(floorH, 78+466)` = 592 (в том числе при крошечных карточках ниже 544), `minContentW=870`,
+`SHOW_ASSIGNMENT=false` и рост контента сохранены.
+Добавлена проверка `PresentationSelfTest.testStandFixedPixelScale` (красный этап: заглушка без множителя
+`height/466` дала `FAIL ... projected sphere width ... at 792x847: 578.9` вместо ~318,5; зелёный —
+PASS 109/109): `StandCamera.fixedScaleDistance(min,max,30,466,490,466)` равна прежней `fitDistance`
+для аспекта 490/466; проекция сферы габарита на кадрах 490×466, 792×847, 490×900, 1200×466,
+980×932 (HiDPI×2), 1584×1694 — одинаковая ширина и высота в пределах 0,5 px, изотропия (различие
+осей <0,1%), модель помещается в кадр, центр габарита в центре кадра, zoom 0,5 удваивает масштаб,
+постерная аспектная подгонка сохранена. Фактические проверки: `./build.sh` → `Built: .../color-picker.jar`;
+`./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)` (22 Domain, 15 Data,
+66 Presentation, 6 ArchitectureGuard), код 0; WB и dark постеры — `White clip check: OK`,
+`Color check: 48/48 OK`, код 0. Ручные GUI-пункты — в `tools/mac_check.md` (ждёт пользователя).

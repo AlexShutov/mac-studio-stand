@@ -237,13 +237,13 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 108 проверок: 22 доменная — включая `SpaceMouseSample`
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 109 проверок: 22 доменная — включая `SpaceMouseSample`
   (зажим осей, маска кнопок), 15 данных — включая темы (каталог, обе темы, валидация/битые файлы,
   Preferences round-trip) и парсер `stand.bin` на фикстурах v1/v2 и настоящий
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  65 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
+  66 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
   `ThemeController` приоритет/отказы/пустые потоки, `ThemeRefresh` пиксели/HTML/тултипы/иконки, совместимость
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизация), общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
@@ -252,7 +252,10 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   hit-test знаков `nearbySignId`/`signPickRadius`), маппинг кнопок, направление
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
-  выбор запомненного экрана главного окна, 6 ArchitectureGuard; PASS 108/108). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  выбор запомненного экрана главного окна, фиксированный пиксельный масштаб камеры (проекция сферы
+  габарита ~318 px одинакова по вертикали/горизонтали на кадрах 490×466/792×847/490×900/1200×466 и
+  HiDPI×2, базовая дистанция 490×466 равна прежней, постеры сохраняют аспектную подгонку),
+  6 ArchitectureGuard; PASS 109/109). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -627,7 +630,7 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   `README.md`, `ARCHITECTURE.md`, `BUILD.md`, `TESTING.md`, `tools/mac_check.md`, `docs/BUGS.md`
   (MAC-22).
 
-Доработка 28.12.2026 (блок A — адаптивное сжатие; ветка `agent/2026-12-28-responsive-themes`):
+Доработка 28.12.2026 (блок A — адаптивное сжатие; ветка `agent/2026-12-28-responsive-themes`; минимум вьюшки и пороги ширины заменены доработкой 29.12.2026 — раздел 12):
 - Чистая политика `presentation.controller.ColorPickerLayoutState` (без Swing): `widths(docked, contentW)` — docked 1634→ячейки 810/810, 1200→tables 792/view 358, 1031→tables 792/view 189, 1030→tables 791, 900→661, 809/808→570/569, 569→330 (левая ячейка 207, view 189); compact 828→792, 827→791, 366→330; минимум ширины окна 569 docked / 366 compact. Пороги режимов карточки «Цвет»: FULL ≥792, NO_DETAILS 570..791, HEX_ONLY <570. Фолбэк = `tablesWidth < 792 || availableH < fullH`; кнопки плашки `n = палитра + назначение(если SHOW_ASSIGNMENT) + детали(если mode != FULL)`, метрики `buttonW=floor((tablesWidth−24−8·(n−1))/n)`, высота 24..40 и шрифт 9..13 от базы 380×40/13, `pagerH=16+buttonH`; `fullH` (карточки+зазоры 4), `visibleH` (фолбэк: цвет+список+плашка+8; детали: плашка), `floorH` (деградированное состояние; для FULL — цвет+список+плашка без деталей+8), `requiredContentH/requiredFullContentH/minContentH` (docked `status+18+max(..., header+189)`, compact `header+18+...+status`). Детали открываются только при `fallback && mode != FULL`.
 - Замер высот без побочных эффектов: `ColorTablesPanel.measureHeights(width)` по всем карточкам (скрытые тоже), `FULL_WIDTH=792`, `MIN_WIDTH=330`, preferred width max(792,…), минимум 330; `preferredHeightForWidth` у карточек (`SelectedColorsCard`/`AssignmentCard` — временный размер и layout самой карточки; `PaletteCard` — формула колонок; `ColorPickerCard` — по режиму).
 - `ColorPickerCard.setMode(Mode)` идемпотентно меняет layout/видимость без пересоздания полей/пикеров: FULL 792×272 (hex 300 + rect + EAST 212), NO_DETAILS 570×~269 (заголовок/подзаголовок, hex, rect; controls и EAST скрыты), HEX_ONLY 330×224 (только hex по центру в GridBag-обёртке); `Preferred/MinimumSize` зависят от режима.
@@ -689,8 +692,9 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   окна); начальная тема передаётся движку/панели/хосту конструктором (первый кадр не тёмный).
   `StandRenderPanel`/`StandDockHost` не входят в `ThemeAware` — только явный
   `applyTheme(SceneTheme)`/`applyThemeAndRefresh(scene)`.
-- **Проверки и документы.** Итог `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data,
-  65 Presentation, 6 ArchitectureGuard); WB/dark постеры `Color check: 48/48 OK`,
+- **Проверки и документы.** Итог на момент блока B — `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data,
+  65 Presentation, 6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — PASS (109/109 tests)
+  (22 Domain, 15 Data, 66 Presentation, 6 ArchitectureGuard), WB/dark постеры `Color check: 48/48 OK`,
   `White clip check: OK`; эталоны старой схемы совпадают по хешам. Дефекты багхунта:
   `BUG-B-01` (невалидный цвет UI-токена логировался FlatLaf в stderr — pre-validation до setup,
   коммит `0684ce6`), `BUG-B-02` (guard ловил `System.out.` только с точкой — проверка текста
@@ -698,3 +702,43 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   «Как добавить тему» — в `README.md` раздел 11, архитектура — `ARCHITECTURE.md` раздел 11,
   проверки и ручные пункты — `TESTING.md` раздел 7 и `tools/mac_check.md` (раздел «Проверка тем»,
   статус ручных пунктов «ждёт пользователя»), журнал — `docs/BUGS.md`.
+
+## 12. Несжимаемая вьюшка 490×466 и фиксированный масштаб 3D (29.12.2026)
+
+- **Замер пользователя.** Пристыкованное окно на теме wildberries было 1332×620 (позиция 236,239);
+  декорации FlatLaf на этой машине top=28, left/bottom/right=0 → контент 1332×592; статус 30,
+  шапка 78, поля `standPane` top=10/bottom=8/left=18 → вьюшка `StandRenderPanel` была **490×466**
+  (логические px). Этот размер принят как минимальный несжимаемый объём вьюшки.
+- **Константы политики `ColorPickerLayoutState`:** `VIEW_MIN_WIDTH=490`, `VIEW_MIN_HEIGHT=466`,
+  `DOCKED_MIN_WIDTH=870` (= `CELL_INSET+VIEW_MIN_WIDTH+HALF_GAP+TABLES_MIN_WIDTH+CELL_INSET` =
+  508+14+348); `VIEW_MIN=189` и `StandRenderPanel.MIN_SIDE` удалены (отклонение от плана A,
+  `BUG-V-01..03`). `StandRenderPanel.MIN_WIDTH=490`, `MIN_HEIGHT=466`, `setMinimumSize(490,466)`;
+  минимальный размер отдельного окна визуализации также 490×466; preferred панели 480×420 не изменён.
+- **Ширины `widths(docked, W)`:** при `W≥1634` обе колонки растут `(W−14)/2` (порог роста прежний);
+  при `1332≤W<1634` правая колонка 810 (таблицы 792 FULL), левая `W−14−810` (508..809, вьюшка
+  490..791); при `870≤W<1332` левая 508 (вьюшка ровно 490), правая `W−14−508`, таблицы `W−540`
+  (791..330); ниже 870 прижимается к минимуму (левая 508, правая 348, таблицы 330, вьюшка 490).
+  Пороги режимов карточки «Цвет» по ширине таблиц прежние: FULL ≥792 (порог окна 1332),
+  NO_DETAILS 570..791 (окна 1110..1331), HEX_ONLY <570 (окна <1110). Compact без вьюшки не менялся:
+  минимум 366, таблицы ≥330.
+- **Высоты (docked):** `requiredContentH`/`requiredFullContentH`/`minContentH` =
+  `statusH + 18 + max(..., headerH + 466)`; при измеренных 30/78 минимум контента 592 (окно 620 с
+  верхней рамкой 28), полный старт по preferred контенту прежний 1634×973 (окно ~1001).
+  При росте карточек (`floorH`) минимум берёт `max(floorH, 544)`, `floorH≤544` не поднимает окно.
+- **Фиксированный пиксельный масштаб 3D.** `StandCamera.fixedScaleDistance(min,max,fovDeg,height,
+  refWidth=490,refHeight=466) = fitDistance(min,max,fovDeg, 490/466) * (height/466)`.
+  `StandSceneRenderer.setViewScaleReference(490,466)` (включает `StandRenderEngine` при
+  `fixedViewScale=true` из `StandRenderPanel`) в `render`: фактический `aspect=w/h` остаётся в
+  проекции, но `baseDistance` считается от опорного кадра; `distance=max(baseDistance*zoomFactor,
+  sphere*1.05)`. Пиксельный размер модели постоянен и изотропен (отрицательный диаметр сферы
+  габарита ≈318,5 px при любом кадре ≥490×466; больший кадр показывает больше пространства вокруг),
+  при кадре 490×466 и zoom=1 поведение 1:1 с прежним baseline. ID-проход использует тот же
+  `viewProj`, клики (`bufferX/bufferY` логический→физический буфер) попадают в ту же точку.
+  Постеры (`--stand-poster`, 1210×250 и др.) создают движок с `fixedViewScale=false` и сохраняют
+  прежнюю аспектную подгонку: WB и dark — `Color check: 48/48 OK`, `White clip check: OK`.
+- **Проверки.** `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS
+  (109/109 tests)` (22 Domain, 15 Data, 66 Presentation, 6 Guard): политика ширин/высот и границы
+  ±1 (870/869, 1332/1331, 1634/1633, 1110/1109, 592), минимум панели 490×466, фиксированный
+  масштаб/изотропия на 490×466, 792×847, 490×900, 1200×466, HiDPI×2, zoom 0,5.
+  Ручные GUI-пункты (сжатие до минимума, клики по отверстиям, отсутствие сжатия модели при
+  ресайзе, отстыкованное окно) — в `tools/mac_check.md`, статус «ждёт пользователя».
