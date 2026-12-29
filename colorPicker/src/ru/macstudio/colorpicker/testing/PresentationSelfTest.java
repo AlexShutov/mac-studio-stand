@@ -154,7 +154,10 @@ public final class PresentationSelfTest extends TestSuite {
         test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
-        test("assignment card selection: window click selects slot + highlights tile, sign/background clears, scrolls into viewport", this::testAssignmentWindowSelection);
+        test("assignment highlight follows edited color: reserve BACKLIGHT clears, SMALL/INFINITY frames by RGB, background no-op, tile paint",
+                this::testAssignmentWindowSelection);
+        test("palette card highlight: swatch selected paint ICE + inner light, showHighlight index, custom -> none",
+                this::testPaletteHighlight);
         test("ColorSlot paint: clean light-blue ICE outline only selected, empty slot gray fill + outline", this::testSelectionOutlinePaint);
         test("ColorSlot EMPTY pending: split paint (left pending color, right gray, ICE outline), hit-test halves, callbacks, keyboard", this::testEmptySlotPendingSplit);
         test("ColorSequence wrap with 30 colors + empty slot: wide/narrow rows, last cell, pending does not change layout", this::testColorSequenceManyColors);
@@ -828,6 +831,81 @@ public final class PresentationSelfTest extends TestSuite {
         eq(1, events[0], "palette showColor after click still emits nothing");
     }
 
+    private void testPaletteHighlight() {
+        PaletteCard card = new PaletteCard(PALETTE_SERVICE.all());
+        List<PaletteSwatch> swatches = new ArrayList<>();
+        collectComponents(card, PaletteSwatch.class, swatches);
+        eq(24, swatches.size(), "palette highlight test has 24 swatches");
+        eq(-1, card.highlightedPresetIndex(), "palette starts without highlighted preset");
+        for (PaletteSwatch swatch : swatches) {
+            check(!swatch.isSelected(), "palette swatch starts unselected");
+        }
+
+        PaletteSwatch target = swatches.get(5);
+        target.setSize(PaletteSwatch.WIDTH, PaletteSwatch.HEIGHT);
+        eq(64, target.getWidth(), "swatch width 64");
+        eq(44, target.getHeight(), "swatch height 44");
+        BufferedImage idle = render(target);
+
+        card.showHighlight(5);
+        eq(5, card.highlightedPresetIndex(), "showHighlight stores preset index 5");
+        for (int i = 0; i < swatches.size(); i++) {
+            eq(i == 5, swatches.get(i).isSelected(), "only swatch 5 selected, index " + i);
+        }
+        check(target.isSelected(), "swatch 5 selected flag true");
+        target.setSize(PaletteSwatch.WIDTH, PaletteSwatch.HEIGHT);
+        eq(64, target.getWidth(), "selected swatch width stays 64");
+        eq(44, target.getHeight(), "selected swatch height stays 44");
+        BufferedImage lit = render(target);
+        int diff = 0;
+        int icePx = 0;
+        int lightInner = 0;
+        int idleIce = 0;
+        for (int y = 0; y < target.getHeight(); y++) {
+            for (int x = 0; x < target.getWidth(); x++) {
+                int idlePx = idle.getRGB(x, y);
+                int litPx = lit.getRGB(x, y);
+                if (idlePx != litPx) {
+                    diff++;
+                }
+                if (isLightBlueIce(litPx)) {
+                    icePx++;
+                }
+                if (isLightBlueIce(idlePx)) {
+                    idleIce++;
+                }
+                int r = (litPx >> 16) & 0xFF;
+                int g = (litPx >> 8) & 0xFF;
+                int b = litPx & 0xFF;
+                if (r >= 180 && g >= 180 && b >= 180) {
+                    lightInner++;
+                }
+            }
+        }
+        check(diff > 5, "selected palette swatch paints frame: diff=" + diff);
+        check(icePx > 10, "selected palette swatch outer frame is ICE: " + icePx);
+        check(icePx > idleIce, "ICE frame appears only when selected: " + idleIce + " -> " + icePx);
+        check(lightInner > 3, "selected palette swatch has light inner edge: " + lightInner);
+
+        card.showHighlight(-1);
+        eq(-1, card.highlightedPresetIndex(), "showHighlight(-1) clears preset index");
+        for (PaletteSwatch swatch : swatches) {
+            check(!swatch.isSelected(), "showHighlight(-1) clears every swatch");
+        }
+        card.showHighlight(99);
+        eq(-1, card.highlightedPresetIndex(), "showHighlight(99) outside palette clears");
+        card.showColor(HsvColor.fromRgb(17, 34, 51));
+        card.showHighlight(-1);
+        eq(-1, card.highlightedPresetIndex(), "custom edited color leaves no palette frame");
+        for (PaletteSwatch swatch : swatches) {
+            check(!swatch.isSelected(), "custom color leaves every palette swatch unselected");
+        }
+        card.showHighlight(0);
+        card.showHighlight(0);
+        eq(0, card.highlightedPresetIndex(), "repeated showHighlight(0) keeps index 0");
+        check(swatches.get(0).isSelected(), "repeated showHighlight keeps swatch 0 selected");
+    }
+
     private void testAssignmentCard() throws IOException {
         Harness h = fresh();
         try {
@@ -1434,28 +1512,19 @@ public final class PresentationSelfTest extends TestSuite {
             List<WindowTile> tiles = new ArrayList<>();
             collectComponents(card, WindowTile.class, tiles);
             eq(44, tiles.size(), "44 tiles for selection checks");
-
             StandDockHost host = new StandDockHost(null, h.controller, vm, null, null);
-            List<Integer> reported = new ArrayList<>();
-            host.setOnPickId(id -> {
-                reported.add(id);
-                card.selectWindow(StandRenderViewState.windowNumber(id));
-            });
 
             int saves0 = h.repo.saves;
             host.deliverPick(new StandRenderViewState.Pick(5, StandRenderViewState.clickTarget(5, vm)));
             vm = h.controller.viewModel();
+            card.update(vm);
             check(vm.mainSelected(), "empty list window click selects MAIN");
             eq(MainColorRole.BACKLIGHT, vm.activeMainRole(), "empty list window click edits BACKLIGHT role");
-            eq(4, card.selectedWindow(), "window 4 tile number stored");
-            check(tiles.get(3).isSelected(), "window 4 tile highlighted");
-            for (int i = 0; i < tiles.size(); i++) {
-                if (i != 3) {
-                    check(!tiles.get(i).isSelected(), "other tile not highlighted: window " + (i + 1));
-                }
+            check(vm.highlight().highlightedWindows().isEmpty(), "reserve BACKLIGHT click highlights no tiles");
+            for (WindowTile tile : tiles) {
+                check(!tile.isSelected(), "reserve BACKLIGHT click leaves every tile unselected");
             }
             eq(saves0, h.repo.saves, "window click does not persist");
-            eq(List.of(5), reported, "host reports original window id");
 
             h.controller.onAddCurrentClicked();
             h.controller.onPaletteSwatchClicked(PALETTE_SERVICE.all().get(7));
@@ -1463,83 +1532,68 @@ public final class PresentationSelfTest extends TestSuite {
             vm = h.controller.viewModel();
             host.update(vm);
             card.update(vm);
-            check(tiles.get(3).isSelected(), "selected tile survives cycle/color update");
+            eq(List.of(PALETTE_SERVICE.all().get(0), PALETTE_SERVICE.all().get(7)),
+                    vm.selectedColors(), "selected list holds A1 and B2");
+            check(vm.highlight().highlightedWindows().isEmpty(),
+                    "MAIN BACKLIGHT still edits no tiles before window click");
+            int savesAfterPrep = h.repo.saves;
 
             ClickTarget window2 = StandRenderViewState.clickTarget(3, vm);
             eq(Kind.SMALL, window2.kind(), "window 2 click targets SMALL as before");
             eq(1, window2.colorIndex(), "window 2 color index as before");
             host.deliverPick(new StandRenderViewState.Pick(3, window2));
             vm = h.controller.viewModel();
+            card.update(vm);
             eq(1, vm.selectedSmallIndex(), "window click selects the same small slot");
             check(!vm.mainSelected(), "small slot click clears MAIN outline");
             eq(PALETTE_SERVICE.all().get(7), vm.editedColor(), "edited color is window 2 slot color B2");
-            eq(2, card.selectedWindow(), "window 2 tile number stored");
-            check(tiles.get(1).isSelected(), "window 2 tile highlighted");
-            check(!tiles.get(3).isSelected(), "previous window 4 tile cleared");
-
-            host.deliverPick(new StandRenderViewState.Pick(46, StandRenderViewState.clickTarget(46, vm)));
-            vm = h.controller.viewModel();
-            check(vm.mainSelected(), "sign click selects MAIN");
-            eq(MainColorRole.INFINITY, vm.activeMainRole(), "sign click selects sign role");
-            eq(-1, card.selectedWindow(), "sign click clears tile number");
-            for (WindowTile tile : tiles) {
-                check(!tile.isSelected(), "no tile highlighted after sign click");
+            eq(7, vm.highlight().paletteIndex(), "SMALL B2 highlights palette preset B2 index 7");
+            eq(22, vm.highlight().highlightedWindows().size(), "SMALL B2 highlights windows of B2 only");
+            for (int i = 0; i < tiles.size(); i++) {
+                eq((i + 1) % 2 == 0, tiles.get(i).isSelected(),
+                        "tile follows B2 RGB highlight, window " + (i + 1));
             }
+            eq(savesAfterPrep, h.repo.saves, "small slot window click does not persist");
 
-            h.controller.onSelectedSwatchClicked(0);
-            vm = h.controller.viewModel();
-            host.update(vm);
-            host.deliverPick(new StandRenderViewState.Pick(4, StandRenderViewState.clickTarget(4, vm)));
-            card.update(h.controller.viewModel());
-            check(tiles.get(2).isSelected(), "window 3 tile highlighted before background click");
             ColorPickerViewModel beforeBg = h.controller.viewModel();
             int savesBg = h.repo.saves;
             host.deliverPick(new StandRenderViewState.Pick(0, StandRenderViewState.clickTarget(0, beforeBg)));
             ColorPickerViewModel afterBg = h.controller.viewModel();
+            eq(beforeBg.highlight(), afterBg.highlight(), "background click keeps highlight unchanged");
             eq(beforeBg.selectedSmallIndex(), afterBg.selectedSmallIndex(), "background click keeps slot selection");
             eq(beforeBg.editedColor(), afterBg.editedColor(), "background click keeps edited color");
-            eq(-1, card.selectedWindow(), "background click clears tile highlight");
-            check(!tiles.get(2).isSelected(), "window 3 tile cleared by background click");
+            card.update(afterBg);
+            check(tiles.get(1).isSelected() && !tiles.get(0).isSelected(),
+                    "background click keeps B2 tile frames");
             eq(savesBg, h.repo.saves, "background click does not persist");
 
-            ClickTarget body = StandRenderViewState.clickTarget(1, afterBg);
+            host.deliverPick(new StandRenderViewState.Pick(46, StandRenderViewState.clickTarget(46, afterBg)));
+            vm = h.controller.viewModel();
+            card.update(vm);
+            check(vm.mainSelected(), "sign click selects MAIN");
+            eq(MainColorRole.INFINITY, vm.activeMainRole(), "sign click selects sign role");
+            eq(0, vm.highlight().paletteIndex(), "INFINITY color A1 highlights palette preset index 0");
+            eq(22, vm.highlight().highlightedWindows().size(), "INFINITY color A1 frames A1 windows only");
+            for (int i = 0; i < tiles.size(); i++) {
+                eq((i + 1) % 2 == 1, tiles.get(i).isSelected(),
+                        "tile follows INFINITY A1 RGB highlight, window " + (i + 1));
+            }
+            eq(savesBg, h.repo.saves, "sign click does not persist");
+
+            ClickTarget body = StandRenderViewState.clickTarget(1, vm);
             eq(Kind.MAIN, body.kind(), "body click targets MAIN");
             eq(MainColorRole.BACKLIGHT, body.role(), "body click edits BACKLIGHT role");
             int savesBody = h.repo.saves;
             host.deliverPick(new StandRenderViewState.Pick(1, body));
             ColorPickerViewModel afterBody = h.controller.viewModel();
+            card.update(afterBody);
             check(afterBody.mainSelected(), "body click selects MAIN");
             eq(MainColorRole.BACKLIGHT, afterBody.activeMainRole(), "body click selects BACKLIGHT role");
-            eq(-1, card.selectedWindow(), "body click keeps tile highlight cleared");
-            check(!tiles.get(2).isSelected(), "window 3 tile stays cleared after body click");
-            eq(savesBody, h.repo.saves, "body click does not persist");
-            eq(List.of(5, 3, 46, 4, 0, 1), reported,
-                    "host reports original id for windows, sign, background and body");
-
-            JScrollPane scroll = new JScrollPane(card);
-            scroll.setSize(800, 100);
-            layoutTree(scroll);
-            JViewport viewport = scroll.getViewport();
-            WindowTile tile17 = tiles.get(16);
-            Rectangle beforeRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport.getView());
-            check(!viewport.getViewRect().contains(beforeRect),
-                    "window 17 tile starts outside visible viewport: tile=" + beforeRect + " view=" + viewport.getViewRect());
-            int savesScroll = h.repo.saves;
-            card.selectWindow(17);
-            Rectangle afterRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport.getView());
-            check(viewport.getViewRect().contains(afterRect),
-                    "selectWindow(17) scrolls tile into viewport: tile=" + afterRect + " view=" + viewport.getViewRect());
-            eq(0, viewport.getViewPosition().x, "selectWindow does not scroll horizontally");
-            eq(17, card.selectedWindow(), "selectWindow stores window 17");
-            check(tile17.isSelected(), "window 17 highlighted after selectWindow");
-            int selectedCount = 0;
+            check(afterBody.highlight().highlightedWindows().isEmpty(), "BACKLIGHT click clears tile frames");
             for (WindowTile tile : tiles) {
-                if (tile.isSelected()) {
-                    selectedCount++;
-                }
+                check(!tile.isSelected(), "no tile highlighted after BACKLIGHT click");
             }
-            eq(1, selectedCount, "exactly one tile highlighted");
-            eq(savesScroll, h.repo.saves, "selectWindow does not persist");
+            eq(savesBody, h.repo.saves, "body click does not persist");
 
             Assignment.Entry dark = Assignment.assign(List.of(AppColor.rgb(30, 30, 30)),
                     AppColor.rgb(30, 30, 30)).get(0);
@@ -3212,6 +3266,42 @@ public final class PresentationSelfTest extends TestSuite {
             String expectedHex = vm.assignment().get(0).color().hex();
             check(tiles.get(0).getToolTipText() != null && tiles.get(0).getToolTipText().contains(expectedHex),
                     "dialog assignment tile synced to first view-model cycle color " + expectedHex);
+
+            c.onSelectedSwatchClicked(0);
+            dispatchClick(targetSwatch, PaletteSwatch.WIDTH / 2, PaletteSwatch.HEIGHT / 2);
+            vm = c.viewModel();
+            eq(5, vm.highlight().paletteIndex(), "vm highlight palette index 5 for SMALL preset 5");
+            eq(44, vm.highlight().highlightedWindows().size(), "vm highlight all 44 windows of single cycle color");
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlighted preset synced");
+            check(swatches.get(5).isSelected(), "dialog swatch 5 selected from view-model highlight");
+            for (int i = 0; i < swatches.size(); i++) {
+                eq(i == 5, swatches.get(i).isSelected(), "dialog swatch selection matches highlight, index " + i);
+            }
+            for (int i = 0; i < tiles.size(); i++) {
+                check(tiles.get(i).isSelected(), "dialog tile highlighted from view-model, window " + (i + 1));
+            }
+
+            CardWindowHost paletteHost = new CardWindowHost(null, "Палитра проекта", dialogPalette);
+            CardWindowHost assignmentHost = new CardWindowHost(null, "Назначение цветов окон 1–44", dialogAssignment);
+            paletteHost.setOpen(true);
+            assignmentHost.setOpen(true);
+            paletteHost.setOpen(false);
+            assignmentHost.setOpen(false);
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlight kept while host closed");
+            check(swatches.get(5).isSelected(), "dialog swatch selection kept while host closed");
+            check(tiles.get(0).isSelected() && tiles.get(43).isSelected(),
+                    "dialog tile selection kept while host closed");
+            paletteHost.setOpen(true);
+            assignmentHost.setOpen(true);
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlight kept after host reopen");
+            check(swatches.get(5).isSelected(), "dialog swatch selection kept after host reopen");
+            check(tiles.get(0).isSelected() && tiles.get(43).isSelected(),
+                    "dialog tile selection kept after host reopen");
+            paletteHost.dispose();
+            assignmentHost.dispose();
         } finally {
             deleteTree(tmpDir(h));
         }
