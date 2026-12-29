@@ -56,8 +56,9 @@ public final class StandSceneRenderer {
     private boolean tableVisible = true;
     private boolean bloomEnabled = true;
     private SceneTheme theme;
-    private int scaleReferenceWidth;
-    private int scaleReferenceHeight;
+    private boolean fillView;
+    private float fillAspect = -1f;
+    private float fillDistanceCache;
 
     public StandSceneRenderer(StandGeometry geometry) {
         this(geometry, SceneTheme.defaults());
@@ -94,13 +95,22 @@ public final class StandSceneRenderer {
         this.theme = theme == null ? SceneTheme.defaults() : theme;
     }
 
+    private float fillDistanceForAspect(float aspect) {
+        if (Math.abs(aspect - fillAspect) > 1e-6f) {
+            fillAspect = aspect;
+            fillDistanceCache = StandCamera.fillDistance(boundsMin, boundsMax, FOV_DEG, aspect);
+        }
+        return fillDistanceCache;
+    }
+
     /**
-     * Опорный кадр фиксированного пиксельного масштаба (модель не сжимается при изменении вьюшки);
-     * нулевые значения — прежняя подгонка по фактическому аспекту (постеры).
+     * Интерактивный режим вьюшки: модель с диском всегда занимает максимальный доступный размер
+     * кадра (адаптивная дистанция по фактическому аспекту). Постеры оставляют false —
+     * прежняя аспектная подгонка по сфере габарита.
      */
-    public void setViewScaleReference(int width, int height) {
-        scaleReferenceWidth = width > 0 ? width : 0;
-        scaleReferenceHeight = height > 0 ? height : 0;
+    public void setViewFillEnabled(boolean enabled) {
+        fillView = enabled;
+        fillAspect = -1f;
     }
 
     private static void setVec3(StandProgram program, String name, float[] v) {
@@ -170,9 +180,8 @@ public final class StandSceneRenderer {
         updateEmissive(paletteArgb);
         float aspect = (float) w / (float) h;
         float sphere = StandCamera.radius(boundsMin, boundsMax);
-        float baseDistance = scaleReferenceWidth > 0 && scaleReferenceHeight > 0
-                ? StandCamera.fixedScaleDistance(boundsMin, boundsMax, FOV_DEG, h,
-                scaleReferenceWidth, scaleReferenceHeight)
+        float baseDistance = fillView
+                ? fillDistanceForAspect(aspect)
                 : StandCamera.fitDistance(boundsMin, boundsMax, FOV_DEG, aspect);
         float distance = Math.max(baseDistance * pose.zoomFactor(), sphere * 1.05f);
         float[] eye = StandCamera.eye(pose, center, distance);

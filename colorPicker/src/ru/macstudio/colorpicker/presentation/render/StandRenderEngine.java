@@ -16,7 +16,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.sun.jna.Function;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
-import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
@@ -192,8 +191,7 @@ public final class StandRenderEngine {
             GL11.glDisable(GL11.GL_CULL_FACE);
             renderer = new StandSceneRenderer(geometry, theme);
             if (fixedViewScale) {
-                renderer.setViewScaleReference(ColorPickerLayoutState.VIEW_MIN_WIDTH,
-                        ColorPickerLayoutState.VIEW_MIN_HEIGHT);
+                renderer.setViewFillEnabled(true);
             }
             renderer.setBloomEnabled(bloomEnabled);
             if (macAwtDelegate != 0) {

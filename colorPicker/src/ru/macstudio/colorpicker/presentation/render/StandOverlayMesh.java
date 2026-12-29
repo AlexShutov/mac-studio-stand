@@ -11,6 +11,7 @@ import org.lwjgl.opengl.GL30;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.StandLighting;
+import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 
 /**
  * Синтетический меш визуализации вне ассета: лента нижней подсветки (id 62, по 96 станциям
@@ -19,8 +20,8 @@ import ru.macstudio.colorpicker.domain.model.StandLighting;
  * для кликов (лента id 62, стол id 63).
  */
 public final class StandOverlayMesh {
-    public static final float TABLE_Y = -7.2f;
-    public static final float TABLE_RADIUS = 360f;
+    public static final float TABLE_Y = StandCamera.TABLE_Y;
+    public static final float TABLE_RADIUS = StandCamera.TABLE_RADIUS;
     public static final float RIBBON_WIDTH = 2f;
     private static final int TABLE_SEGMENTS = 96;
 
