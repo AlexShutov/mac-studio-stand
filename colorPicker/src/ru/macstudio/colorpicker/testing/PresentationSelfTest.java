@@ -179,7 +179,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
-        test("stand: adaptive max fill keeps model+disk inside frame, isotropic and growing with view",
+        test("stand: close-up fill keeps model corners, glow ring and half-shadow arc inside frame, disk no longer fits, isotropic",
                 this::testStandAdaptiveFillScale);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
@@ -208,7 +208,7 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testFallbackAndCardHostThemes);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
-        test("WindowsResizeGuard: MFC-style WM_GETMINMAXINFO ptMinTrackSize in HiDPI physical pixels",
+        test("WindowsResizeGuard: subclass-based WM_GETMINMAXINFO ptMinTrackSize in HiDPI physical pixels",
                 this::testWindowMinimumSize);
         test("minimum window: literal width formula, native min track and dock panel minimum",
                 this::testMinimumWindowPolicy);
@@ -5191,20 +5191,38 @@ public final class PresentationSelfTest extends TestSuite {
         eq(-7.2f, StandCamera.TABLE_Y, "table disk y -7.2 mm");
         eq(StandCamera.TABLE_RADIUS, StandOverlayMesh.TABLE_RADIUS, "overlay uses camera table radius");
         eq(StandCamera.TABLE_Y, StandOverlayMesh.TABLE_Y, "overlay uses camera table y");
+        eq(55f, StandCamera.GLOW_MARGIN_MM, "glow margin 55 mm");
+        eq(0.5f, StandCamera.SHADOW_FRACTION, "half-shadow fraction 0.5");
+        eq(36f, StandCamera.SHADOW_ARC_DEG, "half-shadow arc ±36 deg");
+        eq(12, StandCamera.SHADOW_ARC_STEPS, "half-shadow arc steps 12");
+        eq(96, StandCamera.GLOW_RING_SAMPLES, "glow ring samples 96");
+        eq(0.04f, StandCamera.VIEW_FILL_MARGIN, "side/top margin 4%");
+        eq(0.08f, StandCamera.VIEW_FILL_MARGIN_BOTTOM, "bottom margin 8%");
+        eq(200f, StandCamera.glowRadius(min, max), "glow radius = 145 + 55 = 200 mm");
+        eq(280f, StandCamera.shadowRadius(min, max), "half-shadow radius = 200 + 160*0.5 = 280 mm");
+        float[][] samples = StandCamera.fillSamples(min, max);
+        eq(8 + 96 + 13, samples.length, "fill samples: 8 corners + 96 glow ring + 13 arc");
         StandOrbitPose pose = StandOrbitPose.canonical();
         float[] center = StandCamera.center(min, max);
         float sphere = StandCamera.radius(min, max);
         float margin = StandCamera.VIEW_FILL_MARGIN;
-        float oldFit = StandCamera.fitDistance(min, max, 30f, (float) refW / (float) refH);
+        float bottomMargin = StandCamera.VIEW_FILL_MARGIN_BOTTOM;
+        float fitMin = StandCamera.fitDistance(min, max, 30f, (float) refW / (float) refH);
         float minFill = StandCamera.fillDistance(min, max, 30f, (float) refW / (float) refH);
-        check(minFill > oldFit, "disk-aware fill zooms out vs sphere-only fit: " + minFill + " > " + oldFit);
+        check(minFill < fitMin, "close-up fill zooms in vs sphere-only fit: " + minFill + " < " + fitMin);
         int[][] sizes = {{490, 466}, {792, 847}, {490, 900}, {1200, 466}, {980, 932}, {1584, 1694}};
+        float[] expectedDistance = {903.8f, 912.8f, 1482.7f, 903.8f, 903.8f, 912.8f};
         double minSphereWidth = -1;
-        for (int[] size : sizes) {
-            int w = size[0];
-            int h = size[1];
+        double ringMaxXAt900 = -1;
+        for (int index = 0; index < sizes.length; index++) {
+            int w = sizes[index][0];
+            int h = sizes[index][1];
             float aspect = (float) w / (float) h;
-            float distance = Math.max(StandCamera.fillDistance(min, max, 30f, aspect), sphere * 1.05f);
+            float fill = StandCamera.fillDistance(min, max, 30f, aspect);
+            float distance = Math.max(fill, sphere * 1.05f);
+            check(Math.abs(fill - expectedDistance[index]) <= 1f,
+                    "close-up distance at " + w + "x" + h + ": " + fill + " (expected "
+                            + expectedDistance[index] + " ±1)");
             float[] viewProj = StandCamera.viewProj(pose, center, distance, 30f, aspect);
             float[] right = pose.right();
             float[] up = pose.up();
@@ -5220,64 +5238,82 @@ public final class PresentationSelfTest extends TestSuite {
                             + widthPx + " vs " + heightPx);
             check(Math.abs(c[0] - w / 2.0) < 0.05 && Math.abs(c[1] - h / 2.0) < 0.05,
                     "model center stays frame center at " + w + "x" + h);
-            double minX = Double.MAX_VALUE;
-            double maxX = -Double.MAX_VALUE;
-            double minY = Double.MAX_VALUE;
-            double maxY = -Double.MAX_VALUE;
-            double diskMinX = Double.MAX_VALUE;
-            double diskMaxX = -Double.MAX_VALUE;
-            for (int ix = 0; ix < 2; ix++) {
-                for (int iy = 0; iy < 2; iy++) {
-                    for (int iz = 0; iz < 2; iz++) {
-                        float[] p = {ix == 0 ? min[0] : max[0], iy == 0 ? min[1] : max[1],
-                                iz == 0 ? min[2] : max[2]};
+            double marginX = w * margin - 0.5;
+            double marginTop = h * (1.0 - margin) + 0.5;
+            double marginBottom = h * bottomMargin - 0.5;
+            double samplesMinX = Double.MAX_VALUE;
+            double samplesMaxX = -Double.MAX_VALUE;
+            double samplesMinY = Double.MAX_VALUE;
+            double samplesMaxY = -Double.MAX_VALUE;
+            for (float[] p : samples) {
+                float[] px = projectPixel(viewProj, p, w, h);
+                samplesMinX = Math.min(samplesMinX, px[0]);
+                samplesMaxX = Math.max(samplesMaxX, px[0]);
+                samplesMinY = Math.min(samplesMinY, px[1]);
+                samplesMaxY = Math.max(samplesMaxY, px[1]);
+            }
+            check(samplesMinX >= marginX && samplesMaxX <= w - marginX,
+                    "fill samples fit horizontally at " + w + "x" + h + ": x["
+                            + samplesMinX + ", " + samplesMaxX + "] in [" + marginX + ", " + (w - marginX) + "]");
+            check(samplesMinY >= marginBottom && samplesMaxY <= marginTop,
+                    "fill samples fit vertically with 8% bottom at " + w + "x" + h + ": y["
+                            + samplesMinY + ", " + samplesMaxY + "] in [" + marginBottom + ", " + marginTop + "]");
+            float[] diskSidePlus = projectPixel(viewProj, new float[] {0f, StandCamera.TABLE_Y,
+                    StandCamera.TABLE_RADIUS}, w, h);
+            float[] diskSideMinus = projectPixel(viewProj, new float[] {0f, StandCamera.TABLE_Y,
+                    -StandCamera.TABLE_RADIUS}, w, h);
+            float[] diskNear = projectPixel(viewProj, new float[] {StandCamera.TABLE_RADIUS, StandCamera.TABLE_Y,
+                    0f}, w, h);
+            if (!(w == 1200 && h == 466)) {
+                check(Math.min(diskSidePlus[0], diskSideMinus[0]) < marginX
+                                && Math.max(diskSidePlus[0], diskSideMinus[0]) > w - marginX,
+                        "table disk ±90° cuts sides at " + w + "x" + h + ": x " + diskSideMinus[0] + " / "
+                                + diskSidePlus[0]);
+            }
+            if (!(w == 490 && h == 900)) {
+                check(diskNear[1] < marginBottom,
+                        "table disk near edge stays below 8% bottom margin at " + w + "x" + h + ": y "
+                                + diskNear[1] + " < " + marginBottom);
+            }
+            float[] shadowCenter = projectPixel(viewProj, new float[] {StandCamera.shadowRadius(min, max),
+                    StandCamera.TABLE_Y, 0f}, w, h);
+            if (w == 490 && h == 466 || w == 1200 && h == 466 || w == 980 && h == 932) {
+                check(Math.abs(shadowCenter[1] - h * bottomMargin) <= 1.0,
+                        "half-shadow θ=0 sits on bottom margin line at " + w + "x" + h + ": y "
+                                + shadowCenter[1] + " vs " + (h * bottomMargin));
+            } else {
+                check(shadowCenter[1] > h * bottomMargin + 1.0,
+                        "half-shadow θ=0 stays above bottom margin at " + w + "x" + h + ": y "
+                                + shadowCenter[1] + " > " + (h * bottomMargin));
+            }
+            if (w == 490 && h == 900) {
+                double ringMaxX = 0;
+                for (float[] p : samples) {
+                    if (p[1] == StandCamera.TABLE_Y) {
                         float[] px = projectPixel(viewProj, p, w, h);
-                        minX = Math.min(minX, px[0]);
-                        maxX = Math.max(maxX, px[0]);
-                        minY = Math.min(minY, px[1]);
-                        maxY = Math.max(maxY, px[1]);
+                        ringMaxX = Math.max(ringMaxX, Math.abs(px[0] - w / 2.0));
                     }
                 }
+                ringMaxXAt900 = ringMaxX;
+                check(Math.abs(ringMaxX - w * (1.0 - 2 * margin) / 2.0) <= 1.0,
+                        "glow ring at 490x900 reaches side margin: " + ringMaxX + " vs "
+                                + (w * (1.0 - 2 * margin) / 2.0));
             }
-            for (int k = 0; k < 96; k++) {
-                double angle = Math.PI * 2.0 * k / 96.0;
-                float[] p = {(float) (Math.cos(angle) * StandCamera.TABLE_RADIUS), StandCamera.TABLE_Y,
-                        (float) (Math.sin(angle) * StandCamera.TABLE_RADIUS)};
-                float[] px = projectPixel(viewProj, p, w, h);
-                minX = Math.min(minX, px[0]);
-                maxX = Math.max(maxX, px[0]);
-                minY = Math.min(minY, px[1]);
-                maxY = Math.max(maxY, px[1]);
-                diskMinX = Math.min(diskMinX, px[0]);
-                diskMaxX = Math.max(diskMaxX, px[0]);
-            }
-            double marginX = w * margin - 0.5;
-            double marginY = h * margin - 0.5;
-            check(minX >= marginX && maxX <= w - marginX,
-                    "model+disk fit horizontally with margin at " + w + "x" + h + ": x["
-                            + minX + ", " + maxX + "] in [" + marginX + ", " + (w - marginX) + "]");
-            check(minY >= marginY && maxY <= h - marginY,
-                    "model+disk fit vertically with margin at " + w + "x" + h + ": y["
-                            + minY + ", " + maxY + "] in [" + marginY + ", " + (h - marginY) + "]");
-            double diskWidth = diskMaxX - diskMinX;
-            check(diskMinX >= marginX && diskMaxX <= w - marginX && diskWidth <= w * (1 - 2 * margin) + 1.0,
-                    "shadow disk unclipped horizontally at " + w + "x" + h + ": width " + diskWidth);
             if (w == refW && h == refH) {
-                check(diskWidth >= w * 0.90,
-                        "shadow disk fills >=90% width at minimum view: " + diskWidth + " of " + w);
                 minSphereWidth = widthPx;
-                check(widthPx >= 260, "model at minimum stays near old baseline (~318 -> >=260): " + widthPx);
+                check(widthPx >= 260, "model sphere at minimum stays >= 260 px: " + widthPx);
             }
             if (w == 980 && h == 932) {
                 check(Math.abs(widthPx - 2 * minSphereWidth) < 1.0,
                         "HiDPI x2 frame doubles model pixel size: " + widthPx + " vs " + (2 * minSphereWidth));
             }
             if (w == 792 && h == 847) {
-                check(widthPx > minSphereWidth * 1.3,
+                check(widthPx > minSphereWidth * 1.3 && widthPx >= 260,
                         "larger docked view grows model with available frame: " + widthPx + " vs "
                                 + minSphereWidth);
             }
         }
+        check(ringMaxXAt900 > 0, "490x900 frame measured ring side margin");
         float zoomedDistance = Math.max(minFill * 0.5f, sphere * 1.05f);
         float[] zoomedVp = StandCamera.viewProj(pose, center, zoomedDistance, 30f, (float) refW / (float) refH);
         float[] zrPlus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), sphere), refW, refH);
