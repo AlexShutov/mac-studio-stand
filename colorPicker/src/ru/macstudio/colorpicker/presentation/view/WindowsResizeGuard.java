@@ -24,6 +24,8 @@ import com.sun.jna.win32.W32APIOptions;
  */
 public final class WindowsResizeGuard {
 
+    private static final boolean ENABLED =
+            Boolean.parseBoolean(System.getProperty("colorpicker.resizeGuard", "true"));
     private static final int GWLP_WNDPROC = -4;
     private static final int WM_GETMINMAXINFO = 0x0024;
     private static final int WM_NCDESTROY = 0x0082;
@@ -39,7 +41,7 @@ public final class WindowsResizeGuard {
 
     /** Подписать окно на WM_GETMINMAXINFO после появления его HWND. */
     public void attach(Window window) {
-        if (!isWindows() || window == null || attached) {
+        if (!ENABLED || !isWindows() || window == null || attached) {
             return;
         }
         Pointer found = findWindow(window);

@@ -539,3 +539,20 @@
   вьюшка крупная), `03_startup_small_saved_screen.png` (старт с сохранённых 665×813→884×788), 
   `04_after_drag_884x788_screen.png` (после перетаскивания ниже минимума →884×788, столбец кнопок),
   `05_large_full_screen.png` (1634×973, большая модель с диском, ряд кнопок).
+
+## Багхунтинг выделения, крупного плана и Alt+Tab (29.12.2026)
+
+- **BUG-H-01 (P0, Alt+Tab — краш/исчезновение окна).** Диагностика по протоколу §3.1 плана
+  `1798535631932-colorpicker-highlights-closeup-alttab.md`: добавлен kill-switch
+  `-Dcolorpicker.resizeGuard=false` (`private static final boolean ENABLED` в `WindowsResizeGuard`,
+  временный JUL-лог кодов `WM_ACTIVATEAPP/SETFOCUS/KILLFOCUS/NCACTIVATE/ACTIVATE/GETMINMAXINFO/NCDESTROY`,
+  `windowClosing/windowClosed`, `onClosed` удалён до коммита). Матрица 2×2 (guard on/off × ассет есть/нет):
+  запуск `runtime\jdk\bin\java.exe -XX:ErrorFile=%TEMP%\kilo\alttab\hs_err_pid%p.log -Xcheck:jni
+  -Dcolorpicker.resizeGuard=<true|false> -jar color-picker.jar --out %TEMP%\kilo\alttab\...\colors.json`,
+  автоматизация Alt+Tab — `keybd_event` Alt+Tab 20 нажатий (10 циклов туда-обратно) скриптом
+  `%TEMP%\kilo\alttab\run_alttab.ps1` в четырёх ячейках; для отключённого guard в логе только
+  `guard attach start enabled=false`, для включённого — 20×`0x1C`, 20×`0x6`, 20×`0x86`, 10×`0x7`, 10×`0x8`,
+  исключений Throwable нет. Во всех четырёх ячейках после 20 нажатий процесс жив, закрытие WM_CLOSE
+  проходит Java-путём (`frame windowClosing` → `frame windowClosed` → `frame exit`), код выхода 0,
+  `hs_err_pid*` нет, в журнале Application Error новых записей нет — краш Alt+Tab не воспроизведён
+  (вариант D); kill-switch оставлен.
