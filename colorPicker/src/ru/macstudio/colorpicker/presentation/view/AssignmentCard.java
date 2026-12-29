@@ -7,7 +7,6 @@ import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
-import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -20,6 +19,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import ru.macstudio.colorpicker.domain.model.Assignment;
+import ru.macstudio.colorpicker.domain.model.HighlightState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
@@ -40,7 +40,6 @@ public final class AssignmentCard extends CardPanel implements ThemeAware {
     private final JLabel assignmentSubtitle;
     private final List<WindowTile> windowTiles = new ArrayList<>();
     private ColorPickerViewModel lastVm;
-    private int selectedWindow = -1;
 
     public AssignmentCard(ColorPickerViewModel vm) {
         super(new BorderLayout());
@@ -149,6 +148,10 @@ public final class AssignmentCard extends CardPanel implements ThemeAware {
         for (int i = 0; i < windowTiles.size() && i < entries.size(); i++) {
             windowTiles.get(i).setEntry(entries.get(i), fallback);
         }
+        HighlightState highlight = vm.highlight();
+        for (int i = 0; i < windowTiles.size(); i++) {
+            windowTiles.get(i).setSelected(highlight != null && highlight.isWindowHighlighted(i + 1));
+        }
         int m = vm.cycleLength();
         if (fallback) {
             cyclePill.set("Резерв: роль «Нижняя подсветка»", UiTheme::coral, UiTheme::onAccent);
@@ -160,27 +163,4 @@ public final class AssignmentCard extends CardPanel implements ThemeAware {
         }
     }
 
-    /** Подсветка плитки окна 1..44 и прокрутка к ней; −1 (или иное значение) снимает подсветку. */
-    public void selectWindow(int window) {
-        int next = window >= 1 && window <= Assignment.WINDOW_COUNT ? window : -1;
-        selectedWindow = next;
-        WindowTile target = null;
-        for (int i = 0; i < windowTiles.size(); i++) {
-            WindowTile tile = windowTiles.get(i);
-            boolean on = i + 1 == next;
-            tile.setSelected(on);
-            if (on) {
-                target = tile;
-            }
-        }
-        if (target != null) {
-            target.scrollRectToVisible(new Rectangle(0, 0, target.getWidth(), target.getHeight()));
-        }
-        repaint();
-    }
-
-    /** Номер подсвеченного окна 1..44 или −1, если подсветки нет. */
-    public int selectedWindow() {
-        return selectedWindow;
-    }
 }

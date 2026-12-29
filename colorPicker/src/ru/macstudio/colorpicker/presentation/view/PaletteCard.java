@@ -50,6 +50,7 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
     private Listener onChange;
     private AppColor selectedColor;
     private HsvColor selectedHsv;
+    private int highlightedPresetIndex = -1;
 
     public PaletteCard(List<AppColor> presets) {
         super(new BorderLayout());
@@ -140,6 +141,24 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
     @Override
     public JComponent component() {
         return this;
+    }
+
+    /** Рамка пресета палитры: индекс вне 0..n−1 снимает рамку; repaint только при изменении. */
+    public void showHighlight(int index) {
+        int next = index >= 0 && index < swatches.size() ? index : -1;
+        if (next == highlightedPresetIndex) {
+            return;
+        }
+        highlightedPresetIndex = next;
+        for (int i = 0; i < swatches.size(); i++) {
+            swatches.get(i).setSelected(i == next);
+        }
+        repaint();
+    }
+
+    /** Индекс пресета с рамкой или −1, если рамки нет. */
+    public int highlightedPresetIndex() {
+        return highlightedPresetIndex;
     }
 
     @Override

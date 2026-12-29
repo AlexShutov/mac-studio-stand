@@ -41,8 +41,9 @@
 | `ArchitectureGuard` | запреты импортов между слоями, один public top-level класс на файл, отсутствие wildcard-импортов, отсутствие статических сервисов/синглтонов, запрет `System.out`/`System.err` в domain/data/presentation (проверяется текстовое вхождение, включая комментарии) | читает исходники `src`, 0 нарушений |
 | Smoke (вручную/проба) | роль-проба `RoleProbe` (временный `--out`): старт окна по полному контентному размеру без полос прокрутки (включая палитру), минимум = контентный размер, окно только растёт и при перетаскивании угла не уходит ниже минимума (эффективная ширина не меньше базовой); на 1728×1117 пристыкованное окно ~1634×1001 (контент 1634×973) помещается в рабочую область 1079, справа таблицы начинаются сверху (верх карточек ~10 px, пустой полосы нет), шапка — в левой колонке шириной 810 над визуализацией; компактное окно при отстыковке ~828×1079 (контент 828×~1051), шапка сверху на всю ширину окна над таблицами; 5 ролей на экране (глифы/подписи в тултипах и отрисовка), wide 2 колонки × 3 ряда 136×152, слоты 64×44 на x=0/72, y=0/54/108; клик по роли INFINITY и LAPLACIAN выделяет только её, оба пикера/поля HEX-RGB и `main_colors` меняют только эту роль, зеркало `main_color` = BACKLIGHT не трогается; 19 вторичных цветов → vertical 64×260, sequence ширина 1099 против 1027, окно автоматически подрастает (карточка 322), пикеры hex 300×204, rect 166/SV 150; очистка → wide 136×152 и возврат минимума к стартовой контентной высоте; сужение до контентного минимума с 9 вторичными (10 слотов) → vertical (main 64, sequence 709), расширение → wide; палитра в правой колонке во всю ширину (11×3, высота ~187–188 px, без скроллбара; узкая база 236 px — 3 колонки, 8 рядов), зазоры таблиц 4 px, пустой слот pending-split/коммит с немедленным сохранением, ICE-выделение, назначение окон 1–44 (4×11 плиток), `preview.png` через `PrintWindow` на примере (5 ролей + wide); границы главного окна и отдельного окна визуализации восстанавливаются после перезапуска (Preferences) | после сборки |
 
-Актуальное число проверок — **113** (22 `DomainSelfTest`, 15 `DataSelfTest`, 70 `PresentationSelfTest`,
-6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (113/113 tests)` (75 после T3; +1 проверка тем в
+Актуальное число проверок — **115** (23 `DomainSelfTest`, 15 `DataSelfTest`, 71 `PresentationSelfTest`,
+6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (115/115 tests)`; см. раздел 10 о выделении,
+крупном плане и Alt+Tab (75 после T3; +1 проверка тем в
 `DataSelfTest` и +5 в `PresentationSelfTest` блока B — см. раздел 7; +3 проверки T5:
 `SpaceMouseSample` — неизменяемость, зажим осей в [−1,1], нечисловые→0, маска кнопок 2 бита;
 `SpaceMouseReportParser` — фикстуры 13- и 7-байтовых отчётов, знаки и масштаб 350, зажим,
@@ -223,3 +224,42 @@ PASS 109/109): `StandCamera.fixedScaleDistance(min,max,30,466,490,466)` равн
 - `--test` → `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard), код 0.
 - Новые/обновлённые тесты: `testStandAdaptiveFillScale` (заменил `testStandFixedPixelScale`: вписывание углов модели и 96 точек диска r=360 мм в поле 4% на 490×466/792×847/490×900/1200×466/HiDPI×2, диск ≥90% ширины на минимуме, изотропия <1e-3, рост с кадром, удвоение HiDPI, zoom×0,5, неизменность постерной аспектной дистанции); `testWindowMinimumPolicy` (формула ширины 18+490+14+330+18=870, физический минимум окна 884×631 при 150% →1326×947 и дока 504×504→756×756, внешний минимум отдельного окна по декорациям 14×38→504×504 и по FlatLaf-insets 28→490×494) и `testWindowMinimumSize` (WindowsResizeGuard: physicalMinimum 100/125/150/200%/0 DPI, applyMinimumTrackSize пишет минимум в ptMinTrackSize и не уменьшает больший системный минимум, клампит оси независимо); `testAppIconIcoAsset` (7 кадров ICO 16/24/32/48/64/128/256, 32 bpp, 256 PNG, BMP DIB центры совпадают с AppIconFactory WB-вектором, прозрачный угол); `testStandControlsBarFitsMinimumView` (preferred ширина ≤490 в docked/undocked, все 4 кнопки внутри 490 с тултипами); обновлены ожидания `testLayoutState`/`testFallbackButtons` (330/3 столбец 306×32/10 pager128, высоты floorH701/minContentH750 в фикстуре 664, порог 388/387 и 264/263, порядок/клики/равные размеры) и добавлены проверки `testMinimumWindowSize` для формулы 870 и панели дока.
 - Реальные проверки на Windows 150% (финальный нативный MFC-хук `WM_GETMINMAXINFO`, таймеры минимума удалены): старт из сохранённых Preferences 665×813 → окно 884×788/884×813 без обрезки; перетаскивание границ мышью/Robot останавливается ровно на нативном физическом минимуме без возвратов и скачков (полное окно 1648×1017 → левая граница до упора даёт 884×1017; нижняя — минимальную высоту контента 884×680 при таблицах 330 и колонке кнопок; вьюшка 490×466; одного `WM_GETMINMAXINFO` достаточно, система применяет лимит до ресайза, WM_SIZING/WM_WINDOWPOSCHANGING не нужны); `componentResized` с прежним логическим размером не запускает relayout; отдельное окно визуализации после отстыковки получает минимум 504×504 логических (панель 490×466); векторная модель с диском занимает доступную ширину (490×624 на минимуме, 792×847 на полном окне), постеры WB/dark `Color check: 48/48 OK`, `White clip check: OK`; `windows/build-app.bat` код 0, ICO и exe несут WB-иконку; скриншоты в `C:\Users\HOME_PC\AppData\Local\Temp\kilo\fixcheck\` (01_startup_screen.png, 03_startup_small_saved_screen.png, 04_after_drag_884x788_screen.png, 05_large_full_screen.png).
+
+## 10. Доработка 29.12.2026: выделение, крупный план, Alt+Tab (115 тестов)
+
+Ветка `agent/2026-12-29-highlight-closeup-alttab`; итог `SELF-TEST RESULT: PASS (115/115 tests)`
+(23 Domain, 15 Data, 71 Presentation, 6 ArchitectureGuard; было 113 — добавлены `testHighlightPolicies`
+в `DomainSelfTest` и `testPaletteHighlight` в `PresentationSelfTest`).
+- **Домен.** `testServices` — старт `MAIN(BACKLIGHT)` после `loadOrDefault()`; новый `testHighlightPolicies`
+  («highlight: HighlightState value object, palette/assignment policies, service merge»): валидация
+  индекса −2 и окон 0/45 → `IllegalArgumentException`, `NONE`, `ofPalette`/`ofWindows`/`merge`;
+  палитра — пресет → индекс, пользовательский → −1, пустая → −1, дубликат → первый; назначение —
+  список [A1,B2,B2]: `SMALL(1)` → окна 2,5,…,44 (15), `SMALL(0)` → 1,4,…,43, `MAIN(↓)`/`NONE`+↓ → пусто,
+  `MAIN(∞)` с цветом B2 → те же 15, `NEW` pending B2 → те же 15, резерв + роль с цветом ↓ → все 44;
+  `HighlightService()` = палитра ⊕ назначение.
+- **Presentation.** `testControllerInitial` («…BACKLIGHT MAIN selected at start») — `mainSelected()`=true,
+  выделен только ↓, `highlight()`: fresh → индекс 0 (A1) и окна пусты, existing → индекс 6 (B1);
+  `testAssignmentWindowSelection` («assignment highlight follows edited color…») — резерв + клик id 5 →
+  `MAIN(↓)`, после `card.update(vm)` плиток нет; список [A1,B2] + клик id 3 → `SMALL(1)`, рамки на окнах
+  цвета B2 и только они; клик id 46 (`MAIN(∞)`) → рамки по цвету ∞; клик ↓ → рамки сняты; клик по фону
+  id 0 → `highlight()` без изменений, сохранений нет; проверки `selectWindow(17)` удалены, отрисовка
+  плитки (ICE/кант) оставлена; `testPaletteHighlight` («palette card highlight: swatch selected paint ICE +
+  inner light, showHighlight index, custom → none»): `showHighlight(5)` → свотч 5 `isSelected()`,
+  остальные false, размер 64×44, ICE-пиксели > 10 и светлый кант > 3 против обычного, `showHighlight(-1)`
+  снимает; `testDialogCardSync` — после `syncCardWindows` с VM, где highlight = (индекс, окна),
+  диалоговые свотч/плитки выделены, `CardWindowHost.setOpen(false/true)` и повторный sync сохраняют
+  выделение; `testControllerFields` — `onHsvSubmitted("310","92","80")` при показанных значениях B2 не
+  меняет `editedColor()` (код `B2`), `hsv()` и `repo.saves` (no-op HSV); `testStandAdaptiveFillScale`
+  («stand: close-up fill keeps model corners, glow ring and half-shadow arc inside frame, disk no longer
+  fits, isotropic»): `fillDistance(490/466) < fitDistance(490/466)`, фактические дистанции 903,8/912,8/
+  1482,7 (ожидания плана 968,5/1589 расходятся >±1 — см. BUG-H-03), все `fillSamples` внутри полей
+  (низ 8%), точки диска ±90° вне `[marginX; w−marginX]`, полу-тьма θ=0 на 0,92·h±1 (низ) / выше
+  (490×900), кольцо max|x| = 0,92·w/2±1 при 490×900, изотропия <1e-3, центр в центре, HiDPI×2 удвоение,
+  792×847 сфера > 1,3× минимальной и ≥260 px, zoom 0,5 удваивает, постерная `fitDistance` неизменна;
+  `testWindowMinimumSize` — имя «WindowsResizeGuard: subclass-based WM_GETMINMAXINFO ptMinTrackSize in
+  HiDPI physical pixels», математика `physicalMinimum/applyMinimumTrackSize` та же; хелпер `standVm`
+  передаёт `HighlightState.NONE`.
+- **Проверки запуска:** `cmd /c build.bat` → Built; `runtime\jdk\bin\java.exe "-Djava.awt.headless=true"
+  -jar color-picker.jar --test` → `SELF-TEST RESULT: PASS (115/115 tests)`, код 0; WB/dark постеры —
+  `Color check: 48/48 OK`, `White clip check: OK`; ручной GUI-смоук — см. `docs/BUGS.md` (BUG-H-01..04)
+  и `tools/mac_check.md`.

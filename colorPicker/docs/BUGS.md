@@ -539,3 +539,73 @@
   вьюшка крупная), `03_startup_small_saved_screen.png` (старт с сохранённых 665×813→884×788), 
   `04_after_drag_884x788_screen.png` (после перетаскивания ниже минимума →884×788, столбец кнопок),
   `05_large_full_screen.png` (1634×973, большая модель с диском, ряд кнопок).
+
+## Багхунтинг выделения, крупного плана и Alt+Tab (29.12.2026)
+
+- **BUG-H-01 (P0, Alt+Tab — краш/исчезновение окна).** Диагностика по протоколу §3.1 плана
+  `1798535631932-colorpicker-highlights-closeup-alttab.md`: добавлен kill-switch
+  `-Dcolorpicker.resizeGuard=false` (`private static final boolean ENABLED` в `WindowsResizeGuard`,
+  временный JUL-лог кодов `WM_ACTIVATEAPP/SETFOCUS/KILLFOCUS/NCACTIVATE/ACTIVATE/GETMINMAXINFO/NCDESTROY`,
+  `windowClosing/windowClosed`, `onClosed` удалён до коммита). Матрица 2×2 (guard on/off × ассет есть/нет):
+  запуск `runtime\jdk\bin\java.exe -XX:ErrorFile=%TEMP%\kilo\alttab\hs_err_pid%p.log -Xcheck:jni
+  -Dcolorpicker.resizeGuard=<true|false> -jar color-picker.jar --out %TEMP%\kilo\alttab\...\colors.json`,
+  автоматизация Alt+Tab — `keybd_event` Alt+Tab 20 нажатий (10 циклов туда-обратно) скриптом
+  `%TEMP%\kilo\alttab\run_alttab.ps1` в четырёх ячейках; для отключённого guard в логе только
+  `guard attach start enabled=false`, для включённого — 20×`0x1C`, 20×`0x6`, 20×`0x86`, 10×`0x7`, 10×`0x8`,
+  исключений Throwable нет. Во всех четырёх ячейках после 20 нажатий процесс жив, закрытие WM_CLOSE
+  проходит Java-путём (`frame windowClosing` → `frame windowClosed` → `frame exit`), код выхода 0,
+  `hs_err_pid*` нет, в журнале Application Error новых записей нет — краш Alt+Tab не воспроизведён
+  (вариант D); kill-switch оставлен. **Фикс (коммит `b1c20ff`):** `WindowsResizeGuard` переведён на
+  subclass-based подписку (`comctl32` `SetWindowSubclass`/`DefSubclassProc`/`RemoveWindowSubclass`,
+  fallback ординалов 410/413/412, volatile поля, `attach()` в `try/catch Throwable`, только
+  `WM_GETMINMAXINFO` и `WM_NCDESTROY`, `detach()` удаляет подкласс строго один раз). Повторная проверка
+  GUI: старт, 20 нажатий Alt+Tab подряд (скрипт `%TEMP%\kilo\smoke\h_alttab.ps1`) — процесс жив и
+  отвечает, окно на месте, `--out` во временном пути побайтово не изменился; закрытие WM_CLOSE — выход
+  без зависаний; kill-switch `-Dcolorpicker.resizeGuard=false` по-прежнему отключает подписку.
+  Закрыт (принято).
+
+- **BUG-H-02 (P1, старт без выделения ↓ и рамки вне VM).** На старте не было ни одной рамки, а рамка
+  плиток окна хранилась в `AssignmentCard.selectWindow`/`setOnPickId` как эфемерное состояние виджета и
+  не приходила в диалоговые дубликаты/после ресайза. Фикс: `loadOrDefault()` после присвоения состояния
+  во всех исходах вызывает `state.selectMain(state.activeMainRole())` → старт `MAIN(BACKLIGHT)` (слот ↓),
+  файл не пишется (`f3a6964`); домен `HighlightState`, `HighlightPolicy`/`Context`, `PaletteHighlightPolicy`,
+  `AssignmentHighlightPolicy`, `HighlightService` (`e158b8e`); компонент `highlight` в
+  `ColorPickerViewModel` и новый ctor контроллера с хелпером `standVm` → `HighlightState.NONE`
+  (`cbde22c`); вьюхи: `PaletteSwatch.setSelected` + ICE 2 px и светлый кант 1 px, `PaletteCard.showHighlight`,
+  `AssignmentCard.update(vm)` без `selectWindow`/`selectedWindow`, `ColorPickerFrame.render/syncCardWindows`
+  (`2018366`). Правило: рамка палитры — первый пресет с тем же RGB (дубликаты — первый); плитки — все окна
+  с тем же RGB, кроме правки роли ↓ (включая резерв пустого списка) — тогда пусто; фон 3D не меняет
+  выбор и подсветку. Проверки: `testHighlightPolicies` (красный→зелёный), `testServices`,
+  `testControllerInitial`, `testPaletteHighlight`, переписан `testAssignmentWindowSelection`, расширен
+  `testDialogCardSync`, `testControllerFields`; `--test` → PASS (115/115), код 0. GUI-смоук: скриншоты
+  `%TEMP%\kilo\fixcheck\h_12..h_27*.png` подтверждают старт с рамкой ↓ и пресета ↓, снятие плиток при ↓,
+  рамки всех окон цвета при выборе слота списка/окна 3D и в окнах карточек после сжатия до 884×788.
+  Закрыт.
+
+- **BUG-H-03 (P2, камера показывала «полстола» и мелкую модель; расхождение ожиданий плана).**
+  `StandCamera.fillDistance` вписывает 8 углов габарита, кольцо свечения r=200 мм (`glowRadius`,
+  `GLOW_MARGIN_MM=55`) на `TABLE_Y` 96 точками и дугу полутени r=280 мм (`shadowRadius`,
+  `SHADOW_FRACTION=0.5`, `SHADOW_ARC_DEG=36`, `SHADOW_ARC_STEPS=12`) 13 точками вокруг +X; поля
+  `VIEW_FILL_MARGIN=0.04` по бокам/сверху и `VIEW_FILL_MARGIN_BOTTOM=0.08` снизу под полосой кнопок;
+  диск r=360 мм по краям обрезается (`TABLE_RADIUS`, `TABLE_Y` общие со `StandOverlayMesh`), перспектива
+  изотропна, `viewProj` для ID-кликов тот же, постеры на `fitDistance`. Замеры реализации: `fillDistance`
+  490×466 = 903,8 (низ полутени θ=0 на y=0,92·466±1), 792×847 = 912,8 (бока дуги ±36°), 1200×466 = 903,8
+  (низ), 980×932 = 903,8, 1584×1694 = 912,8 (HiDPI ×2), 490×900 = 1482,7 (бока кольца, max|x| = 0,92·w/2);
+  диск ±90° вне полей на узких кадрах, полу-тьма θ=0 выше 0,92·h на 490×900. **Расхождение с планом:**
+  ожидания §6.3 «d=968,5 / 1589» больше фактических на >±1 (примерно ×1,0717); при этом собственные
+  пиксельные ожидания плана (верх модели 138, низ 357, кольцо 383, полу-тьма θ=0 y=429 = 0,92·466)
+  совпадают с фактической реализацией (137,96 / 357,18 / ~383 / 428,7), а ожидания ширины плана
+  (сфера 393, диск 450,8) соответствуют именно d≈968,5 — числа плана внутренне несогласованы между
+  вертикальными и горизонтальными замерами. Реализация не подгонялась под 968,5; зафиксировано в отчёте.
+  Тест переписан `testStandAdaptiveFillScale` («stand: close-up fill keeps model corners, glow ring and
+  half-shadow arc inside frame, disk no longer fits, isotropic»), `--test` → PASS (115/115); WB/dark
+  постеры без изменений — `Color check: 48/48 OK`, `White clip check: OK`. Коммит `9a70567`. Принято
+  с расхождением.
+
+- **BUG-H-04 (P2, фокус-аут поля HSV писал ±1 шаг в файл).** При уходе фокуса с поля HSV, когда значения
+  совпадали с показанными (округление/форматирование), контроллер применял «изменение» и сохранял цвет
+  с ±1 в младшем разряде. Фикс: `onHsvSubmitted` сравнивает округлённые HSV с показанными и при
+  совпадении выходит без правки, без обновления VM и без `persistNow` (`f3a6964`, ветка
+  `onHsvSubmitted` — no-op). Тест `testControllerFields`: `onHsvSubmitted("310","92","80")` при
+  показанных значениях B2 не меняет `editedColor()` (код B2), `hsv()` и число записей репозитория.
+  Закрыт.

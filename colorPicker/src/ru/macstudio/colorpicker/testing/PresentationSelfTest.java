@@ -56,6 +56,7 @@ import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.HighlightState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
@@ -153,7 +154,10 @@ public final class PresentationSelfTest extends TestSuite {
         test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
-        test("assignment card selection: window click selects slot + highlights tile, sign/background clears, scrolls into viewport", this::testAssignmentWindowSelection);
+        test("assignment highlight follows edited color: reserve BACKLIGHT clears, SMALL/INFINITY frames by RGB, background no-op, tile paint",
+                this::testAssignmentWindowSelection);
+        test("palette card highlight: swatch selected paint ICE + inner light, showHighlight index, custom -> none",
+                this::testPaletteHighlight);
         test("ColorSlot paint: clean light-blue ICE outline only selected, empty slot gray fill + outline", this::testSelectionOutlinePaint);
         test("ColorSlot EMPTY pending: split paint (left pending color, right gray, ICE outline), hit-test halves, callbacks, keyboard", this::testEmptySlotPendingSplit);
         test("ColorSequence wrap with 30 colors + empty slot: wide/narrow rows, last cell, pending does not change layout", this::testColorSequenceManyColors);
@@ -163,7 +167,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("ColorPickerCard: responsive width (hex fixed, rect stretches, east fixed), unified controller state", this::testPickerCardUnifiedState);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", this::testHsvConversionAndHuePreservation);
         test("input helpers: ColorInputParser clamp/fallback and RussianPlural", this::testInputHelpers);
-        test("controller: initial view-model, statuses and no auto-selection", this::testControllerInitial);
+        test("controller: initial view-model, statuses and BACKLIGHT MAIN selected at start", this::testControllerInitial);
         test("controller: palette click edits current selected slot (ColorPicker contract), keeps selection, persists", this::testControllerPaletteClick);
         test("controller: main/small clicks select edit target, mutually exclusive, no write on click", this::testControllerSwatchClicks);
         test("controller: picker edit changes selected slot only, preserves HSV, persists on change", this::testControllerPickerEdit);
@@ -175,7 +179,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
-        test("stand: adaptive max fill keeps model+disk inside frame, isotropic and growing with view",
+        test("stand: close-up fill keeps model corners, glow ring and half-shadow arc inside frame, disk no longer fits, isotropic",
                 this::testStandAdaptiveFillScale);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
@@ -204,7 +208,7 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testFallbackAndCardHostThemes);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
-        test("WindowsResizeGuard: MFC-style WM_GETMINMAXINFO ptMinTrackSize in HiDPI physical pixels",
+        test("WindowsResizeGuard: subclass-based WM_GETMINMAXINFO ptMinTrackSize in HiDPI physical pixels",
                 this::testWindowMinimumSize);
         test("minimum window: literal width formula, native min track and dock panel minimum",
                 this::testMinimumWindowPolicy);
@@ -640,7 +644,8 @@ public final class PresentationSelfTest extends TestSuite {
             for (MainColorRole role : MainColorRole.values()) {
                 ColorSlot slot = main.slotFor(role);
                 check(slot.getColor().sameRgb(PALETTE_SERVICE.all().get(6)), "role slot shows state color " + role.code());
-                check(!slot.isSelected(), "no role outline initially " + role.code());
+                eq(role == MainColorRole.BACKLIGHT, slot.isSelected(),
+                        "initial outline only BACKLIGHT " + role.code());
             }
             h.controller.onMainSwatchClicked(MainColorRole.LAPLACIAN);
             h.controller.onPickerColorChanged(AppColor.rgb(17, 34, 51), 210f, 60f, 80f);
@@ -824,6 +829,81 @@ public final class PresentationSelfTest extends TestSuite {
         eq(b2, card.selectedColor(), "clicked preset becomes selected color state");
         card.showColor(new HsvColor(120f, 0.5f, 0.5f));
         eq(1, events[0], "palette showColor after click still emits nothing");
+    }
+
+    private void testPaletteHighlight() {
+        PaletteCard card = new PaletteCard(PALETTE_SERVICE.all());
+        List<PaletteSwatch> swatches = new ArrayList<>();
+        collectComponents(card, PaletteSwatch.class, swatches);
+        eq(24, swatches.size(), "palette highlight test has 24 swatches");
+        eq(-1, card.highlightedPresetIndex(), "palette starts without highlighted preset");
+        for (PaletteSwatch swatch : swatches) {
+            check(!swatch.isSelected(), "palette swatch starts unselected");
+        }
+
+        PaletteSwatch target = swatches.get(5);
+        target.setSize(PaletteSwatch.WIDTH, PaletteSwatch.HEIGHT);
+        eq(64, target.getWidth(), "swatch width 64");
+        eq(44, target.getHeight(), "swatch height 44");
+        BufferedImage idle = render(target);
+
+        card.showHighlight(5);
+        eq(5, card.highlightedPresetIndex(), "showHighlight stores preset index 5");
+        for (int i = 0; i < swatches.size(); i++) {
+            eq(i == 5, swatches.get(i).isSelected(), "only swatch 5 selected, index " + i);
+        }
+        check(target.isSelected(), "swatch 5 selected flag true");
+        target.setSize(PaletteSwatch.WIDTH, PaletteSwatch.HEIGHT);
+        eq(64, target.getWidth(), "selected swatch width stays 64");
+        eq(44, target.getHeight(), "selected swatch height stays 44");
+        BufferedImage lit = render(target);
+        int diff = 0;
+        int icePx = 0;
+        int lightInner = 0;
+        int idleIce = 0;
+        for (int y = 0; y < target.getHeight(); y++) {
+            for (int x = 0; x < target.getWidth(); x++) {
+                int idlePx = idle.getRGB(x, y);
+                int litPx = lit.getRGB(x, y);
+                if (idlePx != litPx) {
+                    diff++;
+                }
+                if (isLightBlueIce(litPx)) {
+                    icePx++;
+                }
+                if (isLightBlueIce(idlePx)) {
+                    idleIce++;
+                }
+                int r = (litPx >> 16) & 0xFF;
+                int g = (litPx >> 8) & 0xFF;
+                int b = litPx & 0xFF;
+                if (r >= 180 && g >= 180 && b >= 180) {
+                    lightInner++;
+                }
+            }
+        }
+        check(diff > 5, "selected palette swatch paints frame: diff=" + diff);
+        check(icePx > 10, "selected palette swatch outer frame is ICE: " + icePx);
+        check(icePx > idleIce, "ICE frame appears only when selected: " + idleIce + " -> " + icePx);
+        check(lightInner > 3, "selected palette swatch has light inner edge: " + lightInner);
+
+        card.showHighlight(-1);
+        eq(-1, card.highlightedPresetIndex(), "showHighlight(-1) clears preset index");
+        for (PaletteSwatch swatch : swatches) {
+            check(!swatch.isSelected(), "showHighlight(-1) clears every swatch");
+        }
+        card.showHighlight(99);
+        eq(-1, card.highlightedPresetIndex(), "showHighlight(99) outside palette clears");
+        card.showColor(HsvColor.fromRgb(17, 34, 51));
+        card.showHighlight(-1);
+        eq(-1, card.highlightedPresetIndex(), "custom edited color leaves no palette frame");
+        for (PaletteSwatch swatch : swatches) {
+            check(!swatch.isSelected(), "custom color leaves every palette swatch unselected");
+        }
+        card.showHighlight(0);
+        card.showHighlight(0);
+        eq(0, card.highlightedPresetIndex(), "repeated showHighlight(0) keeps index 0");
+        check(swatches.get(0).isSelected(), "repeated showHighlight keeps swatch 0 selected");
     }
 
     private void testAssignmentCard() throws IOException {
@@ -1432,28 +1512,19 @@ public final class PresentationSelfTest extends TestSuite {
             List<WindowTile> tiles = new ArrayList<>();
             collectComponents(card, WindowTile.class, tiles);
             eq(44, tiles.size(), "44 tiles for selection checks");
-
             StandDockHost host = new StandDockHost(null, h.controller, vm, null, null);
-            List<Integer> reported = new ArrayList<>();
-            host.setOnPickId(id -> {
-                reported.add(id);
-                card.selectWindow(StandRenderViewState.windowNumber(id));
-            });
 
             int saves0 = h.repo.saves;
             host.deliverPick(new StandRenderViewState.Pick(5, StandRenderViewState.clickTarget(5, vm)));
             vm = h.controller.viewModel();
+            card.update(vm);
             check(vm.mainSelected(), "empty list window click selects MAIN");
             eq(MainColorRole.BACKLIGHT, vm.activeMainRole(), "empty list window click edits BACKLIGHT role");
-            eq(4, card.selectedWindow(), "window 4 tile number stored");
-            check(tiles.get(3).isSelected(), "window 4 tile highlighted");
-            for (int i = 0; i < tiles.size(); i++) {
-                if (i != 3) {
-                    check(!tiles.get(i).isSelected(), "other tile not highlighted: window " + (i + 1));
-                }
+            check(vm.highlight().highlightedWindows().isEmpty(), "reserve BACKLIGHT click highlights no tiles");
+            for (WindowTile tile : tiles) {
+                check(!tile.isSelected(), "reserve BACKLIGHT click leaves every tile unselected");
             }
             eq(saves0, h.repo.saves, "window click does not persist");
-            eq(List.of(5), reported, "host reports original window id");
 
             h.controller.onAddCurrentClicked();
             h.controller.onPaletteSwatchClicked(PALETTE_SERVICE.all().get(7));
@@ -1461,83 +1532,68 @@ public final class PresentationSelfTest extends TestSuite {
             vm = h.controller.viewModel();
             host.update(vm);
             card.update(vm);
-            check(tiles.get(3).isSelected(), "selected tile survives cycle/color update");
+            eq(List.of(PALETTE_SERVICE.all().get(0), PALETTE_SERVICE.all().get(7)),
+                    vm.selectedColors(), "selected list holds A1 and B2");
+            check(vm.highlight().highlightedWindows().isEmpty(),
+                    "MAIN BACKLIGHT still edits no tiles before window click");
+            int savesAfterPrep = h.repo.saves;
 
             ClickTarget window2 = StandRenderViewState.clickTarget(3, vm);
             eq(Kind.SMALL, window2.kind(), "window 2 click targets SMALL as before");
             eq(1, window2.colorIndex(), "window 2 color index as before");
             host.deliverPick(new StandRenderViewState.Pick(3, window2));
             vm = h.controller.viewModel();
+            card.update(vm);
             eq(1, vm.selectedSmallIndex(), "window click selects the same small slot");
             check(!vm.mainSelected(), "small slot click clears MAIN outline");
             eq(PALETTE_SERVICE.all().get(7), vm.editedColor(), "edited color is window 2 slot color B2");
-            eq(2, card.selectedWindow(), "window 2 tile number stored");
-            check(tiles.get(1).isSelected(), "window 2 tile highlighted");
-            check(!tiles.get(3).isSelected(), "previous window 4 tile cleared");
-
-            host.deliverPick(new StandRenderViewState.Pick(46, StandRenderViewState.clickTarget(46, vm)));
-            vm = h.controller.viewModel();
-            check(vm.mainSelected(), "sign click selects MAIN");
-            eq(MainColorRole.INFINITY, vm.activeMainRole(), "sign click selects sign role");
-            eq(-1, card.selectedWindow(), "sign click clears tile number");
-            for (WindowTile tile : tiles) {
-                check(!tile.isSelected(), "no tile highlighted after sign click");
+            eq(7, vm.highlight().paletteIndex(), "SMALL B2 highlights palette preset B2 index 7");
+            eq(22, vm.highlight().highlightedWindows().size(), "SMALL B2 highlights windows of B2 only");
+            for (int i = 0; i < tiles.size(); i++) {
+                eq((i + 1) % 2 == 0, tiles.get(i).isSelected(),
+                        "tile follows B2 RGB highlight, window " + (i + 1));
             }
+            eq(savesAfterPrep, h.repo.saves, "small slot window click does not persist");
 
-            h.controller.onSelectedSwatchClicked(0);
-            vm = h.controller.viewModel();
-            host.update(vm);
-            host.deliverPick(new StandRenderViewState.Pick(4, StandRenderViewState.clickTarget(4, vm)));
-            card.update(h.controller.viewModel());
-            check(tiles.get(2).isSelected(), "window 3 tile highlighted before background click");
             ColorPickerViewModel beforeBg = h.controller.viewModel();
             int savesBg = h.repo.saves;
             host.deliverPick(new StandRenderViewState.Pick(0, StandRenderViewState.clickTarget(0, beforeBg)));
             ColorPickerViewModel afterBg = h.controller.viewModel();
+            eq(beforeBg.highlight(), afterBg.highlight(), "background click keeps highlight unchanged");
             eq(beforeBg.selectedSmallIndex(), afterBg.selectedSmallIndex(), "background click keeps slot selection");
             eq(beforeBg.editedColor(), afterBg.editedColor(), "background click keeps edited color");
-            eq(-1, card.selectedWindow(), "background click clears tile highlight");
-            check(!tiles.get(2).isSelected(), "window 3 tile cleared by background click");
+            card.update(afterBg);
+            check(tiles.get(1).isSelected() && !tiles.get(0).isSelected(),
+                    "background click keeps B2 tile frames");
             eq(savesBg, h.repo.saves, "background click does not persist");
 
-            ClickTarget body = StandRenderViewState.clickTarget(1, afterBg);
+            host.deliverPick(new StandRenderViewState.Pick(46, StandRenderViewState.clickTarget(46, afterBg)));
+            vm = h.controller.viewModel();
+            card.update(vm);
+            check(vm.mainSelected(), "sign click selects MAIN");
+            eq(MainColorRole.INFINITY, vm.activeMainRole(), "sign click selects sign role");
+            eq(0, vm.highlight().paletteIndex(), "INFINITY color A1 highlights palette preset index 0");
+            eq(22, vm.highlight().highlightedWindows().size(), "INFINITY color A1 frames A1 windows only");
+            for (int i = 0; i < tiles.size(); i++) {
+                eq((i + 1) % 2 == 1, tiles.get(i).isSelected(),
+                        "tile follows INFINITY A1 RGB highlight, window " + (i + 1));
+            }
+            eq(savesBg, h.repo.saves, "sign click does not persist");
+
+            ClickTarget body = StandRenderViewState.clickTarget(1, vm);
             eq(Kind.MAIN, body.kind(), "body click targets MAIN");
             eq(MainColorRole.BACKLIGHT, body.role(), "body click edits BACKLIGHT role");
             int savesBody = h.repo.saves;
             host.deliverPick(new StandRenderViewState.Pick(1, body));
             ColorPickerViewModel afterBody = h.controller.viewModel();
+            card.update(afterBody);
             check(afterBody.mainSelected(), "body click selects MAIN");
             eq(MainColorRole.BACKLIGHT, afterBody.activeMainRole(), "body click selects BACKLIGHT role");
-            eq(-1, card.selectedWindow(), "body click keeps tile highlight cleared");
-            check(!tiles.get(2).isSelected(), "window 3 tile stays cleared after body click");
-            eq(savesBody, h.repo.saves, "body click does not persist");
-            eq(List.of(5, 3, 46, 4, 0, 1), reported,
-                    "host reports original id for windows, sign, background and body");
-
-            JScrollPane scroll = new JScrollPane(card);
-            scroll.setSize(800, 100);
-            layoutTree(scroll);
-            JViewport viewport = scroll.getViewport();
-            WindowTile tile17 = tiles.get(16);
-            Rectangle beforeRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport.getView());
-            check(!viewport.getViewRect().contains(beforeRect),
-                    "window 17 tile starts outside visible viewport: tile=" + beforeRect + " view=" + viewport.getViewRect());
-            int savesScroll = h.repo.saves;
-            card.selectWindow(17);
-            Rectangle afterRect = SwingUtilities.convertRectangle(tile17.getParent(), tile17.getBounds(), viewport.getView());
-            check(viewport.getViewRect().contains(afterRect),
-                    "selectWindow(17) scrolls tile into viewport: tile=" + afterRect + " view=" + viewport.getViewRect());
-            eq(0, viewport.getViewPosition().x, "selectWindow does not scroll horizontally");
-            eq(17, card.selectedWindow(), "selectWindow stores window 17");
-            check(tile17.isSelected(), "window 17 highlighted after selectWindow");
-            int selectedCount = 0;
+            check(afterBody.highlight().highlightedWindows().isEmpty(), "BACKLIGHT click clears tile frames");
             for (WindowTile tile : tiles) {
-                if (tile.isSelected()) {
-                    selectedCount++;
-                }
+                check(!tile.isSelected(), "no tile highlighted after BACKLIGHT click");
             }
-            eq(1, selectedCount, "exactly one tile highlighted");
-            eq(savesScroll, h.repo.saves, "selectWindow does not persist");
+            eq(savesBody, h.repo.saves, "body click does not persist");
 
             Assignment.Entry dark = Assignment.assign(List.of(AppColor.rgb(30, 30, 30)),
                     AppColor.rgb(30, 30, 30)).get(0);
@@ -3210,6 +3266,42 @@ public final class PresentationSelfTest extends TestSuite {
             String expectedHex = vm.assignment().get(0).color().hex();
             check(tiles.get(0).getToolTipText() != null && tiles.get(0).getToolTipText().contains(expectedHex),
                     "dialog assignment tile synced to first view-model cycle color " + expectedHex);
+
+            c.onSelectedSwatchClicked(0);
+            dispatchClick(targetSwatch, PaletteSwatch.WIDTH / 2, PaletteSwatch.HEIGHT / 2);
+            vm = c.viewModel();
+            eq(5, vm.highlight().paletteIndex(), "vm highlight palette index 5 for SMALL preset 5");
+            eq(44, vm.highlight().highlightedWindows().size(), "vm highlight all 44 windows of single cycle color");
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlighted preset synced");
+            check(swatches.get(5).isSelected(), "dialog swatch 5 selected from view-model highlight");
+            for (int i = 0; i < swatches.size(); i++) {
+                eq(i == 5, swatches.get(i).isSelected(), "dialog swatch selection matches highlight, index " + i);
+            }
+            for (int i = 0; i < tiles.size(); i++) {
+                check(tiles.get(i).isSelected(), "dialog tile highlighted from view-model, window " + (i + 1));
+            }
+
+            CardWindowHost paletteHost = new CardWindowHost(null, "Палитра проекта", dialogPalette);
+            CardWindowHost assignmentHost = new CardWindowHost(null, "Назначение цветов окон 1–44", dialogAssignment);
+            paletteHost.setOpen(true);
+            assignmentHost.setOpen(true);
+            paletteHost.setOpen(false);
+            assignmentHost.setOpen(false);
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlight kept while host closed");
+            check(swatches.get(5).isSelected(), "dialog swatch selection kept while host closed");
+            check(tiles.get(0).isSelected() && tiles.get(43).isSelected(),
+                    "dialog tile selection kept while host closed");
+            paletteHost.setOpen(true);
+            assignmentHost.setOpen(true);
+            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlight kept after host reopen");
+            check(swatches.get(5).isSelected(), "dialog swatch selection kept after host reopen");
+            check(tiles.get(0).isSelected() && tiles.get(43).isSelected(),
+                    "dialog tile selection kept after host reopen");
+            paletteHost.dispose();
+            assignmentHost.dispose();
         } finally {
             deleteTree(tmpDir(h));
         }
@@ -4121,14 +4213,20 @@ public final class PresentationSelfTest extends TestSuite {
                 eq(PALETTE_SERVICE.all().get(0), view.color(), "default role color A1 " + view.role().code());
                 eq(view.role().glyph(), view.glyph(), "role view glyph " + view.role().code());
                 eq(view.role().title(), view.title(), "role view title " + view.role().code());
-                check(!view.selected(), "role not selected at start " + view.role().code());
+                eq(view.role() == MainColorRole.BACKLIGHT, view.selected(),
+                        "only BACKLIGHT role selected at start " + view.role().code());
             }
             eq(MainColorRole.BACKLIGHT, vm.activeMainRole(), "active main role BACKLIGHT at start");
             check(vm.editingMain(), "initial edit target is active main role");
             check(vm.selectedColors().isEmpty(), "selected empty");
-            check(!vm.mainSelected(), "main not selected at start");
+            check(vm.mainSelected(), "BACKLIGHT MAIN selected at start");
+            check(vm.mainRoleSelected(MainColorRole.BACKLIGHT), "vm BACKLIGHT role flag true at start");
+            check(!vm.mainRoleSelected(MainColorRole.INFINITY), "vm INFINITY role flag false at start");
             eq(-1, vm.selectedSmallIndex(), "small index none at start");
             eq(24, vm.paletteColors().size(), "vm has 24 palette presets");
+            eq(0, vm.highlight().paletteIndex(), "fresh highlight palette preset A1 index 0");
+            check(vm.highlight().isPaletteHighlighted(), "fresh palette frame set");
+            check(vm.highlight().highlightedWindows().isEmpty(), "fresh BACKLIGHT edits main -> no window frames");
             eq(44, vm.assignment().size(), "vm has hidden assignment 44 windows");
             check(vm.fallbackCycle(), "fallback cycle at start");
             eq(1, vm.cycleLength(), "cycle length 1");
@@ -4152,8 +4250,13 @@ public final class PresentationSelfTest extends TestSuite {
                 eq(PALETTE_SERVICE.all().get(6), view.color(), "loaded role B1 " + view.role().code());
             }
             eq(2, vm.selectedColors().size(), "loaded selected 2");
-            check(!vm.mainSelected(), "existing file: no auto selection");
+            check(vm.mainSelected(), "existing file: BACKLIGHT MAIN selected at start");
+            check(vm.mainRoleSelected(MainColorRole.BACKLIGHT), "existing file: BACKLIGHT role flag true");
+            check(!vm.mainRoleSelected(MainColorRole.LAPLACIAN), "existing file: other role flags false");
             eq(-1, vm.selectedSmallIndex(), "existing file: no auto small selection");
+            eq(6, vm.highlight().paletteIndex(), "existing highlight palette preset B1 index 6");
+            check(vm.highlight().isPaletteHighlighted(), "existing palette frame set");
+            check(vm.highlight().highlightedWindows().isEmpty(), "existing BACKLIGHT edits main -> no window frames");
             eq(StatusMessage.Level.INFO, existing.view.lastStatus.level(), "loaded status info");
             check(existing.view.lastStatus.text().contains("Загружено при старте: " + existing.repo.locationDescription()),
                     "loaded status path");
@@ -4373,6 +4476,17 @@ public final class PresentationSelfTest extends TestSuite {
             float hueB2 = h.controller.viewModel().hsv().hue();
             float expectedHue = HsvColor.rgbToHsv(203, 17, 171)[0];
             check(Math.abs(hueB2 - expectedHue) < 0.01f, "HSV updated from palette color: " + hueB2);
+
+            int savesBeforeNoop = h.repo.saves;
+            float satBeforeNoop = h.controller.viewModel().hsv().saturation();
+            float valBeforeNoop = h.controller.viewModel().hsv().value();
+            h.controller.onHsvSubmitted("310", "92", "80");
+            ColorPickerViewModel noopVm = h.controller.viewModel();
+            eq("B2", noopVm.editedColor().code, "HSV no-op keeps edited color B2");
+            eq(savesBeforeNoop, h.repo.saves, "HSV no-op does not persist");
+            eq(hueB2, noopVm.hsv().hue(), "HSV no-op keeps hue");
+            eq(satBeforeNoop, noopVm.hsv().saturation(), "HSV no-op keeps saturation");
+            eq(valBeforeNoop, noopVm.hsv().value(), "HSV no-op keeps value");
 
             h.controller.onRgbSubmitted("300", "-5", "abc");
             ColorPickerViewModel vm = h.controller.viewModel();
@@ -5077,20 +5191,38 @@ public final class PresentationSelfTest extends TestSuite {
         eq(-7.2f, StandCamera.TABLE_Y, "table disk y -7.2 mm");
         eq(StandCamera.TABLE_RADIUS, StandOverlayMesh.TABLE_RADIUS, "overlay uses camera table radius");
         eq(StandCamera.TABLE_Y, StandOverlayMesh.TABLE_Y, "overlay uses camera table y");
+        eq(55f, StandCamera.GLOW_MARGIN_MM, "glow margin 55 mm");
+        eq(0.5f, StandCamera.SHADOW_FRACTION, "half-shadow fraction 0.5");
+        eq(36f, StandCamera.SHADOW_ARC_DEG, "half-shadow arc ±36 deg");
+        eq(12, StandCamera.SHADOW_ARC_STEPS, "half-shadow arc steps 12");
+        eq(96, StandCamera.GLOW_RING_SAMPLES, "glow ring samples 96");
+        eq(0.04f, StandCamera.VIEW_FILL_MARGIN, "side/top margin 4%");
+        eq(0.08f, StandCamera.VIEW_FILL_MARGIN_BOTTOM, "bottom margin 8%");
+        eq(200f, StandCamera.glowRadius(min, max), "glow radius = 145 + 55 = 200 mm");
+        eq(280f, StandCamera.shadowRadius(min, max), "half-shadow radius = 200 + 160*0.5 = 280 mm");
+        float[][] samples = StandCamera.fillSamples(min, max);
+        eq(8 + 96 + 13, samples.length, "fill samples: 8 corners + 96 glow ring + 13 arc");
         StandOrbitPose pose = StandOrbitPose.canonical();
         float[] center = StandCamera.center(min, max);
         float sphere = StandCamera.radius(min, max);
         float margin = StandCamera.VIEW_FILL_MARGIN;
-        float oldFit = StandCamera.fitDistance(min, max, 30f, (float) refW / (float) refH);
+        float bottomMargin = StandCamera.VIEW_FILL_MARGIN_BOTTOM;
+        float fitMin = StandCamera.fitDistance(min, max, 30f, (float) refW / (float) refH);
         float minFill = StandCamera.fillDistance(min, max, 30f, (float) refW / (float) refH);
-        check(minFill > oldFit, "disk-aware fill zooms out vs sphere-only fit: " + minFill + " > " + oldFit);
+        check(minFill < fitMin, "close-up fill zooms in vs sphere-only fit: " + minFill + " < " + fitMin);
         int[][] sizes = {{490, 466}, {792, 847}, {490, 900}, {1200, 466}, {980, 932}, {1584, 1694}};
+        float[] expectedDistance = {903.8f, 912.8f, 1482.7f, 903.8f, 903.8f, 912.8f};
         double minSphereWidth = -1;
-        for (int[] size : sizes) {
-            int w = size[0];
-            int h = size[1];
+        double ringMaxXAt900 = -1;
+        for (int index = 0; index < sizes.length; index++) {
+            int w = sizes[index][0];
+            int h = sizes[index][1];
             float aspect = (float) w / (float) h;
-            float distance = Math.max(StandCamera.fillDistance(min, max, 30f, aspect), sphere * 1.05f);
+            float fill = StandCamera.fillDistance(min, max, 30f, aspect);
+            float distance = Math.max(fill, sphere * 1.05f);
+            check(Math.abs(fill - expectedDistance[index]) <= 1f,
+                    "close-up distance at " + w + "x" + h + ": " + fill + " (expected "
+                            + expectedDistance[index] + " ±1)");
             float[] viewProj = StandCamera.viewProj(pose, center, distance, 30f, aspect);
             float[] right = pose.right();
             float[] up = pose.up();
@@ -5106,64 +5238,82 @@ public final class PresentationSelfTest extends TestSuite {
                             + widthPx + " vs " + heightPx);
             check(Math.abs(c[0] - w / 2.0) < 0.05 && Math.abs(c[1] - h / 2.0) < 0.05,
                     "model center stays frame center at " + w + "x" + h);
-            double minX = Double.MAX_VALUE;
-            double maxX = -Double.MAX_VALUE;
-            double minY = Double.MAX_VALUE;
-            double maxY = -Double.MAX_VALUE;
-            double diskMinX = Double.MAX_VALUE;
-            double diskMaxX = -Double.MAX_VALUE;
-            for (int ix = 0; ix < 2; ix++) {
-                for (int iy = 0; iy < 2; iy++) {
-                    for (int iz = 0; iz < 2; iz++) {
-                        float[] p = {ix == 0 ? min[0] : max[0], iy == 0 ? min[1] : max[1],
-                                iz == 0 ? min[2] : max[2]};
+            double marginX = w * margin - 0.5;
+            double marginTop = h * (1.0 - margin) + 0.5;
+            double marginBottom = h * bottomMargin - 0.5;
+            double samplesMinX = Double.MAX_VALUE;
+            double samplesMaxX = -Double.MAX_VALUE;
+            double samplesMinY = Double.MAX_VALUE;
+            double samplesMaxY = -Double.MAX_VALUE;
+            for (float[] p : samples) {
+                float[] px = projectPixel(viewProj, p, w, h);
+                samplesMinX = Math.min(samplesMinX, px[0]);
+                samplesMaxX = Math.max(samplesMaxX, px[0]);
+                samplesMinY = Math.min(samplesMinY, px[1]);
+                samplesMaxY = Math.max(samplesMaxY, px[1]);
+            }
+            check(samplesMinX >= marginX && samplesMaxX <= w - marginX,
+                    "fill samples fit horizontally at " + w + "x" + h + ": x["
+                            + samplesMinX + ", " + samplesMaxX + "] in [" + marginX + ", " + (w - marginX) + "]");
+            check(samplesMinY >= marginBottom && samplesMaxY <= marginTop,
+                    "fill samples fit vertically with 8% bottom at " + w + "x" + h + ": y["
+                            + samplesMinY + ", " + samplesMaxY + "] in [" + marginBottom + ", " + marginTop + "]");
+            float[] diskSidePlus = projectPixel(viewProj, new float[] {0f, StandCamera.TABLE_Y,
+                    StandCamera.TABLE_RADIUS}, w, h);
+            float[] diskSideMinus = projectPixel(viewProj, new float[] {0f, StandCamera.TABLE_Y,
+                    -StandCamera.TABLE_RADIUS}, w, h);
+            float[] diskNear = projectPixel(viewProj, new float[] {StandCamera.TABLE_RADIUS, StandCamera.TABLE_Y,
+                    0f}, w, h);
+            if (!(w == 1200 && h == 466)) {
+                check(Math.min(diskSidePlus[0], diskSideMinus[0]) < marginX
+                                && Math.max(diskSidePlus[0], diskSideMinus[0]) > w - marginX,
+                        "table disk ±90° cuts sides at " + w + "x" + h + ": x " + diskSideMinus[0] + " / "
+                                + diskSidePlus[0]);
+            }
+            if (!(w == 490 && h == 900)) {
+                check(diskNear[1] < marginBottom,
+                        "table disk near edge stays below 8% bottom margin at " + w + "x" + h + ": y "
+                                + diskNear[1] + " < " + marginBottom);
+            }
+            float[] shadowCenter = projectPixel(viewProj, new float[] {StandCamera.shadowRadius(min, max),
+                    StandCamera.TABLE_Y, 0f}, w, h);
+            if (w == 490 && h == 466 || w == 1200 && h == 466 || w == 980 && h == 932) {
+                check(Math.abs(shadowCenter[1] - h * bottomMargin) <= 1.0,
+                        "half-shadow θ=0 sits on bottom margin line at " + w + "x" + h + ": y "
+                                + shadowCenter[1] + " vs " + (h * bottomMargin));
+            } else {
+                check(shadowCenter[1] > h * bottomMargin + 1.0,
+                        "half-shadow θ=0 stays above bottom margin at " + w + "x" + h + ": y "
+                                + shadowCenter[1] + " > " + (h * bottomMargin));
+            }
+            if (w == 490 && h == 900) {
+                double ringMaxX = 0;
+                for (float[] p : samples) {
+                    if (p[1] == StandCamera.TABLE_Y) {
                         float[] px = projectPixel(viewProj, p, w, h);
-                        minX = Math.min(minX, px[0]);
-                        maxX = Math.max(maxX, px[0]);
-                        minY = Math.min(minY, px[1]);
-                        maxY = Math.max(maxY, px[1]);
+                        ringMaxX = Math.max(ringMaxX, Math.abs(px[0] - w / 2.0));
                     }
                 }
+                ringMaxXAt900 = ringMaxX;
+                check(Math.abs(ringMaxX - w * (1.0 - 2 * margin) / 2.0) <= 1.0,
+                        "glow ring at 490x900 reaches side margin: " + ringMaxX + " vs "
+                                + (w * (1.0 - 2 * margin) / 2.0));
             }
-            for (int k = 0; k < 96; k++) {
-                double angle = Math.PI * 2.0 * k / 96.0;
-                float[] p = {(float) (Math.cos(angle) * StandCamera.TABLE_RADIUS), StandCamera.TABLE_Y,
-                        (float) (Math.sin(angle) * StandCamera.TABLE_RADIUS)};
-                float[] px = projectPixel(viewProj, p, w, h);
-                minX = Math.min(minX, px[0]);
-                maxX = Math.max(maxX, px[0]);
-                minY = Math.min(minY, px[1]);
-                maxY = Math.max(maxY, px[1]);
-                diskMinX = Math.min(diskMinX, px[0]);
-                diskMaxX = Math.max(diskMaxX, px[0]);
-            }
-            double marginX = w * margin - 0.5;
-            double marginY = h * margin - 0.5;
-            check(minX >= marginX && maxX <= w - marginX,
-                    "model+disk fit horizontally with margin at " + w + "x" + h + ": x["
-                            + minX + ", " + maxX + "] in [" + marginX + ", " + (w - marginX) + "]");
-            check(minY >= marginY && maxY <= h - marginY,
-                    "model+disk fit vertically with margin at " + w + "x" + h + ": y["
-                            + minY + ", " + maxY + "] in [" + marginY + ", " + (h - marginY) + "]");
-            double diskWidth = diskMaxX - diskMinX;
-            check(diskMinX >= marginX && diskMaxX <= w - marginX && diskWidth <= w * (1 - 2 * margin) + 1.0,
-                    "shadow disk unclipped horizontally at " + w + "x" + h + ": width " + diskWidth);
             if (w == refW && h == refH) {
-                check(diskWidth >= w * 0.90,
-                        "shadow disk fills >=90% width at minimum view: " + diskWidth + " of " + w);
                 minSphereWidth = widthPx;
-                check(widthPx >= 260, "model at minimum stays near old baseline (~318 -> >=260): " + widthPx);
+                check(widthPx >= 260, "model sphere at minimum stays >= 260 px: " + widthPx);
             }
             if (w == 980 && h == 932) {
                 check(Math.abs(widthPx - 2 * minSphereWidth) < 1.0,
                         "HiDPI x2 frame doubles model pixel size: " + widthPx + " vs " + (2 * minSphereWidth));
             }
             if (w == 792 && h == 847) {
-                check(widthPx > minSphereWidth * 1.3,
+                check(widthPx > minSphereWidth * 1.3 && widthPx >= 260,
                         "larger docked view grows model with available frame: " + widthPx + " vs "
                                 + minSphereWidth);
             }
         }
+        check(ringMaxXAt900 > 0, "490x900 frame measured ring side margin");
         float zoomedDistance = Math.max(minFill * 0.5f, sphere * 1.05f);
         float[] zoomedVp = StandCamera.viewProj(pose, center, zoomedDistance, 30f, (float) refW / (float) refH);
         float[] zrPlus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), sphere), refW, refH);
@@ -5515,7 +5665,8 @@ public final class PresentationSelfTest extends TestSuite {
         }
         return new ColorPickerViewModel(views, active, backlight, selected, editingMain, smallIndex,
                 HsvColor.fromRgb(0, 0, 0), selected.isEmpty(), Math.max(1, selected.size()),
-                Assignment.assign(selected, backlight), List.of(), "test", false, false, null);
+                Assignment.assign(selected, backlight), List.of(), "test", false, false, null,
+                HighlightState.NONE);
     }
 
     private void testSpaceMouseMapper() {

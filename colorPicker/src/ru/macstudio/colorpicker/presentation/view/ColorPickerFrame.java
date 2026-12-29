@@ -30,7 +30,6 @@ import ru.macstudio.colorpicker.domain.port.SpaceMouseSource;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
-import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.domain.model.ThemeModel;
@@ -231,18 +230,6 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             assignmentWindowHost.setOnOpenChanged(open ->
                     onCardWindowChanged(FallbackButtonsPanel.Kind.ASSIGNMENT, open));
         }
-        if (assignmentCard != null || dialogAssignmentCard != null) {
-            standDockHost.setOnPickId(id -> {
-                int window = StandRenderViewState.windowNumber(id);
-                if (assignmentCard != null) {
-                    assignmentCard.selectWindow(window);
-                }
-                if (dialogAssignmentCard != null) {
-                    dialogAssignmentCard.selectWindow(window);
-                }
-            });
-        }
-
         render(vm);
 
         pack();
@@ -413,6 +400,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         }
         if (dialogPalette != null) {
             dialogPalette.showColor(vm.hsv());
+            dialogPalette.showHighlight(vm.highlight().paletteIndex());
         }
         if (dialogAssignment != null) {
             dialogAssignment.update(vm);
@@ -850,6 +838,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         colorPickerCard.showEditedColor(vm.editedColor(), vm.hsv(),
                 vm.editingMain() ? vm.activeMainRole() : null);
         paletteCard.showColor(vm.hsv());
+        paletteCard.showHighlight(vm.highlight().paletteIndex());
         selectedColorsCard.render(vm);
         if (standDockHost != null) {
             standDockHost.update(vm);

@@ -66,21 +66,27 @@ public final class ColorSelectionService {
         this.paletteService = paletteService;
     }
 
-    /** Загружает состояние из репозитория; при отсутствии/ошибке — состояние с цветом по умолчанию. */
+    /**
+     * Загружает состояние из репозитория; при отсутствии/ошибке — состояние с цветом по умолчанию.
+     * После загрузки выделена активная основная роль (по умолчанию BACKLIGHT); файл не пишется.
+     */
     public LoadResult loadOrDefault() {
         try {
             Optional<ColorState> loaded = repository.load();
             if (loaded.isPresent()) {
                 state = loaded.get();
+                state.selectMain(state.activeMainRole());
                 return new LoadResult(true, null);
             }
         } catch (StorageException ex) {
             state = new ColorState(paletteService.defaultColor());
+            state.selectMain(state.activeMainRole());
             String message = "Не удалось прочитать " + repository.locationDescription() + ": " + ex.getMessage()
                     + " · используется цвет по умолчанию";
             return new LoadResult(false, message);
         }
         state = new ColorState(paletteService.defaultColor());
+        state.selectMain(state.activeMainRole());
         return new LoadResult(false, null);
     }
 

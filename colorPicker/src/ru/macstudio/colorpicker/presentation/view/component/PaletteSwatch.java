@@ -5,6 +5,8 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
+import java.awt.BasicStroke;
+import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
@@ -20,6 +22,7 @@ public final class PaletteSwatch extends JComponent {
     private final AppColor color;
     private final Runnable onClick;
     private boolean hover;
+    private boolean selected;
     private final ClickGesture click = new ClickGesture();
 
     public PaletteSwatch(AppColor color, Runnable onClick) {
@@ -77,6 +80,19 @@ public final class PaletteSwatch extends JComponent {
         return color;
     }
 
+    /** Рамка выделения пресета: внешняя линия ICE 2 px и светлый внутренний кант 1 px (стиль WindowTile). */
+    public void setSelected(boolean selected) {
+        if (this.selected == selected) {
+            return;
+        }
+        this.selected = selected;
+        repaint();
+    }
+
+    public boolean isSelected() {
+        return selected;
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
@@ -88,6 +104,14 @@ public final class PaletteSwatch extends JComponent {
             g2.fill(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, 8));
         }
         PaintUtils.paintSwatch(g2, 1, 1, Math.max(1, w - 2), Math.max(1, h - 2), 8, UiTheme.awt(color), hover);
+        if (selected) {
+            g2.setColor(UiTheme.ice());
+            g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, 8));
+            g2.setColor(UiTheme.alpha(Color.WHITE, 200));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(PaintUtils.rr(4, 4, w - 8, h - 8, 6));
+        }
         g2.dispose();
     }
 }

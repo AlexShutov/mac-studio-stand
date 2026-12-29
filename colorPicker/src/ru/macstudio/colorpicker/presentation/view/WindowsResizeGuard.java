@@ -7,6 +7,7 @@ import java.awt.Window;
 import java.util.Locale;
 
 import com.sun.jna.CallbackReference;
+import com.sun.jna.Function;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
@@ -15,50 +16,92 @@ import com.sun.jna.win32.StdCallLibrary.StdCallCallback;
 import com.sun.jna.win32.W32APIOptions;
 
 /**
- * Обработка минимума окна как в MFC: подписка на {@code WM_GETMINMAXINFO} (аналог
- * {@code ON_WM_GETMINMAXINFO} / {@code CWnd::OnGetMinMaxInfo}). Сначала вызывается штатный
- * обработчик окна, затем в {@code MINMAXINFO.ptMinTrackSize} записывается логический минимум
- * контента в физических пикселях монитора ({@code ceil(logical * dpi / 96)}): JDK передаёт
- * {@code setMinimumSize} в нативный peer без масштаба HiDPI. Система применяет ограничение до
- * перетаскивания, поэтому задержек и таймеров нет; остальные сообщения не перехватываются.
+ * Обработка минимума окна как в MFC: подписка на {@code WM_GETMINMAXINFO} через
+ * {@code comctl32} subclass ({@code SetWindowSubclass/DefSubclassProc/RemoveWindowSubclass},
+ * аналог {@code ON_WM_GETMINMAXINFO} / {@code CWnd::OnGetMinMaxInfo}). Сначала вызывается штатная
+ * цепочка окна ({@code DefSubclassProc}), затем в {@code MINMAXINFO.ptMinTrackSize} записывается
+ * логический минимум контента в физических пикселях монитора ({@code ceil(logical * dpi / 96)}):
+ * JDK передаёт {@code setMinimumSize} в нативный peer без масштаба HiDPI. Система применяет
+ * ограничение до перетаскивания, поэтому задержек и таймеров нет; остальные сообщения проходят
+ * штатной цепочкой без изменений.
  */
 public final class WindowsResizeGuard {
 
-    private static final int GWLP_WNDPROC = -4;
+    private static final boolean ENABLED =
+            Boolean.parseBoolean(System.getProperty("colorpicker.resizeGuard", "true"));
     private static final int WM_GETMINMAXINFO = 0x0024;
     private static final int WM_NCDESTROY = 0x0082;
     private static final int MINMAXINFO_MIN_TRACK_X = 24;
     private static final int MINMAXINFO_MIN_TRACK_Y = 28;
+    private static final long SUBCLASS_ID = 1L;
+    private static final int ORDINAL_SET_WINDOW_SUBCLASS = 410;
+    private static final int ORDINAL_REMOVE_SUBCLASS = 412;
+    private static final int ORDINAL_DEF_SUBCLASS_PROC = 413;
 
     private volatile int logicalMinWidth;
     private volatile int logicalMinHeight;
-    private Pointer hwnd;
-    private long previousProc;
-    private User32.WndProc callback;
-    private boolean attached;
+    private volatile Pointer hwnd;
+    private volatile SubclassProc callback;
+    private volatile boolean attached;
+    private Pointer procPointer;
+    private Comctl32 comctl32;
+    private Function setFunction;
+    private Function removeFunction;
+    private Function defFunction;
 
     /** Подписать окно на WM_GETMINMAXINFO после появления его HWND. */
     public void attach(Window window) {
-        if (!isWindows() || window == null || attached) {
+        if (!ENABLED || !isWindows() || window == null || attached) {
             return;
         }
-        Pointer found = findWindow(window);
-        if (found == null) {
-            return;
+        try {
+            Pointer found = findWindow(window);
+            if (found == null) {
+                return;
+            }
+            SubclassProc procCallback = new SubclassProcImpl();
+            Pointer callbackPointer = CallbackReference.getFunctionPointer(procCallback);
+            boolean subscribed;
+            Comctl32 loaded = null;
+            Function setOrdinal = null;
+            Function removeOrdinal = null;
+            Function defOrdinal = null;
+            try {
+                loaded = Native.load("comctl32", Comctl32.class, W32APIOptions.DEFAULT_OPTIONS);
+                subscribed = loaded.SetWindowSubclass(found, callbackPointer, SUBCLASS_ID, Pointer.NULL);
+            } catch (UnsatisfiedLinkError error) {
+                loaded = null;
+                Kernel32 kernel = Native.load("kernel32", Kernel32.class, W32APIOptions.DEFAULT_OPTIONS);
+                Pointer module = kernel.GetModuleHandleW("comctl32.dll");
+                if (module == null) {
+                    module = kernel.LoadLibraryW("comctl32.dll");
+                }
+                if (module == null) {
+                    return;
+                }
+                setOrdinal = ordinalFunction(kernel, module, ORDINAL_SET_WINDOW_SUBCLASS);
+                removeOrdinal = ordinalFunction(kernel, module, ORDINAL_REMOVE_SUBCLASS);
+                defOrdinal = ordinalFunction(kernel, module, ORDINAL_DEF_SUBCLASS_PROC);
+                if (setOrdinal == null) {
+                    return;
+                }
+                subscribed = setOrdinal.invokeInt(new Object[] {
+                        found, callbackPointer, SUBCLASS_ID, Pointer.NULL}) != 0;
+            }
+            if (!subscribed) {
+                return;
+            }
+            comctl32 = loaded;
+            setFunction = setOrdinal;
+            removeFunction = removeOrdinal;
+            defFunction = defOrdinal;
+            procPointer = callbackPointer;
+            hwnd = found;
+            callback = procCallback;
+            attached = true;
+        } catch (Throwable ignored) {
+            // Сбой JNA: guard выключен, минимум остаётся на Swing setMinimumSize и holder.
         }
-        long proc = User32.API.GetWindowLongPtrW(found, GWLP_WNDPROC);
-        if (proc == 0L) {
-            return;
-        }
-        User32.WndProc procCallback = new WndProcImpl();
-        Pointer callbackPointer = CallbackReference.getFunctionPointer(procCallback);
-        if (User32.API.SetWindowLongPtrW(found, GWLP_WNDPROC, Pointer.nativeValue(callbackPointer)) == 0L) {
-            return;
-        }
-        hwnd = found;
-        previousProc = proc;
-        callback = procCallback;
-        attached = true;
     }
 
     /** Логический минимум окна (включая декорации); читается из WM_GETMINMAXINFO без Swing. */
@@ -67,15 +110,9 @@ public final class WindowsResizeGuard {
         logicalMinHeight = Math.max(1, height);
     }
 
-    /** Отписаться при закрытии окна, если нативное окно ещё существует. */
+    /** Отписаться при закрытии окна; RemoveWindowSubclass вызывается строго один раз. */
     public void detach() {
-        if (attached && hwnd != null && previousProc != 0L) {
-            User32.API.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, previousProc);
-        }
-        attached = false;
-        hwnd = null;
-        previousProc = 0L;
-        callback = null;
+        removeSubclassOnce(hwnd);
     }
 
     /** Физический минимум окна на мониторе с данным DPI (96 = 100%, 144 = 150%). */
@@ -101,6 +138,11 @@ public final class WindowsResizeGuard {
     private static int scaleUp(int logical, int dpi) {
         int value = Math.max(1, logical);
         return Math.max(1, (int) Math.ceil(value * dpi / 96.0 - 1e-9));
+    }
+
+    private static Function ordinalFunction(Kernel32 kernel, Pointer module, int ordinal) {
+        Pointer address = kernel.GetProcAddress(module, new Pointer(ordinal));
+        return address == null ? null : Function.getFunction(address, Function.ALT_CONVENTION);
     }
 
     private Pointer findWindow(Window window) {
@@ -151,28 +193,54 @@ public final class WindowsResizeGuard {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
     }
 
-    private final class WndProcImpl implements User32.WndProc {
+    private long defSubclassProc(Pointer windowHandle, int message, Pointer wParam, Pointer lParam) {
+        Comctl32 api = comctl32;
+        if (api != null) {
+            return api.DefSubclassProc(windowHandle, message, wParam, lParam);
+        }
+        Function fn = defFunction;
+        if (fn == null) {
+            throw new IllegalStateException("comctl32 DefSubclassProc не загружен");
+        }
+        return fn.invokeLong(new Object[] {windowHandle, message, wParam, lParam});
+    }
+
+    private synchronized void removeSubclassOnce(Pointer windowHandle) {
+        if (!attached || windowHandle == null) {
+            return;
+        }
+        attached = false;
+        try {
+            Comctl32 api = comctl32;
+            if (api != null) {
+                api.RemoveWindowSubclass(windowHandle, procPointer, SUBCLASS_ID);
+            } else if (removeFunction != null) {
+                removeFunction.invokeInt(new Object[] {windowHandle, procPointer, SUBCLASS_ID});
+            }
+        } catch (Throwable ignored) {
+            // Нативный колбэк не должен бросать исключения в систему.
+        }
+        hwnd = null;
+    }
+
+    private final class SubclassProcImpl implements SubclassProc {
         @Override
-        public long callback(Pointer windowHandle, int message, Pointer wParam, Pointer lParam) {
-            long previous = previousProc;
-            if (message == WM_NCDESTROY) {
-                if (windowHandle != null && previous != 0L) {
-                    User32.API.SetWindowLongPtrW(windowHandle, GWLP_WNDPROC, previous);
-                }
-                attached = false;
-                hwnd = null;
-                return User32.API.CallWindowProcW(previous, windowHandle, message, wParam, lParam);
+        public long callback(Pointer windowHandle, int message, Pointer wParam, Pointer lParam,
+                             long id, Pointer refData) {
+            long result;
+            try {
+                result = defSubclassProc(windowHandle, message, wParam, lParam);
+            } catch (Throwable thrown) {
+                result = 0L;
             }
-            long result = User32.API.CallWindowProcW(previous, windowHandle, message, wParam, lParam);
-            if (!attached || windowHandle == null || lParam == null) {
-                return result;
-            }
-            if (message == WM_GETMINMAXINFO) {
-                try {
+            try {
+                if (message == WM_NCDESTROY) {
+                    removeSubclassOnce(windowHandle);
+                } else if (message == WM_GETMINMAXINFO && attached && lParam != null) {
                     onGetMinMaxInfo(windowHandle, lParam);
-                } catch (RuntimeException ignored) {
-                    // Нативный WndProc не должен бросать исключения в систему.
                 }
+            } catch (Throwable ignored) {
+                // Нативный колбэк не должен бросать исключения в систему.
             }
             return result;
         }
@@ -187,15 +255,31 @@ public final class WindowsResizeGuard {
         info.setInt(MINMAXINFO_MIN_TRACK_Y, track[1]);
     }
 
+    private interface SubclassProc extends StdCallCallback {
+        long callback(Pointer hwnd, int msg, Pointer wParam, Pointer lParam, long id, Pointer refData);
+    }
+
+    private interface Comctl32 extends StdCallLibrary {
+        boolean SetWindowSubclass(Pointer hwnd, Pointer proc, long id, Pointer refData);
+
+        long DefSubclassProc(Pointer hwnd, int msg, Pointer wParam, Pointer lParam);
+
+        boolean RemoveWindowSubclass(Pointer hwnd, Pointer proc, long id);
+    }
+
+    private interface Kernel32 extends StdCallLibrary {
+        Pointer GetModuleHandleW(String moduleName);
+
+        Pointer LoadLibraryW(String fileName);
+
+        Pointer GetProcAddress(Pointer module, Pointer procName);
+    }
+
     private interface User32 extends StdCallLibrary {
         User32 API = Native.load("user32", User32.class, W32APIOptions.DEFAULT_OPTIONS);
 
         interface EnumWindowsProc extends StdCallCallback {
             boolean callback(Pointer hwnd, Pointer lParam);
-        }
-
-        interface WndProc extends StdCallCallback {
-            long callback(Pointer hwnd, int message, Pointer wParam, Pointer lParam);
         }
 
         boolean EnumWindows(EnumWindowsProc callback, Pointer lParam);
@@ -207,11 +291,5 @@ public final class WindowsResizeGuard {
         int GetClassNameW(Pointer hwnd, char[] buffer, int maxCount);
 
         int GetDpiForWindow(Pointer hwnd);
-
-        long GetWindowLongPtrW(Pointer hwnd, int index);
-
-        long SetWindowLongPtrW(Pointer hwnd, int index, long value);
-
-        long CallWindowProcW(long previous, Pointer hwnd, int message, Pointer wParam, Pointer lParam);
     }
 }

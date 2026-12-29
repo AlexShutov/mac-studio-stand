@@ -8,8 +8,20 @@ public final class StandCamera {
     /** Синтетический стол-диск визуализации (совпадает с StandOverlayMesh): радиус и высота в мм. */
     public static final float TABLE_RADIUS = 360f;
     public static final float TABLE_Y = -7.2f;
-    /** Зазор до края кадра при максимальном вписывании модели с диском (4% на сторону). */
+    /** Поле до края кадра по бокам и сверху при крупном плане (4%). */
     public static final float VIEW_FILL_MARGIN = 0.04f;
+    /** Нижнее поле кадра: полоса кнопок лежит поверх, поэтому внизу запас 8%. */
+    public static final float VIEW_FILL_MARGIN_BOTTOM = 0.08f;
+    /** Запас свечения снизу за габарит модели, мм. */
+    public static final float GLOW_MARGIN_MM = 55f;
+    /** Доля стола от кольца свечения до радиуса стола для дуги полутени. */
+    public static final float SHADOW_FRACTION = 0.5f;
+    /** Полуугол дуги полутени вокруг +X, градусы. */
+    public static final float SHADOW_ARC_DEG = 36f;
+    /** Шагов дуги полутени (точек на одну больше). */
+    public static final int SHADOW_ARC_STEPS = 12;
+    /** Точек кольца свечения вокруг центра стола. */
+    public static final int GLOW_RING_SAMPLES = 96;
 
     private StandCamera() {
     }
@@ -122,12 +134,27 @@ public final class StandCamera {
         return (float) Math.max(sphere * 1.05f, Math.max(vertical, horizontal));
     }
 
+    /** Радиус кольца свечения снизу вокруг центра стола: край габарита по X/Z плюс запас свечения. */
+    public static float glowRadius(float[] min, float[] max) {
+        float extent = Math.max(Math.max(Math.abs(min[0]), Math.abs(max[0])),
+                Math.max(Math.abs(min[2]), Math.abs(max[2])));
+        return extent + GLOW_MARGIN_MM;
+    }
+
+    /** Радиус дуги полутени-стола между кольцом свечения и краем стола (доля SHADOW_FRACTION). */
+    public static float shadowRadius(float[] min, float[] max) {
+        float glow = glowRadius(min, max);
+        return glow + (TABLE_RADIUS - glow) * SHADOW_FRACTION;
+    }
+
     /**
-     * Максимальное вписывание интерактивной вьюшки: минимальная дистанция камеры при данном аспекте,
-     * при которой габарит модели и синтетический стол-диск r=360 мм целиком помещаются в кадр
-     * с зазором {@link #VIEW_FILL_MARGIN} на сторону по обеим осям. Проекция изотропна (аспект один
-     * для X и Y), поэтому пиксельный масштаб одинаков по горизонтали и вертикали; при росте кадра
-     * модель занимает ту же долю доступного размера, а при добавлении диска вписывается по ширине.
+     * Крупный план интерактивной вьюшки: минимальная дистанция камеры при данном аспекте,
+     * при которой габарит модели, кольцо свечения снизу {@link #glowRadius} и дуга полутени-стола
+     * {@link #shadowRadius} (±{@link #SHADOW_ARC_DEG}° вокруг +X) помещаются в кадр с полем
+     * {@link #VIEW_FILL_MARGIN} по бокам и сверху и {@link #VIEW_FILL_MARGIN_BOTTOM} снизу.
+     * Проекция изотропна (аспект один для X и Y), поэтому пиксельный масштаб одинаков по
+     * горизонтали и вертикали; на узких кадрах нижняя граница полутени задаёт дистанцию,
+     * на высоком кадре — бока кольца.
      */
     public static float fillDistance(float[] min, float[] max, float fovYDeg, float aspect) {
         float[] center = center(min, max);
@@ -156,8 +183,16 @@ public final class StandCamera {
         return high;
     }
 
-    private static float[][] fillSamples(float[] min, float[] max) {
-        float[][] samples = new float[8 + 96][];
+    /**
+     * Сэмплы крупного плана: 8 углов габарита; кольцо {@link #glowRadius} на {@link #TABLE_Y}
+     * вокруг начала координат (центр стола); дуга {@link #shadowRadius} на {@link #TABLE_Y}
+     * углами −{@link #SHADOW_ARC_DEG}°…+{@link #SHADOW_ARC_DEG}° вокруг +X (горизонтальная
+     * проекция back канонической позы), шаг 6° — 13 точек.
+     */
+    public static float[][] fillSamples(float[] min, float[] max) {
+        float glow = glowRadius(min, max);
+        float shadow = shadowRadius(min, max);
+        float[][] samples = new float[8 + GLOW_RING_SAMPLES + SHADOW_ARC_STEPS + 1][];
         int index = 0;
         for (int ix = 0; ix < 2; ix++) {
             for (int iy = 0; iy < 2; iy++) {
@@ -167,10 +202,16 @@ public final class StandCamera {
                 }
             }
         }
-        for (int k = 0; k < 96; k++) {
-            double angle = Math.PI * 2.0 * k / 96.0;
-            samples[index++] = new float[] {(float) (Math.cos(angle) * TABLE_RADIUS), TABLE_Y,
-                    (float) (Math.sin(angle) * TABLE_RADIUS)};
+        for (int k = 0; k < GLOW_RING_SAMPLES; k++) {
+            double angle = Math.PI * 2.0 * k / GLOW_RING_SAMPLES;
+            samples[index++] = new float[] {(float) (Math.cos(angle) * glow), TABLE_Y,
+                    (float) (Math.sin(angle) * glow)};
+        }
+        double stepDeg = 2.0 * SHADOW_ARC_DEG / SHADOW_ARC_STEPS;
+        for (int k = 0; k <= SHADOW_ARC_STEPS; k++) {
+            double radians = Math.toRadians(-SHADOW_ARC_DEG + k * stepDeg);
+            samples[index++] = new float[] {(float) (Math.cos(radians) * shadow), TABLE_Y,
+                    (float) (Math.sin(radians) * shadow)};
         }
         return samples;
     }
@@ -178,13 +219,17 @@ public final class StandCamera {
     private static boolean fillFits(StandOrbitPose pose, float[] center, float[][] samples, float fovYDeg,
                                     float aspect, float distance) {
         float[] viewProj = viewProj(pose, center, distance, fovYDeg, aspect);
-        float limit = 1f - 2f * VIEW_FILL_MARGIN;
+        float limitX = 1f - 2f * VIEW_FILL_MARGIN;
+        float limitTop = 1f - 2f * VIEW_FILL_MARGIN;
+        float limitBottom = -(1f - 2f * VIEW_FILL_MARGIN_BOTTOM);
         for (float[] p : samples) {
             float[] clip = transformPoint(viewProj, p);
             if (clip[3] <= 1e-5f) {
                 return false;
             }
-            if (Math.abs(clip[0] / clip[3]) > limit || Math.abs(clip[1] / clip[3]) > limit) {
+            float ndcX = clip[0] / clip[3];
+            float ndcY = clip[1] / clip[3];
+            if (Math.abs(ndcX) > limitX || ndcY > limitTop || ndcY < limitBottom) {
                 return false;
             }
         }

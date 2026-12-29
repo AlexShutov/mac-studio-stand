@@ -11,7 +11,6 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.util.function.Consumer;
 
 import javax.swing.JDialog;
 import javax.swing.JPanel;
@@ -52,7 +51,6 @@ public final class StandDockHost extends JPanel {
     private final SpaceMouseMapper spaceMouseMapper = new SpaceMouseMapper();
     private boolean docked = true;
     private Runnable onDockChanged;
-    private Consumer<Integer> onPickId;
     private final WindowsResizeGuard windowResizeGuard = new WindowsResizeGuard();
     private Timer spaceMouseTimer;
     private long lastSpaceMousePollNanos;
@@ -159,17 +157,9 @@ public final class StandDockHost extends JPanel {
         this.onDockChanged = listener;
     }
 
-    /** Подписка на исходный id клика по 3D (окно 2..45, знак 46..49, корпус 1, фон 0 и т. п.). */
-    public void setOnPickId(Consumer<Integer> listener) {
-        this.onPickId = listener;
-    }
-
-    /** Клик по 3D: сначала выбор цвета как раньше (для NONE — ничего), затем сообщение исходного id. */
+    /** Клик по 3D: выбор цвета по цели клика (для NONE — ничего; подсветка следует из view-model). */
     public void deliverPick(Pick pick) {
         select(controller, pick.target());
-        if (onPickId != null) {
-            onPickId.accept(pick.id());
-        }
     }
 
     public boolean isDocked() {

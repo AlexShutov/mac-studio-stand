@@ -64,8 +64,8 @@ public final class StandRenderViewState {
     /**
      * Что править после клика по части id: окна 2..45 — SMALL (или MAIN BACKLIGHT в резервном цикле),
      * знаки 46..49 — MAIN(роль знака), свечение/щель/корпус/металл/подложки/лента/стол
-     * (1, 50, 52..55, 60, 62, 63) — MAIN BACKLIGHT; фон 0 и неизвестные id — NONE (фон снимает
-     * подсветку плитки без изменения выбора).
+     * (1, 50, 52..55, 60, 62, 63) — MAIN BACKLIGHT; фон 0 и неизвестные id — NONE (фон не меняет
+     * выбор и подсветку).
      */
     public static ClickTarget clickTarget(int id, ColorPickerViewModel vm) {
         if (vm == null) {
