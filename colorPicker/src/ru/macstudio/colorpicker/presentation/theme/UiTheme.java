@@ -83,9 +83,15 @@ public final class UiTheme {
 
     private static final Pattern VARIABLE_REF = Pattern.compile("@([A-Za-z0-9_-]+)");
 
-    private static final String UI_FAMILY = pickFamily("Segoe UI", "Helvetica Neue", "Tahoma", "Dialog");
-    private static final String MONO_FAMILY = pickFamily("Consolas", "JetBrains Mono", "Menlo", "Courier New", "Monospaced");
-    private static final String GLYPH_FAMILY = pickFamily("Segoe UI Symbol", "Cambria Math", "Apple Symbols", "Segoe UI", "Dialog");
+    /**
+     * Семейства шрифтов определяются лениво после FlatLaf.setup(): обращение к
+     * GraphicsEnvironment до установки LAF оставляет FlatLaf-окно без отрисовки на Windows.
+     */
+    private static final class Families {
+        static final String UI_FAMILY = pickFamily("Segoe UI", "Helvetica Neue", "Tahoma", "Dialog");
+        static final String MONO_FAMILY = pickFamily("Consolas", "JetBrains Mono", "Menlo", "Courier New", "Monospaced");
+        static final String GLYPH_FAMILY = pickFamily("Segoe UI Symbol", "Cambria Math", "Apple Symbols", "Segoe UI", "Dialog");
+    }
 
     private UiTheme() {
     }
@@ -325,16 +331,16 @@ public final class UiTheme {
     }
 
     public static Font font(int style, int size) {
-        return new Font(UI_FAMILY, style, size);
+        return new Font(Families.UI_FAMILY, style, size);
     }
 
     public static Font mono(int style, int size) {
-        return new Font(MONO_FAMILY, style, size);
+        return new Font(Families.MONO_FAMILY, style, size);
     }
 
     /** Шрифт математических глифов ролей (∞, ∯, ∇², ∂, ↓) с доступным запасным семейством. */
     public static Font glyphFont(int style, int size) {
-        return new Font(GLYPH_FAMILY, style, size);
+        return new Font(Families.GLYPH_FAMILY, style, size);
     }
 
     private static String pickFamily(String... candidates) {
