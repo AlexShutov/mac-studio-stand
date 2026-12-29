@@ -5,6 +5,11 @@ public final class StandCamera {
     public static final float[] UP = {0f, 1f, 0f};
     public static final float NEAR = 10f;
     public static final float FAR = 4000f;
+    /** Синтетический стол-диск визуализации (совпадает с StandOverlayMesh): радиус и высота в мм. */
+    public static final float TABLE_RADIUS = 360f;
+    public static final float TABLE_Y = -7.2f;
+    /** Зазор до края кадра при максимальном вписывании модели с диском (4% на сторону). */
+    public static final float VIEW_FILL_MARGIN = 0.04f;
 
     private StandCamera() {
     }
@@ -118,15 +123,72 @@ public final class StandCamera {
     }
 
     /**
-     * Дистанция фиксированного пиксельного масштаба относительно опорного кадра: модель занимает
-     * одинаковое число пикселей независимо от размера кадра. Пиксельный масштаб ∝ height / distance.
+     * Максимальное вписывание интерактивной вьюшки: минимальная дистанция камеры при данном аспекте,
+     * при которой габарит модели и синтетический стол-диск r=360 мм целиком помещаются в кадр
+     * с зазором {@link #VIEW_FILL_MARGIN} на сторону по обеим осям. Проекция изотропна (аспект один
+     * для X и Y), поэтому пиксельный масштаб одинаков по горизонтали и вертикали; при росте кадра
+     * модель занимает ту же долю доступного размера, а при добавлении диска вписывается по ширине.
      */
-    public static float fixedScaleDistance(float[] min, float[] max, float fovYDeg, int height,
-                                           int referenceWidth, int referenceHeight) {
-        float refAspect = (float) referenceWidth / (float) Math.max(1, referenceHeight);
-        float baseReference = fitDistance(min, max, fovYDeg, refAspect);
-        float heightScale = (float) Math.max(1, height) / (float) Math.max(1, referenceHeight);
-        return baseReference * heightScale;
+    public static float fillDistance(float[] min, float[] max, float fovYDeg, float aspect) {
+        float[] center = center(min, max);
+        StandOrbitPose pose = StandOrbitPose.canonical();
+        float[][] samples = fillSamples(min, max);
+        float sceneRadius = 0f;
+        for (float[] p : samples) {
+            float dx = p[0] - center[0];
+            float dy = p[1] - center[1];
+            float dz = p[2] - center[2];
+            sceneRadius = Math.max(sceneRadius, (float) Math.sqrt(dx * dx + dy * dy + dz * dz));
+        }
+        float low = Math.max(radius(min, max), sceneRadius) * 1.05f;
+        float high = Math.max(low * 2f, 1000f);
+        while (!fillFits(pose, center, samples, fovYDeg, aspect, high) && high < 100000f) {
+            high *= 2f;
+        }
+        for (int i = 0; i < 48; i++) {
+            float mid = (low + high) * 0.5f;
+            if (fillFits(pose, center, samples, fovYDeg, aspect, mid)) {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        return high;
+    }
+
+    private static float[][] fillSamples(float[] min, float[] max) {
+        float[][] samples = new float[8 + 96][];
+        int index = 0;
+        for (int ix = 0; ix < 2; ix++) {
+            for (int iy = 0; iy < 2; iy++) {
+                for (int iz = 0; iz < 2; iz++) {
+                    samples[index++] = new float[] {ix == 0 ? min[0] : max[0], iy == 0 ? min[1] : max[1],
+                            iz == 0 ? min[2] : max[2]};
+                }
+            }
+        }
+        for (int k = 0; k < 96; k++) {
+            double angle = Math.PI * 2.0 * k / 96.0;
+            samples[index++] = new float[] {(float) (Math.cos(angle) * TABLE_RADIUS), TABLE_Y,
+                    (float) (Math.sin(angle) * TABLE_RADIUS)};
+        }
+        return samples;
+    }
+
+    private static boolean fillFits(StandOrbitPose pose, float[] center, float[][] samples, float fovYDeg,
+                                    float aspect, float distance) {
+        float[] viewProj = viewProj(pose, center, distance, fovYDeg, aspect);
+        float limit = 1f - 2f * VIEW_FILL_MARGIN;
+        for (float[] p : samples) {
+            float[] clip = transformPoint(viewProj, p);
+            if (clip[3] <= 1e-5f) {
+                return false;
+            }
+            if (Math.abs(clip[0] / clip[3]) > limit || Math.abs(clip[1] / clip[3]) > limit) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Радиус описанной сферы габарита вокруг его центра: половина диагонали коробки. */

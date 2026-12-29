@@ -239,13 +239,13 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 110 проверок: 22 доменная — включая `SpaceMouseSample`
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 113 проверок: 22 доменная — включая `SpaceMouseSample`
   (зажим осей, маска кнопок), 15 данных — включая темы (каталог, обе темы, валидация/битые файлы,
   Preferences round-trip) и парсер `stand.bin` на фикстурах v1/v2 и настоящий
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  67 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
+  70 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
   `ThemeController` приоритет/отказы/пустые потоки, `ThemeRefresh` пиксели/HTML/тултипы/иконки, совместимость
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизация), общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
@@ -254,10 +254,8 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   hit-test знаков `nearbySignId`/`signPickRadius`), маппинг кнопок, направление
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
-  выбор запомненного экрана главного окна, фиксированный пиксельный масштаб камеры (проекция сферы
-  габарита ~318 px одинакова по вертикали/горизонтали на кадрах 490×466/792×847/490×900/1200×466 и
-  HiDPI×2, базовая дистанция 490×466 равна прежней, постеры сохраняют аспектную подгонку),
-  6 ArchitectureGuard; PASS 110/110). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  выбор запомненного экрана главного окна, адаптивное максимальное вписывание модели с диском r=360 мм в кадр по фактическому аспекту (fillDistance, поле 4% на сторону, изотропия, диск вписан по горизонтали на 490×466/792×847/490×900/1200×466 и HiDPI×2, модель растёт с кадром, постеры сохраняют аспектную подгонку), повторяющийся watchdog минимума окна 100 мс и минимум панели отдельного окна 490×466 (внешнее окно по декорациям), столбец кнопок fallback при ширине кнопки <116 px (порог 388/387 таблиц для 3 кнопок), многоразмерный Windows ICO из AppIconFactory и jpackage app-image,
+  6 ArchitectureGuard; PASS 113/113). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -709,8 +707,8 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   `StandRenderPanel`/`StandDockHost` не входят в `ThemeAware` — только явный
   `applyTheme(SceneTheme)`/`applyThemeAndRefresh(scene)`.
 - **Проверки и документы.** Итог на момент блока B — `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data,
-  65 Presentation, 6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — PASS (109/109 tests)
-  (22 Domain, 15 Data, 66 Presentation, 6 ArchitectureGuard), WB/dark постеры `Color check: 48/48 OK`,
+  65 Presentation, 6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — PASS (109/109 tests), после Windows-доработки 29.12.2026 (раздел 13) — PASS (113/113 tests)
+  (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard), WB/dark постеры `Color check: 48/48 OK`,
   `White clip check: OK`; эталоны старой схемы совпадают по хешам. Дефекты багхунта:
   `BUG-B-01` (невалидный цвет UI-токена логировался FlatLaf в stderr — pre-validation до setup,
   коммит `0684ce6`), `BUG-B-02` (guard ловил `System.out.` только с точкой — проверка текста
@@ -758,3 +756,12 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   масштаб/изотропия на 490×466, 792×847, 490×900, 1200×466, HiDPI×2, zoom 0,5.
   Ручные GUI-пункты (сжатие до минимума, клики по отверстиям, отсутствие сжатия модели при
   ресайзе, отстыкованное окно) — в `tools/mac_check.md`, статус «ждёт пользователя».
+
+## 13. Windows-доработка 29.12.2026: минимум окна, столбец кнопок, адаптивный масштаб, иконка
+
+- **Минимум окна.** Ширина контента `CELL_INSET+VIEW_MIN_WIDTH+HALF_GAP+TABLES_MIN_WIDTH+CELL_INSET = 18+490+14+330+18 = 870` (+ декорации 14 = окно 884); высота — по минимальному контенту colorPicker с колонкой кнопок (`floorH/visibleH/requiredContentH/requiredFullContentH/minContentH`); на реальном `colors.json` (4 цвета, таблицы 330) floorH=701, minContentH=750, окно **884×788**. `ColorPickerFrame`: повторяющийся watchdog `minimumSizeTimer` 100 мс (`setRepeats(true)`, не перезапускается из resize) возвращает показанное немаксимизированное окно к логическому минимуму; holder-обёртка contentPane держит `rootPanel` не меньше контентного минимума (вьюшка не ниже 490×466 даже транзиентно); декорации считаются по holder/contentPane (14×38), а не по rootPanel. `StandDockHost`: тот же watchdog 100 мс, внешний минимум по фактическому зазору окна/contentPane → панель ровно 490×466 (окно 504×504). Одноразовый таймер 80 мс из `7f36cfc` в реальном приложении не срабатывал: срабатывал во время удержания кнопки в нативном модальном цикле, `WM_EXITSIZEMOVE` возвращал пользовательский размер, финального `componentResized` не было. Подробности и замеры — `docs/BUGS.md` (BUG-V-04).
+- **Кнопки fallback.** `ColorPickerLayoutState.BUTTON_READABLE_MIN_WIDTH=116` px (самая длинная подпись «Назначение цветов» в шрифте 11 px 108 px + поля 8 px); при ширине кнопки ряда <116 — вертикальный столбец `GridLayout(n,1)` на всю внутреннюю ширину таблиц: 330/3 → 306×32, шрифт 10, `pagerHeight=16+3·32+2·8=128`, порог таблиц 388/387 (3 кнопки) и 264/263 (2 кнопки); ряд при полной ширине (792/3 → 250×26/9). `FallbackButtonsPanel` перестраивает ориентацию в `applyMetrics/rebuild`, `getPreferredSize/getMinimumSize` учитывают столбец, `isVertical()`. Высота окна и минимум учитывают столбец автоматически. Жалоба относилась к плашке fallback; `StandControlsBar` измерена — preferred 461≤490 px в обоих состояниях, кнопки и тултипы помещаются при вьюшке 490×466, адаптация полосы не требовалась.
+- **Масштаб модели.** `StandCamera.fillDistance(min,max,fovDeg,aspect)` — максимальное вписывание модели и синтетического стола-диска r=360 мм (`TABLE_RADIUS`, `TABLE_Y=-7.2`, общие со `StandOverlayMesh`) по фактическому аспекту кадра с полем `VIEW_FILL_MARGIN=0.04` на сторону по обеим осям; перспектива изотропна по X/Y, `viewProj` для ID-кликов тот же; `StandSceneRenderer.setViewFillEnabled(true)` (GUI), постеры остаются на `fitDistance`. Замеры: 490×466 диск W=450,8 (92% ширины) в поле x∈[19,6;470,4], сфера 269,9; 792×847 модель W=322,9/сфера 438,3/диск 728,6 (было 227,6/318,5/клиппинг диска на минимуме); 1200×466 широкий кадр диск W=646,9 и union y∈[18,6;319,2]; 980×932 сфера 539,8 = 2×269,9; WB/dark постеры 48/48 OK и White clip OK. Детали — BUG-V-05.
+- **Иконка Windows.** `tools/RenderIconIco.java` пишет `assets/app_icon.ico` из того же `AppIconFactory.createAppIcon(s)` (7 кадров 16,24,32,48,64,128 BMP DIB 32 bpp + 256 PNG; 256 попиксельно равен macOS `RenderIcon` icon_128x128@2x.png maxdiff=0). `windows/build-app.bat` собирает `jpackage --type app-image --icon assets\app_icon.ico` без консоли (модули java.base/java.desktop/java.prefs/java.logging/jdk.unsupported); `windows/build-dist.bat` копирует ICO и вызывает его; `run_colorPicker.bat --test` не изменён. Детали — BUG-V-07.
+- **Пустое серое окно FlatLaf.** `UiTheme` инициализировал семейства шрифтов через `GraphicsEnvironment` до `FlatLaf.setup()` на Windows HiDPI → окно оставалось серым #3C3F41 при исправном `printAll`; семейства вынесены в ленивый `UiTheme.Families` и определяются после setup. Детали — BUG-V-08.
+- **Проверки.** `cmd /c build.bat` → Built; `runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -jar color-picker.jar --test` → `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard); WB/dark постеры `Color check: 48/48 OK`, `White clip check: OK`; GUI-скриншоты и замеры в `C:\Users\HOME_PC\AppData\Local\Temp\kilo\fixcheck\` (01 старт 884×813, 03 старт из сохранённых 665×813→884×788, 04 после перетаскивания 884×788 со столбцом кнопок, 05 большое окно 1634×973 с рядом кнопок).

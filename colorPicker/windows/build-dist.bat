@@ -10,4 +10,8 @@ if exist "%~dp0..\runtime" (
   xcopy /e /i /q "%~dp0..\runtime" "%~dp0runtime" >nul
   if errorlevel 1 exit /b 1
 )
+copy /y "%~dp0..\assets\app_icon.ico" "%~dp0dist\app_icon.ico" >nul
+if errorlevel 1 exit /b 1
+call "%~dp0build-app.bat"
+if errorlevel 1 exit /b 1
 endlocal

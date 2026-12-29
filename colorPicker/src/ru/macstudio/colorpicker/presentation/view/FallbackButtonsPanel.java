@@ -12,9 +12,11 @@ import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.TranslucentButton;
 
 /**
- * Плашка фолбэка в колонке таблиц: ряд равных полупрозрачных кнопок «Назначение цветов»
- * (если назначение показывается), «Палитра проекта» и «Детали цвета» (только при режиме
- * карточки «Цвет» не FULL). Метрики берутся из {@link ColorPickerLayoutState.ButtonMetrics}.
+ * Плашка фолбэка в колонке таблиц: полупрозрачные кнопки «Назначение цветов» (если назначение
+ * показывается), «Палитра проекта» и «Детали цвета» (только при режиме карточки «Цвет» не FULL).
+ * На читаемой ширине кнопки стоят в ряд; когда ряд перестаёт вмещать подписи, плашка
+ * перестраивается в вертикальный столбец на всю ширину таблиц. Метрики берутся из
+ * {@link ColorPickerLayoutState.ButtonMetrics}.
  */
 public final class FallbackButtonsPanel extends CardPanel {
 
@@ -68,9 +70,18 @@ public final class FallbackButtonsPanel extends CardPanel {
         for (TranslucentButton button : ordered) {
             add(button);
         }
-        setLayout(new GridLayout(1, Math.max(1, ordered.size()), ColorPickerLayoutState.BUTTON_GAP, 0));
+        applyOrientation();
         revalidate();
         repaint();
+    }
+
+    private void applyOrientation() {
+        int n = Math.max(1, ordered.size());
+        if (metrics.vertical()) {
+            setLayout(new GridLayout(n, 1, 0, ColorPickerLayoutState.BUTTON_GAP));
+        } else {
+            setLayout(new GridLayout(1, n, ColorPickerLayoutState.BUTTON_GAP, 0));
+        }
     }
 
     /** Применяет метрики политики ко всем кнопкам и задаёт высоту плашки pagerH. */
@@ -81,8 +92,14 @@ public final class FallbackButtonsPanel extends CardPanel {
                 button.setMetrics(this.metrics.buttonWidth(), this.metrics.buttonHeight(), this.metrics.fontSize());
             }
         }
+        applyOrientation();
         revalidate();
         repaint();
+    }
+
+    /** true — плашка перестроена в вертикальный столбец кнопок. */
+    public boolean isVertical() {
+        return metrics.vertical();
     }
 
     public void setActive(Kind kind, boolean active) {
@@ -117,9 +134,11 @@ public final class FallbackButtonsPanel extends CardPanel {
         if (metrics.count() <= 0) {
             return new Dimension(0, 0);
         }
-        int width = metrics.count() * metrics.buttonWidth()
-                + ColorPickerLayoutState.BUTTON_GAP * Math.max(0, metrics.count() - 1)
-                + 2 * ColorPickerLayoutState.BUTTON_SIDE_INSET;
+        int width = metrics.vertical()
+                ? metrics.buttonWidth() + 2 * ColorPickerLayoutState.BUTTON_SIDE_INSET
+                : metrics.count() * metrics.buttonWidth()
+                        + ColorPickerLayoutState.BUTTON_GAP * Math.max(0, metrics.count() - 1)
+                        + 2 * ColorPickerLayoutState.BUTTON_SIDE_INSET;
         return new Dimension(width, metrics.pagerHeight());
     }
 

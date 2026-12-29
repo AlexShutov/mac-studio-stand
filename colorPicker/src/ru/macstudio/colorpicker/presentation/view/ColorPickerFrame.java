@@ -2,6 +2,7 @@ package ru.macstudio.colorpicker.presentation.view;
 
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.Frame;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
@@ -48,7 +49,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = true;
     private static final int TABLES_GAP = ColorPickerLayoutState.TABLES_GAP;
     private static final int BOUNDS_SAVE_DELAY_MS = 350;
-    private static final int MIN_SIZE_RECHECK_DELAY_MS = 80;
+    private static final int MIN_SIZE_WATCHDOG_MS = 100;
 
     private ColorPickerCard colorPickerCard;
     private PaletteCard paletteCard;
@@ -112,8 +113,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         boundsSaveTimer = new Timer(BOUNDS_SAVE_DELAY_MS, e -> persistWindowBounds());
         boundsSaveTimer.setRepeats(false);
         boundsSaveTimer.setCoalesce(true);
-        minimumSizeTimer = new Timer(MIN_SIZE_RECHECK_DELAY_MS, e -> enforceMinimumWindowSize());
-        minimumSizeTimer.setRepeats(false);
+        minimumSizeTimer = new Timer(MIN_SIZE_WATCHDOG_MS, e -> enforceMinimumWindowSize());
+        minimumSizeTimer.setRepeats(true);
         minimumSizeTimer.setCoalesce(true);
         ColorPickerViewModel vm = controller.viewModel();
 
@@ -154,7 +155,35 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(UiTheme.bgDeep());
         rootPanel = root;
-        setContentPane(root);
+        JPanel holder = new JPanel(new java.awt.LayoutManager() {
+            @Override
+            public void addLayoutComponent(String name, java.awt.Component comp) {
+            }
+
+            @Override
+            public void removeLayoutComponent(java.awt.Component comp) {
+            }
+
+            @Override
+            public java.awt.Dimension preferredLayoutSize(java.awt.Container parent) {
+                return root.getPreferredSize();
+            }
+
+            @Override
+            public java.awt.Dimension minimumLayoutSize(java.awt.Container parent) {
+                return root.getMinimumSize();
+            }
+
+            @Override
+            public void layoutContainer(java.awt.Container parent) {
+                Dimension minimum = root.getMinimumSize();
+                root.setBounds(0, 0, Math.max(parent.getWidth(), minimum.width),
+                        Math.max(parent.getHeight(), minimum.height));
+            }
+        });
+        holder.setBackground(UiTheme.bgDeep());
+        holder.add(root);
+        setContentPane(holder);
 
         centerPanel = new JPanel();
         centerPanel.setBackground(UiTheme.bgDeep());
@@ -214,8 +243,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         render(vm);
 
         pack();
-        int decoW = Math.max(0, getWidth() - root.getWidth());
-        int decoH = Math.max(0, getHeight() - root.getHeight());
+        int decoW = Math.max(0, getWidth() - holder.getWidth());
+        int decoH = Math.max(0, getHeight() - holder.getHeight());
         if (decoW == 0) {
             decoW = getInsets().left + getInsets().right;
         }
@@ -301,6 +330,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         });
         updateResponsiveLayout(false);
         startupPhase = false;
+        minimumSizeTimer.start();
         if (themeController != null) {
             themeListener = model -> applyThemeAndRefresh();
             themeController.addListener(themeListener);
@@ -477,12 +507,14 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         boundsSaveTimer.restart();
     }
 
-    /** Отложенная проверка минимума: на Windows живое перетаскивание границ перекрывает setBounds. */
+    /** Повторяющийся сторож минимума: на Windows модальный цикл перетаскивания перекрывает setBounds. */
     private void scheduleMinimumSizeRecheck() {
         if (startupPhase || minimumSizeTimer == null) {
             return;
         }
-        minimumSizeTimer.restart();
+        if (!minimumSizeTimer.isRunning()) {
+            minimumSizeTimer.start();
+        }
     }
 
     private void applyMinimumWindowSize(int width, int height) {
@@ -494,10 +526,19 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         minimumWindowWidth = w;
         minimumWindowHeight = h;
         setMinimumSize(new Dimension(w, h));
+        if (rootPanel != null) {
+            rootPanel.setMinimumSize(new Dimension(Math.max(1, w - decorationWidth),
+                    Math.max(1, h - decorationHeight)));
+        }
     }
 
     private void enforceMinimumWindowSize() {
-        if (rootPanel == null || minimumWindowWidth <= 0 || minimumWindowHeight <= 0) {
+        if (startupPhase || switchingLayout || adjustingLayout || rootPanel == null
+                || minimumWindowWidth <= 0 || minimumWindowHeight <= 0 || !isShowing()) {
+            return;
+        }
+        int state = getExtendedState();
+        if ((state & (Frame.ICONIFIED | Frame.MAXIMIZED_HORIZ | Frame.MAXIMIZED_VERT)) != 0) {
             return;
         }
         Dimension target = clampToMinimum(getWidth(), getHeight(), minimumWindowWidth, minimumWindowHeight);

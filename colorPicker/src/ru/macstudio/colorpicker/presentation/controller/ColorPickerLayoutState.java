@@ -27,6 +27,12 @@ public final class ColorPickerLayoutState {
     public static final int BUTTON_H_MAX = 40;
     public static final int BUTTON_FONT_MIN = 9;
     public static final int BUTTON_FONT_MAX = 13;
+    /**
+     * Минимальная читаемая ширина кнопки в ряду: самая длинная подпись «Назначение цветов»
+     * в минимальном читаемом шрифте 11 px (108 px по метрикам Segoe UI Bold) + поля текста 2×4 px.
+     * Если ряд не вмещает такую ширину — плашка перестраивается в столбец на всю ширину таблиц.
+     */
+    public static final int BUTTON_READABLE_MIN_WIDTH = 116;
 
     public enum Mode { FULL, NO_DETAILS, HEX_ONLY }
 
@@ -36,9 +42,10 @@ public final class ColorPickerLayoutState {
     public record Widths(int leftCell, int rightCell, int tablesWidth, int viewWidth) {
     }
 
-    public record ButtonMetrics(int count, int buttonWidth, int buttonHeight, int fontSize, int pagerHeight) {
+    public record ButtonMetrics(int count, int buttonWidth, int buttonHeight, int fontSize, int pagerHeight,
+                                boolean vertical) {
         public static ButtonMetrics none() {
-            return new ButtonMetrics(0, 0, 0, 0, 0);
+            return new ButtonMetrics(0, 0, 0, 0, 0, false);
         }
     }
 
@@ -160,19 +167,27 @@ public final class ColorPickerLayoutState {
                 visibleH, fullH, floorH, requiredContentH, requiredFullContentH, minContentH, minContentW);
     }
 
-    /** Метрики кнопок плашки: равная ширина в ряд, масштаб высоты и шрифта от базовых 380×40/13. */
+    /**
+     * Метрики кнопок плашки: ряд равных кнопок с масштабом от базовых 380×40/13, пока ширина
+     * кнопки не ниже {@link #BUTTON_READABLE_MIN_WIDTH}; иначе вертикальный столбец кнопок на всю
+     * ширину таблиц (одинаковая высота, шрифт и зазоры между кнопками в высоте плашки).
+     */
     public static ButtonMetrics buttons(int tablesWidth, boolean allowAssignment, boolean detailsButton) {
         int n = 1 + (allowAssignment ? 1 : 0) + (detailsButton ? 1 : 0);
         if (n <= 0) {
             return ButtonMetrics.none();
         }
-        int rawW = tablesWidth - 2 * BUTTON_SIDE_INSET - BUTTON_GAP * (n - 1);
-        int buttonW = Math.max(0, rawW / n);
+        int innerW = Math.max(0, tablesWidth - 2 * BUTTON_SIDE_INSET);
+        int rowButtonW = Math.max(0, (innerW - BUTTON_GAP * (n - 1)) / n);
+        boolean vertical = rowButtonW < BUTTON_READABLE_MIN_WIDTH;
+        int buttonW = vertical ? innerW : rowButtonW;
         double scale = Math.min(1.0, buttonW / (double) BUTTON_BASE_WIDTH);
         int buttonH = clamp((int) Math.round(BUTTON_H_MAX * scale), BUTTON_H_MIN, BUTTON_H_MAX);
         int font = clamp((int) Math.round(BUTTON_FONT_MAX * scale), BUTTON_FONT_MIN, BUTTON_FONT_MAX);
-        int pagerH = 2 * BUTTON_VERTICAL_INSET + buttonH;
-        return new ButtonMetrics(n, buttonW, buttonH, font, pagerH);
+        int pagerH = vertical
+                ? 2 * BUTTON_VERTICAL_INSET + n * buttonH + BUTTON_GAP * (n - 1)
+                : 2 * BUTTON_VERTICAL_INSET + buttonH;
+        return new ButtonMetrics(n, buttonW, buttonH, font, pagerH, vertical);
     }
 
     private static int clamp(int value, int min, int max) {
