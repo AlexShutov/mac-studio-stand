@@ -3,6 +3,7 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
+import java.awt.Insets;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
@@ -54,7 +55,7 @@ public final class StandDockHost extends JPanel {
     private boolean docked = true;
     private Runnable onDockChanged;
     private Consumer<Integer> onPickId;
-    private static final int WINDOW_MIN_RECHECK_DELAY_MS = 80;
+    private static final int WINDOW_MIN_WATCHDOG_MS = 100;
     private Timer spaceMouseTimer;
     private Timer windowSizeTimer;
     private long lastSpaceMousePollNanos;
@@ -110,13 +111,15 @@ public final class StandDockHost extends JPanel {
         window = new JDialog(owner, "Mac Studio · Визуализация", false);
         window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         window.setMinimumSize(new Dimension(StandRenderPanel.MIN_WIDTH, StandRenderPanel.MIN_HEIGHT));
-        windowSizeTimer = new Timer(WINDOW_MIN_RECHECK_DELAY_MS, e -> enforceWindowMinimumSize());
-        windowSizeTimer.setRepeats(false);
+        windowSizeTimer = new Timer(WINDOW_MIN_WATCHDOG_MS, e -> enforceWindowMinimumSize());
+        windowSizeTimer.setRepeats(true);
         windowSizeTimer.setCoalesce(true);
         window.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
-                windowSizeTimer.restart();
+                if (windowSizeTimer != null && !windowSizeTimer.isRunning()) {
+                    windowSizeTimer.start();
+                }
             }
         });
         window.setIconImages(AppIconFactory.createWindowIcons());
@@ -127,6 +130,7 @@ public final class StandDockHost extends JPanel {
             }
         });
         restore();
+        windowSizeTimer.start();
         if (spaceMouseSource != null) {
             spaceMouseSource.start();
             lastSpaceMousePollNanos = System.nanoTime();
@@ -223,13 +227,43 @@ public final class StandDockHost extends JPanel {
         panel.dispose();
     }
 
-    /** Отложенная проверка минимума отдельного окна: на Windows перетаскивание перекрывает setBounds. */
+    /** Внешний размер окна по минимальному размеру панели с учётом декораций. */
+    public static Dimension minimumWindowSize(Insets insets, int panelWidth, int panelHeight) {
+        Insets in = insets == null ? new Insets(0, 0, 0, 0) : insets;
+        return minimumWindowSize(in.left + in.right, in.top + in.bottom, panelWidth, panelHeight);
+    }
+
+    /** Внешний размер окна по толщине декораций (рамка/заголовок) и минимальному размеру панели. */
+    public static Dimension minimumWindowSize(int decorationWidth, int decorationHeight,
+                                               int panelWidth, int panelHeight) {
+        return new Dimension(Math.max(1, Math.max(0, decorationWidth) + Math.max(1, panelWidth)),
+                Math.max(1, Math.max(0, decorationHeight) + Math.max(1, panelHeight)));
+    }
+
+    /** Повторяющийся сторож минимума отдельного окна: панель визуализации не меньше 490×466. */
     private void enforceWindowMinimumSize() {
-        if (window == null) {
+        if (window == null || !window.isShowing()) {
             return;
         }
-        int width = Math.max(window.getWidth(), StandRenderPanel.MIN_WIDTH);
-        int height = Math.max(window.getHeight(), StandRenderPanel.MIN_HEIGHT);
+        int contentW = window.getContentPane().getWidth();
+        int contentH = window.getContentPane().getHeight();
+        int decoW;
+        int decoH;
+        if (contentW > 0 && contentH > 0) {
+            decoW = Math.max(0, window.getWidth() - contentW);
+            decoH = Math.max(0, window.getHeight() - contentH);
+        } else {
+            Insets insets = window.getInsets();
+            decoW = insets.left + insets.right;
+            decoH = insets.top + insets.bottom;
+        }
+        Dimension minimum = minimumWindowSize(decoW, decoH, StandRenderPanel.MIN_WIDTH,
+                StandRenderPanel.MIN_HEIGHT);
+        if (window.getMinimumSize().width != minimum.width || window.getMinimumSize().height != minimum.height) {
+            window.setMinimumSize(minimum);
+        }
+        int width = Math.max(window.getWidth(), minimum.width);
+        int height = Math.max(window.getHeight(), minimum.height);
         if (width != window.getWidth() || height != window.getHeight()) {
             window.setBounds(window.getX(), window.getY(), width, height);
         }
