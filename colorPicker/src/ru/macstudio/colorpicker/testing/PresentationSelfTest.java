@@ -111,6 +111,7 @@ import ru.macstudio.colorpicker.presentation.view.HeaderPanel;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
 import ru.macstudio.colorpicker.presentation.view.SelectedColorsCard;
 import ru.macstudio.colorpicker.presentation.view.StandDockHost;
+import ru.macstudio.colorpicker.presentation.view.WindowsResizeGuard;
 import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.PillLabel;
@@ -203,8 +204,10 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testFallbackAndCardHostThemes);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
-        test("ColorPickerFrame: window size below content minimum snaps back to minimum", this::testWindowMinimumSize);
-        test("minimum window: literal width formula, watchdog clamp and dock panel minimum", this::testMinimumWindowWatchdogPolicy);
+        test("WindowsResizeGuard: system resize messages clamp to HiDPI physical minimum and keep anchor edge",
+                this::testWindowMinimumSize);
+        test("minimum window: literal width formula, native resize clamp and dock panel minimum",
+                this::testMinimumWindowPolicy);
         test("Windows icon: multi-size ICO asset is generated from AppIconFactory WB source", this::testAppIconIcoAsset);
         test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
@@ -1210,20 +1213,39 @@ public final class PresentationSelfTest extends TestSuite {
 
     private void testWindowMinimumSize() {
         eq(new Dimension(884, 631),
-                ColorPickerFrame.clampToMinimum(589, 421, 884, 631),
-                "windows shrink below minimum snaps back to minimum");
-        eq(new Dimension(1200, 700),
-                ColorPickerFrame.clampToMinimum(1200, 700, 884, 631),
-                "size above minimum is kept unchanged");
+                WindowsResizeGuard.physicalMinimum(884, 631, 96),
+                "Windows at 100% keeps logical minimum as physical pixels");
+        eq(new Dimension(1326, 947),
+                WindowsResizeGuard.physicalMinimum(884, 631, 144),
+                "Windows at 150% scales minimum to physical pixels (WM_GETMINMAXINFO)");
+        eq(new Dimension(1105, 789),
+                WindowsResizeGuard.physicalMinimum(884, 631, 120),
+                "Windows at 125% rounds minimum up to physical pixels");
+        eq(new Dimension(1768, 1262),
+                WindowsResizeGuard.physicalMinimum(884, 631, 192),
+                "Windows at 200% scales minimum to physical pixels");
         eq(new Dimension(884, 631),
-                ColorPickerFrame.clampToMinimum(884, 631, 884, 631),
-                "exact minimum is kept");
-        eq(new Dimension(1, 1),
-                ColorPickerFrame.clampToMinimum(0, 0, 0, 0),
-                "degenerate minimum gives at least 1x1");
+                WindowsResizeGuard.physicalMinimum(884, 631, 0),
+                "unknown DPI falls back to 96");
+        int[] right = {589, 0, 884, 421};
+        WindowsResizeGuard.clampResizeRect(right, 2, 884, 631);
+        eq("[589, 0, 1473, 631]", java.util.Arrays.toString(right),
+                "WM_SIZING right edge grows right edge and bottom to minimum");
+        int[] left = {589, 0, 884, 421};
+        WindowsResizeGuard.clampResizeRect(left, 1, 884, 631);
+        eq("[0, 0, 884, 631]", java.util.Arrays.toString(left),
+                "WM_SIZING left edge grows left edge and bottom to minimum");
+        int[] topLeft = {589, 100, 884, 421};
+        WindowsResizeGuard.clampResizeRect(topLeft, 4, 884, 631);
+        eq("[0, -210, 884, 421]", java.util.Arrays.toString(topLeft),
+                "WM_SIZING top-left corner grows left and top edges only");
+        int[] wide = {100, 50, 1300, 900};
+        WindowsResizeGuard.clampResizeRect(wide, 8, 884, 631);
+        eq("[100, 50, 1300, 900]", java.util.Arrays.toString(wide),
+                "WM_SIZING above minimum keeps proposed rectangle unchanged");
     }
 
-    private void testMinimumWindowWatchdogPolicy() {
+    private void testMinimumWindowPolicy() {
         eq(870, ColorPickerLayoutState.CELL_INSET + ColorPickerLayoutState.VIEW_MIN_WIDTH
                         + ColorPickerLayoutState.HALF_GAP + ColorPickerLayoutState.TABLES_MIN_WIDTH
                         + ColorPickerLayoutState.CELL_INSET,
@@ -1232,15 +1254,14 @@ public final class PresentationSelfTest extends TestSuite {
         ColorPickerLayoutState.Widths minWidths = ColorPickerLayoutState.widths(true, 870);
         eq(490, minWidths.viewWidth(), "minimum width keeps view 490");
         eq(330, minWidths.tablesWidth(), "minimum width keeps degraded tables 330");
-        eq(new Dimension(884, 664),
-                ColorPickerFrame.clampToMinimum(665, 600, 884, 664),
-                "watchdog clamp restores width 884 and column-height minimum 664");
-        eq(new Dimension(884, 813),
-                ColorPickerFrame.clampToMinimum(665, 813, 884, 664),
-                "watchdog clamp keeps taller height and restores width");
-        eq(new Dimension(884, 664),
-                ColorPickerFrame.clampToMinimum(884, 664, 884, 664),
-                "watchdog does not fight an already-minimum window");
+        eq(new Dimension(1326, 947),
+                WindowsResizeGuard.physicalMinimum(884, 631, 144),
+                "native clamp of window 884x631 at 150% uses physical 1326x947");
+        eq(new Dimension(756, 756),
+                WindowsResizeGuard.physicalMinimum(
+                        StandDockHost.minimumWindowSize(14, 38, 490, 466).width,
+                        StandDockHost.minimumWindowSize(14, 38, 490, 466).height, 144),
+                "dock window 504x504 at 150% clamps to physical 756x756");
         eq(new Dimension(490, 494),
                 StandDockHost.minimumWindowSize(new Insets(28, 0, 0, 0), 490, 466),
                 "dock outer minimum = panel 490x466 + FlatLaf top inset 28");

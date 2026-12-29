@@ -9,8 +9,6 @@ import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.function.Consumer;
@@ -55,9 +53,8 @@ public final class StandDockHost extends JPanel {
     private boolean docked = true;
     private Runnable onDockChanged;
     private Consumer<Integer> onPickId;
-    private static final int WINDOW_MIN_WATCHDOG_MS = 100;
+    private final WindowsResizeGuard windowResizeGuard = new WindowsResizeGuard();
     private Timer spaceMouseTimer;
-    private Timer windowSizeTimer;
     private long lastSpaceMousePollNanos;
     private int lastSpaceMouseButtons;
     private boolean spaceMouseHintAvailable;
@@ -111,26 +108,20 @@ public final class StandDockHost extends JPanel {
         window = new JDialog(owner, "Mac Studio · Визуализация", false);
         window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         window.setMinimumSize(new Dimension(StandRenderPanel.MIN_WIDTH, StandRenderPanel.MIN_HEIGHT));
-        windowSizeTimer = new Timer(WINDOW_MIN_WATCHDOG_MS, e -> enforceWindowMinimumSize());
-        windowSizeTimer.setRepeats(true);
-        windowSizeTimer.setCoalesce(true);
-        window.addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentResized(ComponentEvent e) {
-                if (windowSizeTimer != null && !windowSizeTimer.isRunning()) {
-                    windowSizeTimer.start();
-                }
-            }
-        });
         window.setIconImages(AppIconFactory.createWindowIcons());
         window.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                applyWindowMinimumSize();
+                windowResizeGuard.attach(window);
+            }
+
             @Override
             public void windowClosing(WindowEvent e) {
                 dock();
             }
         });
         restore();
-        windowSizeTimer.start();
         if (spaceMouseSource != null) {
             spaceMouseSource.start();
             lastSpaceMousePollNanos = System.nanoTime();
@@ -212,10 +203,7 @@ public final class StandDockHost extends JPanel {
             spaceMouseTimer.stop();
             spaceMouseTimer = null;
         }
-        if (windowSizeTimer != null) {
-            windowSizeTimer.stop();
-            windowSizeTimer = null;
-        }
+        windowResizeGuard.detach();
         if (spaceMouseSource != null) {
             spaceMouseSource.stop();
         }
@@ -240,9 +228,9 @@ public final class StandDockHost extends JPanel {
                 Math.max(1, Math.max(0, decorationHeight) + Math.max(1, panelHeight)));
     }
 
-    /** Повторяющийся сторож минимума отдельного окна: панель визуализации не меньше 490×466. */
-    private void enforceWindowMinimumSize() {
-        if (window == null || !window.isShowing()) {
+    /** Минимум отдельного окна по фактическим декорациям: панель визуализации не меньше 490×466. */
+    private void applyWindowMinimumSize() {
+        if (window == null) {
             return;
         }
         int contentW = window.getContentPane().getWidth();
@@ -259,13 +247,9 @@ public final class StandDockHost extends JPanel {
         }
         Dimension minimum = minimumWindowSize(decoW, decoH, StandRenderPanel.MIN_WIDTH,
                 StandRenderPanel.MIN_HEIGHT);
+        windowResizeGuard.setLogicalMinimum(minimum.width, minimum.height);
         if (window.getMinimumSize().width != minimum.width || window.getMinimumSize().height != minimum.height) {
             window.setMinimumSize(minimum);
-        }
-        int width = Math.max(window.getWidth(), minimum.width);
-        int height = Math.max(window.getHeight(), minimum.height);
-        if (width != window.getWidth() || height != window.getHeight()) {
-            window.setBounds(window.getX(), window.getY(), width, height);
         }
     }
 
