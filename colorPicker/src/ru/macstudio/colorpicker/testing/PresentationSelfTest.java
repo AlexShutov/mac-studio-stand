@@ -16,6 +16,7 @@ import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
@@ -30,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.Properties;
 
+import javax.imageio.ImageIO;
+import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
@@ -76,6 +79,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Kind;
+import ru.macstudio.colorpicker.presentation.render.StandOverlayMesh;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
 import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
 import ru.macstudio.colorpicker.presentation.render.StandShaders;
@@ -91,6 +95,7 @@ import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.AppIconFactory;
+import ru.macstudio.colorpicker.presentation.view.StandControlsBar;
 import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.BrandMark;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
@@ -169,8 +174,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("controller roles: pending initial and Add button use active role color; NONE returns to last role", this::testControllerRolePendingAndAdd);
         test("stand: tonemap inverse round-trip, monotonic emissive mapping", this::testStandTonemap);
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
-        test("stand: fixed pixel scale keeps model size/isotropy across frame sizes relative to 490x466",
-                this::testStandFixedPixelScale);
+        test("stand: adaptive max fill keeps model+disk inside frame, isotropic and growing with view",
+                this::testStandAdaptiveFillScale);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
         test("stand sign hit area: nearby sign within radius including glyph holes/around, windows/center sign priority", this::testStandSignHitArea);
@@ -199,6 +204,9 @@ public final class PresentationSelfTest extends TestSuite {
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("ColorPickerFrame: window size below content minimum snaps back to minimum", this::testWindowMinimumSize);
+        test("minimum window: literal width formula, watchdog clamp and dock panel minimum", this::testMinimumWindowWatchdogPolicy);
+        test("Windows icon: multi-size ICO asset is generated from AppIconFactory WB source", this::testAppIconIcoAsset);
+        test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
@@ -1056,9 +1064,19 @@ public final class PresentationSelfTest extends TestSuite {
         ColorPickerLayoutState.Result rf870 = ColorPickerLayoutState.solve(input(true, 870, 1200));
         ColorPickerLayoutState.ButtonMetrics b330Three = rf870.buttons();
         eq(3, b330Three.count(), "330 pager 3 buttons");
-        eq(96, b330Three.buttonWidth(), "330/3 button width 96");
-        eq(24, b330Three.buttonHeight(), "330/3 button height 24");
-        eq(9, b330Three.fontSize(), "330/3 font 9");
+        eq(306, b330Three.buttonWidth(), "330/3 button column width 306");
+        eq(32, b330Three.buttonHeight(), "330/3 column button height 32");
+        eq(10, b330Three.fontSize(), "330/3 column font 10");
+        eq(128, b330Three.pagerHeight(), "330/3 column pager height 16+3*32+2*8");
+        check(b330Three.vertical(), "330/3 buttons switch to vertical column");
+        eq(272 + 208 + 128 + 8, rf870.floorH(), "330/3 floorH includes column pager 128");
+        eq(30 + 18 + Math.max(272 + 208 + 128 + 8, 78 + 466), rf870.minContentH(),
+                "docked minContentH accounts for vertical button column at 330");
+        eq(664, rf870.minContentH(), "measured min content height with column buttons 664");
+        eq(30 + 18 + Math.max(272 + 208 + 128 + 8, 78 + 466), rf870.requiredContentH(),
+                "docked requiredContentH accounts for column pager");
+        check(!b792Three.vertical(), "791/3 stays horizontal row");
+        check(!b792Two.vertical(), "792/2 stays horizontal row");
 
         ColorPickerLayoutState.Result rfNoAssign = ColorPickerLayoutState.solve(input(true, 870, 1200, false));
         ColorPickerLayoutState.ButtonMetrics b330Two = rfNoAssign.buttons();
@@ -1066,6 +1084,8 @@ public final class PresentationSelfTest extends TestSuite {
         eq(149, b330Two.buttonWidth(), "330/2 button width 149");
         eq(24, b330Two.buttonHeight(), "330/2 button height 24");
         eq(9, b330Two.fontSize(), "330/2 font 9");
+        eq(40, b330Two.pagerHeight(), "330/2 row pager height 16+24");
+        check(!b330Two.vertical(), "330/2 still fits readable row (149 >= 116)");
         check(!rfNoAssign.showAssignmentButton(), "no assignment button when hidden");
     }
 
@@ -1201,6 +1221,142 @@ public final class PresentationSelfTest extends TestSuite {
         eq(new Dimension(1, 1),
                 ColorPickerFrame.clampToMinimum(0, 0, 0, 0),
                 "degenerate minimum gives at least 1x1");
+    }
+
+    private void testMinimumWindowWatchdogPolicy() {
+        eq(870, ColorPickerLayoutState.CELL_INSET + ColorPickerLayoutState.VIEW_MIN_WIDTH
+                        + ColorPickerLayoutState.HALF_GAP + ColorPickerLayoutState.TABLES_MIN_WIDTH
+                        + ColorPickerLayoutState.CELL_INSET,
+                "minimum width = 18 + view 490 + gap 14 + tables 330 + 18 = 870");
+        eq(870, ColorPickerLayoutState.DOCKED_MIN_WIDTH, "DOCKED_MIN_WIDTH literal sum 870");
+        ColorPickerLayoutState.Widths minWidths = ColorPickerLayoutState.widths(true, 870);
+        eq(490, minWidths.viewWidth(), "minimum width keeps view 490");
+        eq(330, minWidths.tablesWidth(), "minimum width keeps degraded tables 330");
+        eq(new Dimension(884, 664),
+                ColorPickerFrame.clampToMinimum(665, 600, 884, 664),
+                "watchdog clamp restores width 884 and column-height minimum 664");
+        eq(new Dimension(884, 813),
+                ColorPickerFrame.clampToMinimum(665, 813, 884, 664),
+                "watchdog clamp keeps taller height and restores width");
+        eq(new Dimension(884, 664),
+                ColorPickerFrame.clampToMinimum(884, 664, 884, 664),
+                "watchdog does not fight an already-minimum window");
+        eq(new Dimension(490, 494),
+                StandDockHost.minimumWindowSize(new Insets(28, 0, 0, 0), 490, 466),
+                "dock outer minimum = panel 490x466 + FlatLaf top inset 28");
+        eq(new Dimension(504, 504),
+                StandDockHost.minimumWindowSize(new Insets(38, 7, 0, 7), 490, 466),
+                "dock outer minimum adds decoration width 14 and height 38 to panel 490x466");
+        eq(new Dimension(490, 466),
+                StandDockHost.minimumWindowSize(null, 490, 466),
+                "dock minimum without insets equals panel minimum");
+        eq(new Dimension(504, 504),
+                StandDockHost.minimumWindowSize(14, 38, 490, 466),
+                "dock outer minimum from measured decorations 14x38 keeps panel 490x466");
+    }
+
+    private void testAppIconIcoAsset() throws IOException {
+        byte[] bytes;
+        try (InputStream in = PresentationSelfTest.class.getClassLoader().getResourceAsStream("assets/app_icon.ico")) {
+            if (in == null) {
+                throw new IOException("assets/app_icon.ico is missing from jar");
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) > 0) {
+                out.write(buffer, 0, n);
+            }
+            bytes = out.toByteArray();
+        }
+        check(bytes.length > 50_000, "ICO has real multi-size payload: " + bytes.length + " bytes");
+        eq(0, le16(bytes, 0), "ICO reserved 0");
+        eq(1, le16(bytes, 2), "ICO type 1");
+        eq(7, le16(bytes, 4), "ICO has 7 frames");
+        int[] sizes = {16, 24, 32, 48, 64, 128, 256};
+        Object savedIconResource = UIManager.get("MacStudio.iconResource");
+        UIManager.put("MacStudio.iconResource", null);
+        try {
+            for (int i = 0; i < sizes.length; i++) {
+                int entry = 6 + i * 16;
+                int w = bytes[entry] & 0xFF;
+                int h = bytes[entry + 1] & 0xFF;
+                if (w == 0) {
+                    w = 256;
+                }
+                if (h == 0) {
+                    h = 256;
+                }
+                eq(sizes[i], w, "ICO frame " + sizes[i] + " width");
+                eq(sizes[i], h, "ICO frame " + sizes[i] + " height");
+                eq(1, le16(bytes, entry + 4), "ICO frame " + sizes[i] + " planes 1");
+                eq(32, le16(bytes, entry + 6), "ICO frame " + sizes[i] + " bpp 32");
+                int size = le32(bytes, entry + 8);
+                int offset = le32(bytes, entry + 12);
+                check(size > 0 && offset >= 6 + 16 * 7 && offset + size <= bytes.length,
+                        "ICO frame " + sizes[i] + " offsets in bounds");
+                BufferedImage source = AppIconFactory.createAppIcon(sizes[i]);
+                int expectedCenter = source.getRGB(sizes[i] / 2, sizes[i] / 2);
+                int actualCenter;
+                if (sizes[i] == 256) {
+                    check(bytes[offset] == (byte) 0x89 && bytes[offset + 1] == 0x50 && bytes[offset + 2] == 0x4E
+                            && bytes[offset + 3] == 0x47, "256 frame stored as PNG");
+                    BufferedImage png = ImageIO.read(new ByteArrayInputStream(bytes, offset, size));
+                    eq(256, png.getWidth(), "PNG frame width");
+                    actualCenter = png.getRGB(128, 128);
+                } else {
+                    eq(40, le32(bytes, offset), "BMP DIB header 40 for " + sizes[i]);
+                    int row = sizes[i] * 4;
+                    int pixel = offset + 40 + (sizes[i] - 1 - sizes[i] / 2) * row + (sizes[i] / 2) * 4;
+                    int b = bytes[pixel] & 0xFF;
+                    int g = bytes[pixel + 1] & 0xFF;
+                    int r = bytes[pixel + 2] & 0xFF;
+                    int a = bytes[pixel + 3] & 0xFF;
+                    actualCenter = (a << 24) | (r << 16) | (g << 8) | b;
+                    int corner = offset + 40 + (sizes[i] - 1) * row;
+                    eq(0, bytes[corner + 3] & 0xFF, "ICO frame " + sizes[i] + " corner transparent");
+                }
+                eq(expectedCenter, actualCenter,
+                        "ICO frame " + sizes[i] + " center pixel matches AppIconFactory WB vector");
+            }
+        } finally {
+            UIManager.put("MacStudio.iconResource", savedIconResource);
+        }
+    }
+
+    private void testStandControlsBarFitsMinimumView() {
+        int viewWidth = StandRenderPanel.MIN_WIDTH;
+        StandRenderPanel dummy = new StandRenderPanel(null, "нет модели", null);
+        StandControlsBar bar = new StandControlsBar(dummy, () -> {
+        });
+        check(bar.getPreferredSize().width <= viewWidth,
+                "stand controls bar fits minimum view width 490: " + bar.getPreferredSize().width);
+        bar.setDocked(false);
+        check(bar.getPreferredSize().width <= viewWidth,
+                "stand controls bar with docked=false label fits 490: " + bar.getPreferredSize().width);
+        bar.setDocked(true);
+        bar.setSize(viewWidth, bar.getPreferredSize().height);
+        bar.doLayout();
+        int buttons = 0;
+        for (Component child : bar.getComponents()) {
+            if (child instanceof JButton button) {
+                buttons++;
+                check(button.getX() >= 0 && button.getX() + button.getWidth() <= viewWidth,
+                        "button " + button.getText() + " fits inside 490: " + button.getBounds());
+                check(button.getToolTipText() != null && !button.getToolTipText().isBlank(),
+                        "button " + button.getText() + " keeps tooltip");
+            }
+        }
+        eq(4, buttons, "four controls buttons remain visible");
+    }
+
+    private static int le16(byte[] b, int off) {
+        return (b[off] & 0xFF) | ((b[off + 1] & 0xFF) << 8);
+    }
+
+    private static int le32(byte[] b, int off) {
+        return (b[off] & 0xFF) | ((b[off + 1] & 0xFF) << 8)
+                | ((b[off + 2] & 0xFF) << 16) | ((b[off + 3] & 0xFF) << 24);
     }
 
     private void testDockedContentHeight() {
@@ -2491,6 +2647,7 @@ public final class PresentationSelfTest extends TestSuite {
         StandSceneRenderer.class.getConstructor(StandGeometry.class, SceneTheme.class);
         StandSceneRenderer.class.getConstructor(StandGeometry.class);
         StandSceneRenderer.class.getMethod("setTheme", SceneTheme.class);
+        StandSceneRenderer.class.getMethod("setViewFillEnabled", boolean.class);
         StandRenderPanel.class.getConstructor(StandGeometry.class, String.class, java.util.function.Consumer.class,
                 SceneTheme.class);
         StandRenderPanel.class.getMethod("applyTheme", SceneTheme.class);
@@ -2765,6 +2922,18 @@ public final class PresentationSelfTest extends TestSuite {
         eq(569, d1109.widths().tablesWidth(), "1109 tables 569");
         eq(ColorPickerLayoutState.Mode.HEX_ONLY, d1109.mode(), "1109 HEX_ONLY");
         eq(3, d1109.buttons().count(), "1109 still 3 buttons");
+        ColorPickerLayoutState.Result row388 = ColorPickerLayoutState.solve(input(true, 928, 1200));
+        ColorPickerLayoutState.Result col387 = ColorPickerLayoutState.solve(input(true, 927, 1200));
+        eq(388, row388.widths().tablesWidth(), "928 tables 388");
+        eq(387, col387.widths().tablesWidth(), "927 tables 387");
+        eq(116, row388.buttons().buttonWidth(), "388/3 row button exactly readable 116");
+        eq(115, (387 - 2 * 12 - 2 * 8) / 3, "387/3 hypothetical row width 115 below threshold");
+        check(!row388.buttons().vertical(), "388/3 stays row at threshold");
+        check(col387.buttons().vertical(), "387/3 switches to column 1 px below threshold");
+        eq(363, col387.buttons().buttonWidth(), "387/3 column button spans inner width 363");
+        eq(16, col387.buttons().pagerHeight() - 3 * col387.buttons().buttonHeight() - 2 * 8,
+                "column pager height keeps 2*8 vertical insets");
+        eq(116, ColorPickerLayoutState.BUTTON_READABLE_MIN_WIDTH, "readable button threshold 116");
 
         ColorPickerLayoutState.Widths w870 = ColorPickerLayoutState.widths(true, 870);
         ColorPickerLayoutState.Widths w871 = ColorPickerLayoutState.widths(true, 871);
@@ -3105,8 +3274,17 @@ public final class PresentationSelfTest extends TestSuite {
             eq(m330Three.buttonHeight(), b.getPreferredSize().height, "button preferred height from policy");
             eq(m330Three.fontSize(), b.getFont().getSize(), "button font size from policy");
         }
+        check(three.isVertical(), "330/3 plaque is vertical column");
+        eq(330, three.getPreferredSize().width, "column plaque preferred width spans tables 330");
+        eq(128, three.getPreferredSize().height, "column plaque preferred height 128");
         three.setSize(330, m330Three.pagerHeight());
         layoutTree(three);
+        check(btns.get(0).getY() < btns.get(1).getY() && btns.get(1).getY() < btns.get(2).getY(),
+                "column preserves button order top-to-bottom");
+        eq(btns.get(0).getWidth(), btns.get(1).getWidth(), "column buttons equal width");
+        eq(btns.get(0).getHeight(), btns.get(1).getHeight(), "column buttons equal height");
+        check(btns.get(0).getWidth() >= 306 && btns.get(1).getWidth() >= 306,
+                "column buttons span inner tables width");
         for (int i = 0; i < btns.size(); i++) {
             TranslucentButton b = btns.get(i);
             dispatchClick(b, b.getWidth() / 2, b.getHeight() / 2);
@@ -3145,6 +3323,15 @@ public final class PresentationSelfTest extends TestSuite {
         eq(26, m792Three.buttonHeight(), "792/3 policy height 26");
         eq(9, m792Three.fontSize(), "792/3 policy font 9");
         eq(42, three.getPreferredSize().height, "792/3 plaque height 42");
+        check(!three.isVertical(), "792/3 plaque returns to horizontal row");
+        ColorPickerLayoutState.ButtonMetrics rowEdge = ColorPickerLayoutState.buttons(388, true, true);
+        ColorPickerLayoutState.ButtonMetrics colEdge = ColorPickerLayoutState.buttons(387, true, true);
+        check(!rowEdge.vertical() && rowEdge.buttonWidth() == 116, "388/3 policy stays row width 116");
+        check(colEdge.vertical() && colEdge.buttonWidth() == 363, "387/3 policy column width 363");
+        ColorPickerLayoutState.ButtonMetrics twoEdge = ColorPickerLayoutState.buttons(264, false, true);
+        ColorPickerLayoutState.ButtonMetrics twoCol = ColorPickerLayoutState.buttons(263, false, true);
+        check(!twoEdge.vertical() && twoEdge.buttonWidth() == 116, "264/2 policy row width 116");
+        check(twoCol.vertical() && twoCol.buttonWidth() == 239, "263/2 policy column width 239");
 
         FallbackButtonsPanel one = new FallbackButtonsPanel(false, false, null, null, null);
         List<TranslucentButton> oneBtns = new ArrayList<>();
@@ -4862,29 +5049,31 @@ public final class PresentationSelfTest extends TestSuite {
                 "eye stays outside model sphere at min zoom: " + eyeDistance(nearEye, center) + " > " + sphere);
     }
 
-    private void testStandFixedPixelScale() {
+    private void testStandAdaptiveFillScale() {
         float[] min = {-145f, -7f, -145f};
         float[] max = {145f, 147f, 145f};
         int refW = ColorPickerLayoutState.VIEW_MIN_WIDTH;
         int refH = ColorPickerLayoutState.VIEW_MIN_HEIGHT;
-        eq(490, refW, "fixed scale reference width 490");
-        eq(466, refH, "fixed scale reference height 466");
+        eq(490, refW, "fill view minimum width 490");
+        eq(466, refH, "fill view minimum height 466");
+        eq(360f, StandCamera.TABLE_RADIUS, "table disk radius 360 mm");
+        eq(-7.2f, StandCamera.TABLE_Y, "table disk y -7.2 mm");
+        eq(StandCamera.TABLE_RADIUS, StandOverlayMesh.TABLE_RADIUS, "overlay uses camera table radius");
+        eq(StandCamera.TABLE_Y, StandOverlayMesh.TABLE_Y, "overlay uses camera table y");
         StandOrbitPose pose = StandOrbitPose.canonical();
         float[] center = StandCamera.center(min, max);
         float sphere = StandCamera.radius(min, max);
-        float refFit = StandCamera.fitDistance(min, max, 30f, (float) refW / (float) refH);
-        float fixedRef = StandCamera.fixedScaleDistance(min, max, 30f, refH, refW, refH);
-        check(Math.abs(refFit - fixedRef) < 1e-3f,
-                "fixed scale distance at 490x466 equals baseline fitDistance: " + fixedRef + " vs " + refFit);
+        float margin = StandCamera.VIEW_FILL_MARGIN;
+        float oldFit = StandCamera.fitDistance(min, max, 30f, (float) refW / (float) refH);
+        float minFill = StandCamera.fillDistance(min, max, 30f, (float) refW / (float) refH);
+        check(minFill > oldFit, "disk-aware fill zooms out vs sphere-only fit: " + minFill + " > " + oldFit);
         int[][] sizes = {{490, 466}, {792, 847}, {490, 900}, {1200, 466}, {980, 932}, {1584, 1694}};
-        double baseWidthPx = -1;
-        double baseHeightPx = -1;
+        double minSphereWidth = -1;
         for (int[] size : sizes) {
             int w = size[0];
             int h = size[1];
-            float distance = Math.max(StandCamera.fixedScaleDistance(min, max, 30f, h, refW, refH),
-                    sphere * 1.05f);
             float aspect = (float) w / (float) h;
+            float distance = Math.max(StandCamera.fillDistance(min, max, 30f, aspect), sphere * 1.05f);
             float[] viewProj = StandCamera.viewProj(pose, center, distance, 30f, aspect);
             float[] right = pose.right();
             float[] up = pose.up();
@@ -4895,37 +5084,80 @@ public final class PresentationSelfTest extends TestSuite {
             float[] c = projectPixel(viewProj, center, w, h);
             double widthPx = Math.hypot(rPlus[0] - rMinus[0], rPlus[1] - rMinus[1]);
             double heightPx = Math.hypot(uPlus[0] - uMinus[0], uPlus[1] - uMinus[1]);
-            check(widthPx > 300 && widthPx < 340, "projected sphere width constant ~318 px at " + w + "x" + h
-                    + ": " + widthPx);
-            check(heightPx > 300 && heightPx < 340, "projected sphere height constant ~318 px at " + w + "x" + h
-                    + ": " + heightPx);
             check(Math.abs(widthPx - heightPx) / Math.max(1e-6, widthPx) < 1e-3,
                     "horizontal and vertical pixel scale equal at " + w + "x" + h + ": "
                             + widthPx + " vs " + heightPx);
-            check(widthPx <= w && heightPx <= h, "model sphere fits inside frame " + w + "x" + h);
             check(Math.abs(c[0] - w / 2.0) < 0.05 && Math.abs(c[1] - h / 2.0) < 0.05,
                     "model center stays frame center at " + w + "x" + h);
-            if (baseWidthPx < 0) {
-                baseWidthPx = widthPx;
-                baseHeightPx = heightPx;
-            } else {
-                check(Math.abs(widthPx - baseWidthPx) < 0.5 && Math.abs(heightPx - baseHeightPx) < 0.5,
-                        "model pixel size unchanged vs 490x466 at " + w + "x" + h);
+            double minX = Double.MAX_VALUE;
+            double maxX = -Double.MAX_VALUE;
+            double minY = Double.MAX_VALUE;
+            double maxY = -Double.MAX_VALUE;
+            double diskMinX = Double.MAX_VALUE;
+            double diskMaxX = -Double.MAX_VALUE;
+            for (int ix = 0; ix < 2; ix++) {
+                for (int iy = 0; iy < 2; iy++) {
+                    for (int iz = 0; iz < 2; iz++) {
+                        float[] p = {ix == 0 ? min[0] : max[0], iy == 0 ? min[1] : max[1],
+                                iz == 0 ? min[2] : max[2]};
+                        float[] px = projectPixel(viewProj, p, w, h);
+                        minX = Math.min(minX, px[0]);
+                        maxX = Math.max(maxX, px[0]);
+                        minY = Math.min(minY, px[1]);
+                        maxY = Math.max(maxY, px[1]);
+                    }
+                }
+            }
+            for (int k = 0; k < 96; k++) {
+                double angle = Math.PI * 2.0 * k / 96.0;
+                float[] p = {(float) (Math.cos(angle) * StandCamera.TABLE_RADIUS), StandCamera.TABLE_Y,
+                        (float) (Math.sin(angle) * StandCamera.TABLE_RADIUS)};
+                float[] px = projectPixel(viewProj, p, w, h);
+                minX = Math.min(minX, px[0]);
+                maxX = Math.max(maxX, px[0]);
+                minY = Math.min(minY, px[1]);
+                maxY = Math.max(maxY, px[1]);
+                diskMinX = Math.min(diskMinX, px[0]);
+                diskMaxX = Math.max(diskMaxX, px[0]);
+            }
+            double marginX = w * margin - 0.5;
+            double marginY = h * margin - 0.5;
+            check(minX >= marginX && maxX <= w - marginX,
+                    "model+disk fit horizontally with margin at " + w + "x" + h + ": x["
+                            + minX + ", " + maxX + "] in [" + marginX + ", " + (w - marginX) + "]");
+            check(minY >= marginY && maxY <= h - marginY,
+                    "model+disk fit vertically with margin at " + w + "x" + h + ": y["
+                            + minY + ", " + maxY + "] in [" + marginY + ", " + (h - marginY) + "]");
+            double diskWidth = diskMaxX - diskMinX;
+            check(diskMinX >= marginX && diskMaxX <= w - marginX && diskWidth <= w * (1 - 2 * margin) + 1.0,
+                    "shadow disk unclipped horizontally at " + w + "x" + h + ": width " + diskWidth);
+            if (w == refW && h == refH) {
+                check(diskWidth >= w * 0.90,
+                        "shadow disk fills >=90% width at minimum view: " + diskWidth + " of " + w);
+                minSphereWidth = widthPx;
+                check(widthPx >= 260, "model at minimum stays near old baseline (~318 -> >=260): " + widthPx);
+            }
+            if (w == 980 && h == 932) {
+                check(Math.abs(widthPx - 2 * minSphereWidth) < 1.0,
+                        "HiDPI x2 frame doubles model pixel size: " + widthPx + " vs " + (2 * minSphereWidth));
+            }
+            if (w == 792 && h == 847) {
+                check(widthPx > minSphereWidth * 1.3,
+                        "larger docked view grows model with available frame: " + widthPx + " vs "
+                                + minSphereWidth);
             }
         }
-        float zoomedDistance = Math.max(StandCamera.fixedScaleDistance(min, max, 30f, 847, refW, refH) * 0.5f,
-                sphere * 1.05f);
-        float[] zoomedVp = StandCamera.viewProj(pose, center, zoomedDistance, 30f, 792f / 847f);
-        float[] zrPlus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), sphere), 792, 847);
-        float[] zrMinus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), -sphere), 792, 847);
+        float zoomedDistance = Math.max(minFill * 0.5f, sphere * 1.05f);
+        float[] zoomedVp = StandCamera.viewProj(pose, center, zoomedDistance, 30f, (float) refW / (float) refH);
+        float[] zrPlus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), sphere), refW, refH);
+        float[] zrMinus = projectPixel(zoomedVp, offsetPoint(center, pose.right(), -sphere), refW, refH);
         double zoomedPx = Math.hypot(zrPlus[0] - zrMinus[0], zrPlus[1] - zrMinus[1]);
-        check(Math.abs(zoomedPx - 2 * baseWidthPx) < 1.0,
-                "zoom 0.5 doubles pixel scale uniformly: " + zoomedPx + " vs " + (2 * baseWidthPx));
+        check(Math.abs(zoomedPx - 2 * minSphereWidth) < 1.0,
+                "zoom 0.5 doubles pixel scale uniformly: " + zoomedPx + " vs " + (2 * minSphereWidth));
         float posterDistance = StandCamera.fitDistance(min, max, 30f, 1210f / 250f);
         float widePoster = StandCamera.fitDistance(min, max, 30f, 1210f / 900f);
         check(Math.abs(posterDistance - widePoster) < 0.01f,
                 "poster aspect-fit distance remains aspect-independent for 1210-wide frames");
-        check(Math.abs(fixedRef - 1168f) < 40f, "reference distance remains near docked baseline: " + fixedRef);
     }
 
     private static float[] offsetPoint(float[] base, float[] direction, float k) {
