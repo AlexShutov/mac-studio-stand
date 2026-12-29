@@ -1,4 +1,5 @@
 runtime/
+target/
 color-picker.jar
 colors.json
 Снимок экрана*.png

@@ -2,8 +2,9 @@
 
 Каркас извлечён из референса `RGiskard7/jylos` (MIT, JavaFX, слои `ui → service → data.dao`,
 порты `data.dao.interfaces`, guard-тесты зависимостей, ручная сборка зависимостей) и адаптирован
-под наше приложение: **Java 17 + Swing/Java2D + FlatLaf, сборка `build.bat`/`build.sh`,
-самописный `SelfTest` без Maven/Gradle**. Исследование и план P0–P5:
+под наше приложение: **Java 17 + Swing/Java2D + FlatLaf; сборка — Maven Wrapper (`build.sh`/`build.bat`
+→ `./mvnw`/`mvnw.cmd`) + `pom.xml` + `maven-shade-plugin`; самописный `SelfTest` без JUnit**.
+Исследование и план P0–P5:
 `..\_architecture_ref\ОТЧЕТ.md`. Доменные правила приложения — в [`README.md`](README.md).
 
 ## 1. Слои и направление зависимостей
@@ -553,8 +554,9 @@ NORTH с удалением из старого родителя (`buildDockedTr
   Stop/Resume, кнопка 2 — ResetView; `dispose` останавливает таймер и источник; при наличии устройства
   подсказка панели дополняется «SpaceMouse: 6 осей». `app.SpaceMouseProbeRunner` (`--spacemouse-probe
   [секунды]`) перечисляет HID-интерфейсы, дескриптор (384 байта у ресивера) и печатает сырые/нормализованные
-  оси и кнопки. Зависимости добавлены в `tools/fetch_libs.py`/`libs.lock` и жёсткие списки `build_step.ps1`/
-  `build.sh`; лицензии hid4java MIT и hidapi BSD-3-Clause в `lib/`.
+  оси и кнопки. Зависимости `org.hid4java:hid4java:0.8.0` и `net.java.dev.jna:jna:5.14.0`
+  объявлены в `pom.xml` (раньше — `fetch_libs.py`/`libs.lock` и списки скриптов; удалены при
+  миграции на Maven); лицензии hid4java MIT и hidapi BSD-3-Clause в `lib/`.
 - Ядро LED знаков отдельное от окон (мутный PETG): окна/подложки — a=0,3, σ=25 мм, z=4 мм (K≤2,5);
   знаки — a=0,35, σ=6 мм, z=2,1 мм (шаг LED ~13 мм, K≤2,5), медианная нормализация сохраняет цвет слота.
   Чтобы на знаках не было тёмных провалов между LED, но оставались видны мягкие светлые точки, шейдер
@@ -596,11 +598,15 @@ NORTH с удалением из старого родителя (`buildDockedTr
   (`StandGeometryBinarySource`, `PreferencesDockStateRepository`). `presentation` не импортирует `data.*`
   и не печатает в консоль.
 
-## 8. Сборка и тесты без Maven/Gradle
+## 8. Сборка и тесты (Maven Wrapper + maven-shade-plugin, SelfTest без JUnit)
 
-- `build.bat`/`build.sh` компилируют `src/**/*.java` с `--release 17 -encoding UTF-8`
-  и `-cp lib/flatlaf-3.8.jar`, упаковывают fat-jar с `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`.
-  Новые пакеты подхватываются автоматически.
+- `build.bat`/`build.sh` — тонкие обёртки над Maven Wrapper (`./mvnw -q -DskipTests package` /
+  `mvnw.cmd`); `pom.xml` компилирует `src/**/*.java` с `--release 17 -encoding UTF-8`, ресурсами
+  кладёт `assets/` и лицензии `lib/LICENSE-*`/`NOTICE-*` (`META-INF/`), а `maven-shade-plugin` 3.6.2
+  собирает fat-jar `color-picker.jar` с `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`,
+  `Multi-Release: true`, `META-INF/versions/**` FlatLaf и нативами Windows/macOS arm64.
+  Зависимости (17 координат Maven Central) закреплены в `pom.xml`; первый запуск наполняет `~/.m2`,
+  далее сборка офлайн (`./mvnw -o ...`). Новые пакеты подхватываются автоматически.
 - Самописный `SelfTest` — единственный тестовый раннер (без JUnit): слоистые наборы
   `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`, `ArchitectureGuard` и агрегатор
   `SelfTest`, запуск `--test` с кодом возврата 0/1.
@@ -617,7 +623,7 @@ NORTH с удалением из старого родителя (`buildDockedTr
   контроллер, строящий Swing-иерархию; сборник `UiComponents` с десятками вложенных классов.
 - Возврат `null`/`false` как «молчаливой» ошибки записи.
 - Тесты, зависящие от реального пользовательского файла/рабочей папки.
-- Новые зависимости и смена сборки без проверки `build.bat`, `--test` и запуска GUI.
+- Новые зависимости и смена сборки без проверки `build.sh`/`build.bat` (Maven), `--test` и запуска GUI.
 
 ## 10. Адаптивная раскладка, плашка фолбэка и окна карточек (28.12.2026)
 

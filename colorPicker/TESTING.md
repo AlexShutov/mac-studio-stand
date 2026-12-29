@@ -1,8 +1,9 @@
 # TESTING.md — самопроверки без JUnit (SelfTest)
 
-В проекте нет Maven/Gradle и тестового фреймворка. Тесты — обычные Java-классы
-в пакете `ru.macstudio.colorpicker.testing`, запускаемые через `--test` (код возврата 0 —
-PASS, 1 — FAIL). Правила перенесены из референса `jylos` и адаптированы под самописный раннер.
+Тестового фреймворка (JUnit) нет, и Maven тесты не запускает: тесты — обычные Java-классы
+в пакете `ru.macstudio.colorpicker.testing`, запускаемые через `--test` из собранного jar (код
+возврата 0 — PASS, 1 — FAIL). Сборка идёт через Maven Wrapper + `maven-shade-plugin` (`build.sh`/
+`build.bat` → `pom.xml`). Правила перенесены из референса `jylos` и адаптированы под самописный раннер.
 
 ## 1. Протокол «красный → зелёный»
 
@@ -105,6 +106,10 @@ cmd /c build.bat
 
 Ожидается: `SELF-TEST RESULT: PASS (N/N tests)` и код возврата 0. Тесты используют временные
 файлы и не трогают проектный `colors.json`; GUI-смоуки запускаются с `--out` во временный путь.
+Сборка `build.bat`/`build.sh` вызывает Maven Wrapper (`mvnw.cmd`/`./mvnw -q -DskipTests package`):
+первый запуск скачивает Maven 3.9.16 и зависимости из Maven Central в `~/.m2`, далее работает
+офлайн (`./mvnw -o -q -DskipTests package`). Тесты по-прежнему запускаются на готовом jar
+(`--test`), отдельной Maven-фазы тестов нет.
 
 ## 6. Проверки блока A — адаптивное сжатие (28.12.2026)
 
@@ -190,3 +195,25 @@ PASS 109/109): `StandCamera.fixedScaleDistance(min,max,30,466,490,466)` равн
 `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)` (22 Domain, 15 Data,
 66 Presentation, 6 ArchitectureGuard), код 0; WB и dark постеры — `White clip check: OK`,
 `Color check: 48/48 OK`, код 0. Ручные GUI-пункты — в `tools/mac_check.md` (ждёт пользователя).
+
+## 9. Миграция сборки на Maven + maven-shade-plugin (29.12.2026)
+
+Код приложения и тесты не менялись; число проверок прежнее — **109/109** (22 Domain, 15 Data,
+66 Presentation, 6 ArchitectureGuard). Проверено фактически:
+
+- `./build.sh` → `Built: .../color-picker.jar` (полная сборка с чистым `target/` — `real 5.775s`,
+  повторно `real 6.253s`; тёплая — `real 3.444s`; до миграции — `real 3m22.217s`).
+- `./mvnw -o -q -DskipTests package` → код 0 (офлайн после прогрева `~/.m2`); cold-загрузка
+  `./mvnw -Dmaven.repo.local=/tmp/kilo/rt/m2fresh -q -DskipTests package` → код 0 (скачано 33 МБ).
+- `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)`, код 0.
+- WB/dark постеры → `White clip check: OK (0 clipped pixels)`, `Color check: 48/48 OK`, код 0;
+  все 8 `assets/*` и все нативы побайтово совпадают с эталоном старого jar; `assets/stand.bin`
+  SHA256 `ff172384...` совпадает; лицензии `META-INF/LICENSE-*`, `NOTICE-FlatLaf.txt` и версии
+  FlatLaf `META-INF/versions/9/com/formdev/flatlaf/...` на месте.
+- Состав jar: 3091 файловая запись, 14 `.dll`, 10 `.dylib`, 222 класса приложения,
+  `module-info.class` — 0; `unzip -tq color-picker.jar` без ошибок.
+- `sh mac/build-app.sh` → код 0 (сборка через Maven Wrapper, `jpackage`, `codesign --verify`,
+  проверки `plutil`/cfg пройдены).
+- Ручные пункты, которые нельзя проверить на macOS: запуск `build.bat`/`mvnw.cmd` на Windows —
+  НЕ ПРОВЕРЕНО (нужен Windows), записано в `tools/mac_check.md` и `docs/BUGS.md` (BUG-M-01..04).
+  `tools/mac_check.md` п.6 обновлён на проверку `glfw_async` в `color-picker.jar`.

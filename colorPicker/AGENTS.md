@@ -9,7 +9,9 @@
 - Рабочая папка приложения: `colorPicker` (проект `C:\Users\HOME_PC\Documents\мои чертежи\мак студио подставка-фильтр\colorPicker`).
 - Пакет: `ru.macstudio.colorpicker`, точка входа `ColorPickerApp` (остаётся в корне,
   `Main-Class` fat-jar не менять).
-- Сборка: из папки `colorPicker` — `cmd /c build.bat` (или `build.sh`); тесты —
+- Сборка: из папки `colorPicker` — `./build.sh` (macOS/Linux) или `cmd /c build.bat` (Windows):
+  тонкие обёртки над Maven Wrapper (`./mvnw -q -DskipTests package` / `mvnw.cmd`, `pom.xml`,
+  `maven-shade-plugin`); тесты — `./run_colorPicker.sh --test` или
   `.\runtime\bin\java.exe "-Djava.awt.headless=true" -jar "color-picker.jar" --test`;
   GUI-смоук — `.\runtime\bin\java.exe -jar "color-picker.jar" --out "<временный путь>"`.
 - Соседние папки `ref_jylos` (клон RGiskard7/jylos) и `_architecture_ref` — **только чтение**;
@@ -20,7 +22,7 @@
   [`TESTING.md`](TESTING.md), [`BUILD.md`](BUILD.md), отчёт `..\_architecture_ref\ОТЧЕТ.md`,
   референс `..\ref_jylos` (MIT).
 - Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
-- Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — `tools/fetch_libs.py`; спецификация — в папке планов `*-stand-vis-*`.
+- Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — 17 координат Maven Central в `pom.xml` (vendored jar в `lib/` больше нет; лицензии — `lib/LICENSE-*`, `NOTICE-*`); спецификация — в папке планов `*-stand-vis-*`.
 - Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` и блок освещения `domain.model.StandLighting` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandOverlayMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`/`SpaceMouseMapper`, SpaceMouse — `domain.model.SpaceMouseSample`/`domain.port.SpaceMouseSource`/`data.input.SpaceMouseReportParser`/`HidSpaceMouseSource`/`app.SpaceMouseProbeRunner` (исключение словаря `SpaceMouseMapper` допустимо, см. T5), пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
 
 ## 1. Архитектура в одном абзаце
@@ -272,15 +274,23 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 
 ## 7. Сборка и запуск
 
-- Проект собирается скриптом `build.bat` (вызывает `tools/build_step.ps1`) / `build.sh`:
-  javac `--release 17`, UTF-8, все jar из `lib/` в classpath, fat-jar со всеми зависимостями и
-  нативами Windows + macOS arm64 и лицензиями в `META-INF/` (`Main-Class` в корневом пакете).
-  Зависимости качает `python tools\fetch_libs.py` (фактически `OK: 16 jars` + FlatLaf в `lib/`: добавлены
-  hid4java 0.8.0 и JNA 5.14.0 для SpaceMouse, лицензии hid4java MIT и hidapi BSD-3-Clause),
-  ассет собирает `python tools\build_stand_bin.py` → `assets/stand.bin` и `assets/stand_meta.json`.
-  Сеть нужна только `fetch_libs.py`; сборка и запуск — офлайн. Intel Mac не поддерживается.
-- Новые пакеты внутри `src` подхватываются автоматически — менять скрипт
-  сборки не нужно. Manifest/Main-Class не менять без необходимости.
+- Проект собирается Maven Wrapper из `pom.xml`: `build.sh` (macOS/Linux) и `build.bat` (Windows) —
+  тонкие обёртки над `./mvnw -q -DskipTests package` / `mvnw.cmd -q -DskipTests package`
+  (Apache Maven Wrapper в `.mvn/wrapper/maven-wrapper.properties` закрепляет Maven 3.9.16).
+  Координаты `ru.macstudio:color-picker:1.0`, Java `--release 17`, UTF-8;
+  17 зависимостей из Maven Central (FlatLaf 3.8, LibGDX 1.14.2 + gdx-jnigen-loader 2.5.2,
+  LWJGL 3.3.3 с нативами Windows/macOS arm64, hid4java 0.8.0, JNA 5.14.0) с wildcard-исключением
+  транзитивов; версии закреплены в `<properties>`. `maven-shade-plugin` 3.6.2 собирает fat-jar
+  `${project.basedir}/color-picker.jar` с манифестом `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`,
+  `Multi-Release: true`, `ServicesResourceTransformer`, фильтрами подписей/`module-info.class`/чужих
+  `META-INF`, сохраняя `META-INF/versions/**` FlatLaf; `assets/` → `assets/...`, свои `lib/LICENSE-*`/`NOTICE-*`
+  → `META-INF/`. Ассет собирает `python tools\build_stand_bin.py` → `assets/stand.bin` и
+  `assets/stand_meta.json`. Vendored jar в `lib/` и старые `fetch_libs.py`/`build_step.ps1`/`libs.lock`
+  удалены. Первый запуск скачивает Maven и зависимости в `~/.m2`, далее сборка офлайн
+  `./mvnw -o -q -DskipTests package`; сеть при сборке нужна только для первого прогрева кэша.
+  Запуск готового jar — офлайн. Intel Mac не поддерживается.
+- Новые пакеты внутри `src` подхватываются автоматически — менять скрипты/`pom.xml`
+  под новую структуру пакетов не нужно. Manifest/Main-Class не менять без необходимости.
 - Не добавляйте внешние зависимости без явной пользы; JSON-утилита и тесты
   уже свои. Если зависимость нужна — обоснуйте и проверьте сборку и запуск.
 - После изменений обязательно: сборка → `--test` → проверка запуска GUI
@@ -455,7 +465,9 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   плотнее прежних (`BUG-T2-10`); постер 1210×250 на 4 ракурсах даёт `Color check: 48/48 OK` и
   `White clip check: OK` (блок 3×3 и критерий тона T3.6 закрыли `BUG-T2-08`).
 - `python tools\fetch_libs.py` → фактически `OK: 16 jars` (T5 добавила `hid4java-0.8.0.jar` и
-  `jna-5.14.0.jar`); ожидание «13 jars» в плане T6 — устаревшее (`BUG-T6-01`).
+  `jna-5.14.0.jar`); ожидание «13 jars» в плане T6 — устаревшее (`BUG-T6-01`). При миграции
+  29.12.2026 `fetch_libs.py`/`libs.lock`/vendored jar удалены: зависимости берутся Maven Wrapper
+  и `maven-shade-plugin` из `pom.xml` (17 координат Maven Central), см. §7 и `BUILD.md`.
 - В jar: 14 `.dll`, 10 `.dylib`, лицензии в `META-INF/` (4 LICENSE + NOTICE FlatLaf; плюс
   `META-INF/jna-5.14.0/LICENSE` и `META-INF/flatlaf-3.8/LICENSE`), `module-info` нет, `assets/stand.bin` есть.
 - SpaceMouse (T5): hid4java 0.8.0/JNA 5.14.0, порт `SpaceMouseSource` (`consumeDriverWheelEvent` тоже),

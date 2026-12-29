@@ -1,7 +1,9 @@
 # Проверка на macOS (Apple Silicon) — финальный чек-лист
 
 1. `java -XshowSettings:properties -version` в Terminal должно показывать `os.arch = aarch64` (arm64, не Rosetta/x86_64).
-2. В папке colorPicker: `./build.sh` — ожидание: `Built: .../color-picker.jar`.
+2. В папке colorPicker: `./build.sh` — ожидание: `Built: .../color-picker.jar` (обёртка вызывает
+   Maven Wrapper `./mvnw -q -DskipTests package`; первый запуск скачивает Maven 3.9.16 и зависимости
+   в `~/.m2`, затем сборка офлайн: `./mvnw -o -q -DskipTests package` — код 0).
 3. `./run_colorPicker.sh --test` — ожидание: `SELF-TEST RESULT: PASS (109/109 tests)`, код возврата 0.
 4. `./run_colorPicker.sh --stand-poster /tmp/stand_mac.png --report /tmp/stand_mac.txt` — ожидание:
    `Poster written: ...` и в отчёте `/tmp/stand_mac.txt` строка `Color check: 48/48 OK`, код возврата 0.
@@ -47,7 +49,8 @@
      и внутри глифа (радиус 8..24 px, окна и центральный знак приоритетны); увеличение/сжатие до
      контентного минимума, отстыковка/пристыковка и рост окна при добавлении цветов работают без
      регрессий; stdout/stderr без исключений.
-6. `unzip -l lib/lwjgl-glfw-3.3.3-natives-macos-arm64.jar | grep async` — ожидание: строка с `glfw_async`.
+6. `unzip -Z1 color-picker.jar | grep glfw_async` — ожидание: строка с `macos/arm64/org/lwjgl/glfw/libglfw_async.dylib`
+   (vendored `lib/*.jar` удалены; зависимости берутся из Maven Central по `pom.xml`).
 7. Производительность и замер кадра (чекпоинт №2, T5.2 п.4): при вращении в левой половине окна в панели
    кнопок видно «кадр N мс»; N ≤ 18 мс на Apple Silicon (цель приёмки ≥30 fps; ориентир Windows: 60 fps,
    avg ≈1–2 мс). Нажать «Остановить»: вращение останавливается, значение «кадр» перестаёт меняться (кадры не
@@ -186,3 +189,29 @@ GUI-смоук запуска (`--out /tmp/kilo/rt/a_gui.json`): окно отк
   масштаб.
 - [ ] Сжатие/рост в обеих темах (`wildberries`/`dark`) без регрессий плашки, окон карточек и
   сохранённых сжатых границ.
+
+---
+
+## Миграция сборки на Maven + maven-shade-plugin (29.12.2026)
+
+Автоматические проверки (выполнены на macOS arm64, OpenJDK 26.0.2.1 и JDK 21):
+- `./build.sh` → `Built: .../color-picker.jar`; полная сборка с чистым `target/` — `real 5.775s`
+  (повторно `real 6.253s`), тёплая — `real 3.444s`, офлайн `./mvnw -o -q -DskipTests package` — код 0;
+  cold-загрузка в отдельный репозиторий `-Dmaven.repo.local=/tmp/kilo/rt/m2fresh` — код 0 (33 МБ).
+- `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)`, код 0.
+- WB-постер → `White clip check: OK (0 clipped pixels)`, `Color check: 48/48 OK`, код 0;
+  dark-постер (`--theme dark`) → те же строки, код 0.
+- Состав jar: 3091 файловая запись, 14 `.dll`, 10 `.dylib`, `assets/stand.bin` SHA256
+  `ff172384e59abf0cd0f878bd7966b484ab131bed034c7f007b3b49f0d30ebc05` совпадает с эталоном,
+  лицензии `META-INF/LICENSE-*`/`NOTICE-FlatLaf.txt`, версии FlatLaf
+  `META-INF/versions/9/com/formdev/flatlaf/...`, `module-info.class` — 0, `unzip -tq` без ошибок.
+- `sh mac/build-app.sh` → код 0 (`jpackage`, `codesign --verify --deep --strict`, `plutil`, cfg).
+- `unzip -Z1 color-picker.jar | grep glfw_async` → `macos/arm64/org/lwjgl/glfw/libglfw_async.dylib`.
+
+Ручные пункты (статус: **ждёт пользователя**):
+- [ ] Запуск `cmd /c build.bat` и `mvnw.cmd -q -DskipTests package` на Windows — НЕ ПРОВЕРЕНО
+  (нужен Windows): на macOS проверена только статическая структура обёрток
+  (`build.bat` вызывает `%~dp0mvnw.cmd`, проверяет `errorlevel`, печатает `Built: ...\color-picker.jar`).
+- [ ] `./run_colorPicker.sh --test` проходит на Unix-обёртке; `run_colorPicker.bat`/`test_colorPicker.bat`
+  на Windows по-прежнему ожидают Windows-машину (п.20/п.29).
+- [ ] По желанию: ручной GUI-смоук после сборки Maven (все прежние пункты выше остаются в силе).
