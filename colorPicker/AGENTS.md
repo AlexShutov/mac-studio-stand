@@ -239,13 +239,13 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 109 проверок: 22 доменная — включая `SpaceMouseSample`
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 110 проверок: 22 доменная — включая `SpaceMouseSample`
   (зажим осей, маска кнопок), 15 данных — включая темы (каталог, обе темы, валидация/битые файлы,
   Preferences round-trip) и парсер `stand.bin` на фикстурах v1/v2 и настоящий
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  66 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
+  67 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
   `ThemeController` приоритет/отказы/пустые потоки, `ThemeRefresh` пиксели/HTML/тултипы/иконки, совместимость
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизация), общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
@@ -257,7 +257,7 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   выбор запомненного экрана главного окна, фиксированный пиксельный масштаб камеры (проекция сферы
   габарита ~318 px одинакова по вертикали/горизонтали на кадрах 490×466/792×847/490×900/1200×466 и
   HiDPI×2, базовая дистанция 490×466 равна прежней, постеры сохраняют аспектную подгонку),
-  6 ArchitectureGuard; PASS 109/109). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  6 ArchitectureGuard; PASS 110/110). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,

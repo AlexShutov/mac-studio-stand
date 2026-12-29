@@ -8,6 +8,8 @@ import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.function.Consumer;
@@ -52,7 +54,9 @@ public final class StandDockHost extends JPanel {
     private boolean docked = true;
     private Runnable onDockChanged;
     private Consumer<Integer> onPickId;
+    private static final int WINDOW_MIN_RECHECK_DELAY_MS = 80;
     private Timer spaceMouseTimer;
+    private Timer windowSizeTimer;
     private long lastSpaceMousePollNanos;
     private int lastSpaceMouseButtons;
     private boolean spaceMouseHintAvailable;
@@ -106,6 +110,15 @@ public final class StandDockHost extends JPanel {
         window = new JDialog(owner, "Mac Studio · Визуализация", false);
         window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         window.setMinimumSize(new Dimension(StandRenderPanel.MIN_WIDTH, StandRenderPanel.MIN_HEIGHT));
+        windowSizeTimer = new Timer(WINDOW_MIN_RECHECK_DELAY_MS, e -> enforceWindowMinimumSize());
+        windowSizeTimer.setRepeats(false);
+        windowSizeTimer.setCoalesce(true);
+        window.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                windowSizeTimer.restart();
+            }
+        });
         window.setIconImages(AppIconFactory.createWindowIcons());
         window.addWindowListener(new WindowAdapter() {
             @Override
@@ -195,6 +208,10 @@ public final class StandDockHost extends JPanel {
             spaceMouseTimer.stop();
             spaceMouseTimer = null;
         }
+        if (windowSizeTimer != null) {
+            windowSizeTimer.stop();
+            windowSizeTimer = null;
+        }
         if (spaceMouseSource != null) {
             spaceMouseSource.stop();
         }
@@ -204,6 +221,18 @@ public final class StandDockHost extends JPanel {
             window.dispose();
         }
         panel.dispose();
+    }
+
+    /** Отложенная проверка минимума отдельного окна: на Windows перетаскивание перекрывает setBounds. */
+    private void enforceWindowMinimumSize() {
+        if (window == null) {
+            return;
+        }
+        int width = Math.max(window.getWidth(), StandRenderPanel.MIN_WIDTH);
+        int height = Math.max(window.getHeight(), StandRenderPanel.MIN_HEIGHT);
+        if (width != window.getWidth() || height != window.getHeight()) {
+            window.setBounds(window.getX(), window.getY(), width, height);
+        }
     }
 
     /** Таймер EDT 60 Гц: SpaceMouse действует только когда окно визуализации в фокусе. */

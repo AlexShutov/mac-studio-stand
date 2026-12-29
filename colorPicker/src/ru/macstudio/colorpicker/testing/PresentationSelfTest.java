@@ -198,6 +198,7 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testFallbackAndCardHostThemes);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
+        test("ColorPickerFrame: window size below content minimum snaps back to minimum", this::testWindowMinimumSize);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
@@ -1185,6 +1186,21 @@ public final class PresentationSelfTest extends TestSuite {
                 ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(2000, 100, 1500, 900),
                         new Rectangle(0, 0, 1920, 1080), 1200, 800),
                 "missing saved screen falls back to default screen and clamps bounds into it");
+    }
+
+    private void testWindowMinimumSize() {
+        eq(new Dimension(884, 631),
+                ColorPickerFrame.clampToMinimum(589, 421, 884, 631),
+                "windows shrink below minimum snaps back to minimum");
+        eq(new Dimension(1200, 700),
+                ColorPickerFrame.clampToMinimum(1200, 700, 884, 631),
+                "size above minimum is kept unchanged");
+        eq(new Dimension(884, 631),
+                ColorPickerFrame.clampToMinimum(884, 631, 884, 631),
+                "exact minimum is kept");
+        eq(new Dimension(1, 1),
+                ColorPickerFrame.clampToMinimum(0, 0, 0, 0),
+                "degenerate minimum gives at least 1x1");
     }
 
     private void testDockedContentHeight() {
