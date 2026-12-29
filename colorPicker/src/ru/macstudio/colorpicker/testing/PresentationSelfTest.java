@@ -204,9 +204,9 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testFallbackAndCardHostThemes);
         test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
         test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
-        test("WindowsResizeGuard: system resize messages clamp to HiDPI physical minimum and keep anchor edge",
+        test("WindowsResizeGuard: MFC-style WM_GETMINMAXINFO ptMinTrackSize in HiDPI physical pixels",
                 this::testWindowMinimumSize);
-        test("minimum window: literal width formula, native resize clamp and dock panel minimum",
+        test("minimum window: literal width formula, native min track and dock panel minimum",
                 this::testMinimumWindowPolicy);
         test("Windows icon: multi-size ICO asset is generated from AppIconFactory WB source", this::testAppIconIcoAsset);
         test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
@@ -1227,22 +1227,18 @@ public final class PresentationSelfTest extends TestSuite {
         eq(new Dimension(884, 631),
                 WindowsResizeGuard.physicalMinimum(884, 631, 0),
                 "unknown DPI falls back to 96");
-        int[] right = {589, 0, 884, 421};
-        WindowsResizeGuard.clampResizeRect(right, 2, 884, 631);
-        eq("[589, 0, 1473, 631]", java.util.Arrays.toString(right),
-                "WM_SIZING right edge grows right edge and bottom to minimum");
-        int[] left = {589, 0, 884, 421};
-        WindowsResizeGuard.clampResizeRect(left, 1, 884, 631);
-        eq("[0, 0, 884, 631]", java.util.Arrays.toString(left),
-                "WM_SIZING left edge grows left edge and bottom to minimum");
-        int[] topLeft = {589, 100, 884, 421};
-        WindowsResizeGuard.clampResizeRect(topLeft, 4, 884, 631);
-        eq("[0, -210, 884, 421]", java.util.Arrays.toString(topLeft),
-                "WM_SIZING top-left corner grows left and top edges only");
-        int[] wide = {100, 50, 1300, 900};
-        WindowsResizeGuard.clampResizeRect(wide, 8, 884, 631);
-        eq("[100, 50, 1300, 900]", java.util.Arrays.toString(wide),
-                "WM_SIZING above minimum keeps proposed rectangle unchanged");
+        int[] empty = {0, 0};
+        WindowsResizeGuard.applyMinimumTrackSize(empty, 884, 631);
+        eq("[884, 631]", java.util.Arrays.toString(empty),
+                "WM_GETMINMAXINFO writes content minimum into ptMinTrackSize");
+        int[] systemLarger = {1000, 700};
+        WindowsResizeGuard.applyMinimumTrackSize(systemLarger, 884, 631);
+        eq("[1000, 700]", java.util.Arrays.toString(systemLarger),
+                "ptMinTrackSize never decreases base system minimum");
+        int[] oneAxis = {1200, 0};
+        WindowsResizeGuard.applyMinimumTrackSize(oneAxis, 884, 631);
+        eq("[1200, 631]", java.util.Arrays.toString(oneAxis),
+                "ptMinTrackSize clamps each axis independently");
     }
 
     private void testMinimumWindowPolicy() {
