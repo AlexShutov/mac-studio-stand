@@ -142,7 +142,19 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   последнего элемента списка). Кнопка «Добавить в список» добавляет цвет активной основной роли.
   Резервное назначение 44 окон при пустом списке — цвет роли `BACKLIGHT`. Виджеты лишь передают
   роли/индексы/события; сервис `editSelectedSlot` возвращает `SlotEdit` с целью `MAIN`+`mainRole`/
-  `SELECTED`+индекс/`PENDING`.
+  `SELECTED`+индекс/`PENDING`. При загрузке `loadOrDefault()` после присвоения состояния во всех исходах
+  выделяет активную основную роль (`state.selectMain(state.activeMainRole())`), поэтому на старте
+  выделен слот ↓ (`MAIN(BACKLIGHT)`), файл при этом не пишется; сам `SwatchSelection` по умолчанию `NONE`.
+- Подсветка палитры/назначения — неизменяемый снимок `HighlightState(paletteIndex, highlightedWindows)`
+  в `ColorPickerViewModel.highlight` (`NONE`, `ofPalette`, `ofWindows`, `merge`, `isPaletteHighlighted`,
+  `isWindowHighlighted`; валидация индекса ≥−1 и окон 1..44). Правила — Strategy-политики домена:
+  `PaletteHighlightPolicy` (первый пресет с тем же RGB, иначе −1; пустая палитра — −1, дубликаты — первый)
+  и `AssignmentHighlightPolicy` (`editsMainRole(BACKLIGHT)` → пусто, иначе все окна с тем же RGB);
+  `HighlightService` сворачивает цепочку в снимок при каждой пересборке VM. Вьюхи только применяют его:
+  `PaletteCard.showHighlight(idx)` ставит рамку свотчу, `AssignmentCard.update(vm)` — флаги плиток,
+  `ColorPickerFrame.render/syncCardWindows` передаёт его в основную и диалоговые карточки; `PaletteSwatch`
+  рисует ICE 2 px + белый кант 1 px. Клик 3D по окну при непустом списке → `SMALL`, знак → `MAIN(role)`,
+  корпус/стол/etc или окно при пустом списке → `MAIN(BACKLIGHT)`, фон → без изменений.
 - Контракт вью-пикера — публичный интерфейс `presentation.view.component.ColorPicker`
   (`component()`, `showColor(HsvColor)` без события, `setOnColorChanged(Listener)` с
   `Listener.colorChanged(AppColor, HsvColor)`, `selectedColor()`, `selectedHsv()`). Оба пикера —
@@ -239,13 +251,16 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 113 проверок: 22 доменная — включая `SpaceMouseSample`
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 115 проверок: 23 доменная — включая `HighlightState`/
+  `HighlightPolicy`/`PaletteHighlightPolicy`/`AssignmentHighlightPolicy`/`HighlightService`
+  (`testHighlightPolicies`: валидация, `merge`, палитра/назначение, цепочка сервиса) и старт `MAIN(BACKLIGHT)`
+  в `testServices`, `SpaceMouseSample`
   (зажим осей, маска кнопок), 15 данных — включая темы (каталог, обе темы, валидация/битые файлы,
   Preferences round-trip) и парсер `stand.bin` на фикстурах v1/v2 и настоящий
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  70 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
+  71 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
   `ThemeController` приоритет/отказы/пустые потоки, `ThemeRefresh` пиксели/HTML/тултипы/иконки, совместимость
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизация), общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
@@ -254,8 +269,8 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   hit-test знаков `nearbySignId`/`signPickRadius`), маппинг кнопок, направление
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
-  выбор запомненного экрана главного окна, адаптивное максимальное вписывание модели с диском r=360 мм в кадр по фактическому аспекту (fillDistance, поле 4% на сторону, изотропия, диск вписан по горизонтали на 490×466/792×847/490×900/1200×466 и HiDPI×2, модель растёт с кадром, постеры сохраняют аспектную подгонку), нативная MFC-подписка `WindowsResizeGuard` на `WM_GETMINMAXINFO` (аналог `OnGetMinMaxInfo`: штатный обработчик → `ptMinTrackSize = ceil(logical × DPI/96)`, WndProc восстанавливается в `WM_NCDESTROY`) и минимум панели отдельного окна 490×466 (внешнее окно по декорациям), столбец кнопок fallback при ширине кнопки <116 px (порог 388/387 таблиц для 3 кнопок), многоразмерный Windows ICO из AppIconFactory и jpackage app-image,
-  6 ArchitectureGuard; PASS 113/113). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  выбор запомненного экрана главного окна, крупный план 3D `StandCamera.fillDistance` (габарит + кольцо свечения r=200 мм + дуга полутени r=280 мм ±36°, поля 4%/8% снизу, диск r=360 мм уже не вписывается, изотропия, кадры 490×466/792×847/490×900/1200×466 и HiDPI×2, постеры сохраняют аспектную подгонку), выделение палитры/назначения из VM (`testControllerInitial` со стартом `MAIN(BACKLIGHT)`, `testAssignmentWindowSelection` — рамки по цвету редактируемого, `testPaletteHighlight` — ICE 2 px + кант свотча, `testDialogCardSync` — выделение в окнах карточек, `testControllerFields` — no-op HSV), нативная подписка `WindowsResizeGuard` subclass-based на `WM_GETMINMAXINFO` (`SetWindowSubclass`/`DefSubclassProc`/`RemoveWindowSubclass`, сначала штатный обработчик → `ptMinTrackSize = ceil(logical × DPI/96)`, kill-switch `-Dcolorpicker.resizeGuard=false`) и минимум панели отдельного окна 490×466 (внешнее окно по декорациям), столбец кнопок fallback при ширине кнопки <116 px (порог 388/387 таблиц для 3 кнопок), многоразмерный Windows ICO из AppIconFactory и jpackage app-image,
+  6 ArchitectureGuard; PASS 115/115). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -366,23 +381,32 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   Поток GL всегда continuous (`foregroundFPS` 60), кадр рисуется только при `rotating || dirty`
   (без `setContinuousRendering(false)`/`glfwWaitEvents` — сворачивание не может заморозить/закрыть
   движок, см. `BUG-T8-01`).
-- Клик по 3D (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 → слот `SMALL` (в резервном
-  цикле — `MAIN(BACKLIGHT)`), знаки id 46..49 → `MAIN(role)`; свечение нижней подсветки/щель/корпус/металл/
-  подложки/лента/стол (id 1, 50, 52..55, 60, 62, 63) → `MAIN(BACKLIGHT)` (основной цвет справа); фон
-  (id 0) и неизвестные id → `NONE` (фон снимает подсветку плитки без изменения выбора); во вращении клик
-  останавливает вращение. `StandSceneRenderer.pick` читает регион буфера id радиусом
+- Клик по 3D (`Pick` → `StandRenderViewState.clickTarget`): окна id 2..45 при непустом списке → слот
+  `SMALL` (слот цвета окна), при пустом списке окно → `MAIN(BACKLIGHT)`; знаки id 46..49 → `MAIN(role)`;
+  свечение нижней подсветки/щель/корпус/металл/подложки/лента/стол (id 1, 50, 52..55, 60, 62, 63) →
+  `MAIN(BACKLIGHT)` (основной цвет справа); фон (id 0) и неизвестные id → `NONE` (фон не меняет выбор и
+  подсветку); во вращении клик останавливает вращение. Рамки палитры и назначения пересчитывает
+  `HighlightService` из редактируемого цвета в VM: рамка пресета палитры с тем же RGB и рамки на всех
+  плитках окон с тем же RGB; при правке роли ↓ (и резерве пустого списка) плитки не подсвечиваются.
+  `StandSceneRenderer.pick` читает регион буфера id радиусом
   `StandRenderViewState.signPickRadius(w, h)` (8..24 px, ~min(w,h)/50) и вызывает `nearbySignId`: окна 2..45
   и центральный знак 46..49 приоритетны, иначе ближайший знак 46..49 в радиусе (заполняет дыры глифа и даёт
-  запас вокруг символа; при равном расстоянии — меньший id). Клик по окну дополнительно
-  подсвечивает плитку окна в «Назначении цветов окнам 1–44» (`StandDockHost.setOnPickId`
-  → `StandRenderViewState.windowNumber` → `AssignmentCard.selectWindow`); клик вне окна снимает подсветку.
-  Таблица поведения — в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
+  запас вокруг символа; при равном расстоянии — меньший id). Подписчиков `setOnPickId`/`onPickId` и
+  `AssignmentCard.selectWindow` больше нет: `StandDockHost.deliverPick` делает только
+  `select(controller, pick.target())`; подсветка плиток приходит из `ColorPickerViewModel.highlight`
+  (`HighlightState`, `AssignmentCard.update(vm)`/`PaletteCard.showHighlight(idx)` в основном окне и
+  диалоговых дубликатах). Таблица поведения — в плане `1798284094880-stand-vis-00-index.md`, раздел 2. Перетаскивание мышью в остановке:
   `StandRenderViewState.dragOrbit(dx, dy)` → `Orbit(−dx·0.5, dy·0.3)` применяется как `orbitScreen` позы
   `StandOrbitPose`: вправо тянет модель вправо (передняя грань +X уходит вправо на экране), влево — влево;
   ограничения широты нет — модель проходит полюс, вид снизу и переворот (`BUG-T8-02`). Двойной клик сбрасывает
   позу полностью к канонической (yaw 0°, pitch 15°, roll 0, зум 1, панорама 0); в остановке Shift+drag панорамирует
   (±80 мм), колесо меняет зум (0,45…2,5); авто-вращение идёт через `yawWorld` вокруг мировой оси Y.
-  `StandCamera.fitDistance` считается по описанной сфере габарита (не зависит от ракурса).
+  `StandCamera.fitDistance` считается по описанной сфере габарита (не зависит от ракурса) и остаётся для
+  постеров; GUI-вьюшка показывает крупный план через `StandCamera.fillDistance` (габарит + кольцо свечения
+  r=200 мм + дуга полутени-стола r=280 мм ±36° вокруг +X, поля 4% по бокам/сверху и 8% снизу под полосой
+  кнопок, диск r=360 мм по краям обрезается; константы `GLOW_MARGIN_MM=55`, `SHADOW_FRACTION=0.5`,
+  `SHADOW_ARC_DEG=36`, `SHADOW_ARC_STEPS=12`, `GLOW_RING_SAMPLES=96`, `VIEW_FILL_MARGIN=0.04`,
+  `VIEW_FILL_MARGIN_BOTTOM=0.08`).
 - Кинематографичный конвейер (T3): тень 2048², HDR-сцена (MSAA 4 до предела 5 Мп), слабый
   оптический bloom по яркости HDR (колено smoothstep 1,0..1,8, сила 0,015; без вычитания из вырезов
   и без цветного ореола на стенке), тонмаппинг, точная подстановка цвета вырезов. Материалы в
@@ -759,9 +783,49 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
 
 ## 13. Windows-доработка 29.12.2026: минимум окна, столбец кнопок, адаптивный масштаб, иконка
 
-- **Минимум окна.** Ширина контента `CELL_INSET+VIEW_MIN_WIDTH+HALF_GAP+TABLES_MIN_WIDTH+CELL_INSET = 18+490+14+330+18 = 870` (+ декорации 14 = окно 884); высота — по минимальному контенту colorPicker с колонкой кнопок (`floorH/visibleH/requiredContentH/requiredFullContentH/minContentH`); на реальном `colors.json` (4 цвета, таблицы 330) floorH=701, minContentH=750, окно **884×788**. `ColorPickerFrame`: таймеры минимума удалены; минимум удерживает нативная MFC-подписка `WindowsResizeGuard` на `WM_GETMINMAXINFO` через JNA: как `CWnd::OnGetMinMaxInfo`, сначала вызывается штатный обработчик окна, затем в `MINMAXINFO.ptMinTrackSize` пишется логический минимум в физических px монитора `ceil(logical × DPI/96)` (`GetDpiForWindow`), не уменьшая системный минимум; перехватываются только `WM_GETMINMAXINFO` и восстановление WndProc в `WM_NCDESTROY` (без `WM_SIZING`/`WM_WINDOWPOSCHANGING`/`WM_DPICHANGED`/`WM_EXITSIZEMOVE`/`SetWindowPos`), объект один на окно, логический `setMinimumSize` остаётся для Swing-клампа; holder-обёртка contentPane держит `rootPanel` не меньше контентного минимума (вьюшка не ниже 490×466 даже транзиентно); декорации считаются по holder/contentPane (14×38), а не по rootPanel; `componentResized` с неизменившимся логическим размером игнорируется (`lastFrameWidth/lastFrameHeight`). `StandDockHost`: та же подписка на окно визуализации, внешний минимум по фактическому зазору окна/contentPane → панель ровно 490×466 (окно 504×504 логических), логический минимум обновляется в `windowOpened`. Подробности и замеры — `docs/BUGS.md` (BUG-V-04, BUG-V-09).
+- **Минимум окна.** Ширина контента `CELL_INSET+VIEW_MIN_WIDTH+HALF_GAP+TABLES_MIN_WIDTH+CELL_INSET = 18+490+14+330+18 = 870` (+ декорации 14 = окно 884); высота — по минимальному контенту colorPicker с колонкой кнопок (`floorH/visibleH/requiredContentH/requiredFullContentH/minContentH`); на реальном `colors.json` (4 цвета, таблицы 330) floorH=701, minContentH=750, окно **884×788**. `ColorPickerFrame`: таймеры минимума удалены; минимум удерживает нативная MFC-подписка `WindowsResizeGuard` на `WM_GETMINMAXINFO` через JNA subclass-based: `comctl32` `SetWindowSubclass`/`DefSubclassProc`/`RemoveWindowSubclass` (имена с fallback на ординалы 410/413/412 при `UnsatisfiedLinkError`), порядок как в MFC — сначала `DefSubclassProc`, затем только для `WM_GETMINMAXINFO` — `ptMinTrackSize = ceil(logical × DPI/96)` (`GetDpiForWindow`), не уменьшая системный минимум; `WM_NCDESTROY` → `RemoveWindowSubclass` и `attached=false`; `detach()` вызывает `RemoveWindowSubclass` строго один раз; весь `attach()` в `try/catch Throwable` (сбой JNA → guard выключен, минимум остаётся на Swing `setMinimumSize` + holder); kill-switch `-Dcolorpicker.resizeGuard=false` читается в `private static final boolean ENABLED`. Объект один на окно, логический `setMinimumSize` остаётся для Swing-клампа; holder-обёртка contentPane держит `rootPanel` не меньше контентного минимума (вьюшка не ниже 490×466 даже транзиентно); декорации считаются по holder/contentPane (14×38), а не по rootPanel; `componentResized` с неизменившимся логическим размером игнорируется (`lastFrameWidth/lastFrameHeight`). `StandDockHost`: та же подписка на окно визуализации, внешний минимум по фактическому зазору окна/contentPane → панель ровно 490×466 (окно 504×504 логических), логический минимум обновляется в `windowOpened`. Подробности и замеры — `docs/BUGS.md` (BUG-V-04, BUG-V-09, BUG-H-01).
 - **Кнопки fallback.** `ColorPickerLayoutState.BUTTON_READABLE_MIN_WIDTH=116` px (самая длинная подпись «Назначение цветов» в шрифте 11 px 108 px + поля 8 px); при ширине кнопки ряда <116 — вертикальный столбец `GridLayout(n,1)` на всю внутреннюю ширину таблиц: 330/3 → 306×32, шрифт 10, `pagerHeight=16+3·32+2·8=128`, порог таблиц 388/387 (3 кнопки) и 264/263 (2 кнопки); ряд при полной ширине (792/3 → 250×26/9). `FallbackButtonsPanel` перестраивает ориентацию в `applyMetrics/rebuild`, `getPreferredSize/getMinimumSize` учитывают столбец, `isVertical()`. Высота окна и минимум учитывают столбец автоматически. Жалоба относилась к плашке fallback; `StandControlsBar` измерена — preferred 461≤490 px в обоих состояниях, кнопки и тултипы помещаются при вьюшке 490×466, адаптация полосы не требовалась.
-- **Масштаб модели.** `StandCamera.fillDistance(min,max,fovDeg,aspect)` — максимальное вписывание модели и синтетического стола-диска r=360 мм (`TABLE_RADIUS`, `TABLE_Y=-7.2`, общие со `StandOverlayMesh`) по фактическому аспекту кадра с полем `VIEW_FILL_MARGIN=0.04` на сторону по обеим осям; перспектива изотропна по X/Y, `viewProj` для ID-кликов тот же; `StandSceneRenderer.setViewFillEnabled(true)` (GUI), постеры остаются на `fitDistance`. Замеры: 490×466 диск W=450,8 (92% ширины) в поле x∈[19,6;470,4], сфера 269,9; 792×847 модель W=322,9/сфера 438,3/диск 728,6 (было 227,6/318,5/клиппинг диска на минимуме); 1200×466 широкий кадр диск W=646,9 и union y∈[18,6;319,2]; 980×932 сфера 539,8 = 2×269,9; WB/dark постеры 48/48 OK и White clip OK. Детали — BUG-V-05.
+- **Крупный план модели.** `StandCamera.fillDistance(min,max,fovDeg,aspect)` вписывает по фактическому аспекту 8 углов габарита, кольцо свечения r=200 мм на `TABLE_Y` (96 точек) и дугу полутени-стола r=280 мм ±36° вокруг +X (13 точек) с полем `VIEW_FILL_MARGIN=0.04` по бокам/сверху и `VIEW_FILL_MARGIN_BOTTOM=0.08` снизу под полосой кнопок; диск r=360 мм (`TABLE_RADIUS`, `TABLE_Y=-7.2`, общие со `StandOverlayMesh`) по бокам уже не помещается; перспектива изотропна по X/Y, `viewProj` для ID-кликов тот же; `StandSceneRenderer.setViewFillEnabled(true)` (GUI), постеры остаются на `fitDistance`. Замеры (`fillDistance`): 490×466 903,8; 792×847 912,8; 1200×466 903,8 (низ); 980×932/1584×1694 ×2; 490×900 1482,7 (бока кольца). Ожидания плана 968,5/1589 расходятся с фактическими >±1 при собственных пиксельных замерах плана (полу-тьма θ=0 на 0,92·h) — зафиксировано в BUG-H-03.
 - **Иконка Windows.** `tools/RenderIconIco.java` пишет `assets/app_icon.ico` из того же `AppIconFactory.createAppIcon(s)` (7 кадров 16,24,32,48,64,128 BMP DIB 32 bpp + 256 PNG; 256 попиксельно равен macOS `RenderIcon` icon_128x128@2x.png maxdiff=0). `windows/build-app.bat` собирает `jpackage --type app-image --icon assets\app_icon.ico` без консоли (модули java.base/java.desktop/java.prefs/java.logging/jdk.unsupported); `windows/build-dist.bat` копирует ICO и вызывает его; `run_colorPicker.bat --test` не изменён. Детали — BUG-V-07.
 - **Пустое серое окно FlatLaf.** `UiTheme` инициализировал семейства шрифтов через `GraphicsEnvironment` до `FlatLaf.setup()` на Windows HiDPI → окно оставалось серым #3C3F41 при исправном `printAll`; семейства вынесены в ленивый `UiTheme.Families` и определяются после setup. Детали — BUG-V-08.
 - **Проверки.** `cmd /c build.bat` → Built; `runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -jar color-picker.jar --test` → `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard); WB/dark постеры `Color check: 48/48 OK`, `White clip check: OK`; GUI-скриншоты и замеры в `C:\Users\HOME_PC\AppData\Local\Temp\kilo\fixcheck\` (01 старт 884×813, 03 старт из сохранённых 665×813→884×788, 04 после перетаскивания 884×788 со столбцом кнопок, 05 большое окно 1634×973 с рядом кнопок).
+
+## 14. Доработка 29.12.2026: выделение, крупный план, Alt+Tab
+
+- **Alt+Tab (BUG-H-01).** Матрица 2×2 (guard on/off × ассет есть/нет, 20 нажатий Alt+Tab скриптом
+  `%TEMP%\kilo\alttab\run_alttab.ps1`) краш не воспроизвела (вариант D): процесс жив во всех ячейках,
+  закрытие WM_CLOSE идёт Java-путём, код 0, `hs_err_pid*` нет, в Application Error новых записей нет.
+  Добавлен kill-switch `-Dcolorpicker.resizeGuard=false` (`ENABLED` static final) и диагностический
+  JUL-лог (удалён до коммита). Фикс `WindowsResizeGuard` — subclass-based `SetWindowSubclass`/
+  `DefSubclassProc`/`RemoveWindowSubclass` (порядок MFC, только `WM_GETMINMAXINFO` и `WM_NCDESTROY`,
+  volatile поля, `attach()` в try/catch Throwable); повторная проверка GUI 20 Alt+Tab — процесс жив,
+  `--out` не изменился.
+- **Старт ↓ и выделение (BUG-H-02).** `loadOrDefault()` выделяет активную основную роль
+  (`MAIN(BACKLIGHT)` на старте), `SwatchSelection` по умолчанию остаётся `NONE`; `onHsvSubmitted` —
+  no-op при совпадении округлённых HSV с показанными (BUG-H-04). Домен: `HighlightState`,
+  `HighlightPolicy` (+`Context`, `editsMainRole`), `PaletteHighlightPolicy`, `AssignmentHighlightPolicy`,
+  `HighlightService`; VM: компонент `highlight`; контроллер: новый ctor с сервисом и хелпер `standVm`
+  с `HighlightState.NONE`. Вьюхи: `PaletteSwatch.setSelected`/рамка ICE 2 px + белый кант, `PaletteCard.showHighlight`,
+  `AssignmentCard.update(vm)` без `selectWindow`/`selectedWindow`, `ColorPickerFrame.render/syncCardWindows`;
+  `StandDockHost` без `setOnPickId`/`onPickId`. Правило: рамка палитры — первый пресет с тем же RGB;
+  плитки — все окна с тем же RGB, кроме правки роли ↓ (тогда пусто); фон 3D не меняет выбор и подсветку.
+  Тесты: `testHighlightPolicies`, `testServices`, `testControllerInitial`, `testPaletteHighlight`,
+  `testAssignmentWindowSelection`, `testDialogCardSync`, `testControllerFields`; 115 тестов.
+- **Крупный план 3D (BUG-H-03).** `StandCamera`: константы `GLOW_MARGIN_MM=55`, `SHADOW_FRACTION=0.5`,
+  `SHADOW_ARC_DEG=36`, `SHADOW_ARC_STEPS=12`, `GLOW_RING_SAMPLES=96`, `VIEW_FILL_MARGIN=0.04`,
+  `VIEW_FILL_MARGIN_BOTTOM=0.08`; `glowRadius`=200, `shadowRadius`=280, `fillSamples` = 8 углов + 96 кольцо +
+  13 дуга; `fillFits` с нижним полем 8%. Фактические дистанции: 490×466 — 903,8 (низ), 792×847 — 912,8
+  (бока дуги), 1200×466 — 903,8 (низ), 980×932/1584×1694 ×2, 490×900 — 1482,7 (бока кольца; max|x|=0,92·w/2);
+  ожидания плана 968,5/1589 расходятся >±1, при этом собственные пиксельные ожидания плана (верх модели 138,
+  низ 357, кольцо 383, полу-тьма θ=0 y=429=0,92·466) совпадают с фактической реализацией. Диск r=360 мм по
+  краям обрезается, полу-тьма θ=0 на 0,92·h для кадров с низом; постеры не изменились (WB/dark 48/48 OK,
+  White clip OK).
+- **GUI-смоук (скриншоты `%TEMP%\kilo\fixcheck\h_*.png`).** Старт: рамка ↓ в списке, рамка пресета ↓ в
+  палитре, плитки без рамок, вьюшка крупная (модель, свечение снизу, полстола над полосой кнопок). Клик ∞ →
+  рамки всех 44 плиток; клик ↓ → рамки плиток сняты, рамка пресета осталась; палитра → цвет ↓ и рамка пресета;
+  «Добавить в список» и клик слота списка → рамки всех окон цвета и пресета; сжатие до 1326×1182 физ.
+  (884×788 лог.) — выделение сохранено, открыты окна «Палитра проекта» и «Назначение цветов окон 1–44» —
+  рамки в них те же; клик ↓ → в диалоге рамки сняты, рамка палитры осталась; клик по окну 3D при непустом
+  списке → рамки всех окон цвета; клик по фону → выделение без изменений; HEX `#123456` → рамка палитры
+  исчезла (цвет вне палитры); 20 Alt+Tab → процесс жив и отвечает, `--out` не изменился; закрытие WM_CLOSE —
+  выход без зависаний.

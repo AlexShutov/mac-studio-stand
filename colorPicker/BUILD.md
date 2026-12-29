@@ -101,7 +101,7 @@ macOS / Linux (из `colorPicker/`):
 ./build.sh                          # обёртка: ./mvnw -q -DskipTests package → Built: .../color-picker.jar
 ./mvnw -DskipTests package          # прямая сборка Maven
 ./mvnw -o -q -DskipTests package    # офлайн-сборка после прогрева кэша ~/.m2
-./run_colorPicker.sh --test         # SELF-TEST RESULT: PASS (113/113 tests)
+./run_colorPicker.sh --test         # SELF-TEST RESULT: PASS (115/115 tests)
 ```
 
 Windows (из папки `colorPicker`):
@@ -160,10 +160,10 @@ cmd /c build.bat                    # обёртка: mvnw.cmd -q -DskipTests pa
 
 ```sh
 ./build.sh                                 # → Built: .../color-picker.jar
-./run_colorPicker.sh --test                # → SELF-TEST RESULT: PASS (113/113 tests)
+./run_colorPicker.sh --test                # → SELF-TEST RESULT: PASS (115/115 tests)
 ```
 
-`--test` на jar: `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 65 Presentation,
+`--test` на jar: `SELF-TEST RESULT: PASS (115/115 tests)` (23 Domain, 15 Data, 71 Presentation,
 6 ArchitectureGuard). Темы: `./run_colorPicker.sh --theme dark` (или без флага — `wildberries`),
 постеры `--stand-poster ... --report ...` → `Color check: 48/48 OK`, `White clip check: OK`.
 
@@ -253,7 +253,7 @@ cmd /c build.bat
 .\runtime\bin\java.exe -jar "color-picker.jar" --out "$env:TEMP\kilo\cp_smoke\smoke.json"
 ```
 
-Ожидается: сборка без ошибок (`Built: .../color-picker.jar`), `SELF-TEST RESULT: PASS (113/113 tests)`,
+Ожидается: сборка без ошибок (`Built: .../color-picker.jar`), `SELF-TEST RESULT: PASS (115/115 tests)`,
 запуск окна без визуальных и поведенческих регрессий, отсутствие исключений в stderr.
 Тестовый процесс закрывается после проверки.
 
@@ -283,4 +283,4 @@ cmd /c build.bat
   (без `--win-console`; модули java.base/java.desktop/java.prefs/java.logging/jdk.unsupported).
 - `windows\build-dist.bat` копирует jar/runtime/ICO и вызывает `build-app.bat`; `run_colorPicker.bat --test`
   остаётся прежним (`.\runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -jar color-picker.jar --test`
-  → `SELF-TEST RESULT: PASS (113/113 tests)`).
+  → `SELF-TEST RESULT: PASS (115/115 tests)`).

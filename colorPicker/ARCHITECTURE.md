@@ -62,6 +62,7 @@ src/ru/macstudio/colorpicker/
       ColorState.java                    # агрегат: EnumMap 5 основных цветов по ролям + активная роль + selected + выделение (NONE/MAIN(role)/SMALL/NEW) + pending
       SwatchSelection.java               # role-aware взаимоисключающее выделение свотчей (MAIN(role)/SMALL/NEW/NONE)
       Assignment.java                    # нумерация 44 окон и циклическое назначение
+      HighlightState.java                # неизменяемый снимок выделения: индекс пресета палитры (-1 нет) + отсортированные окна 1..44
       HsvColor.java                      # HSV-значение и чистая конвертация HSV <-> RGB
       HslColor.java                      # чистая HSL↔RGB и HSL↔HSV-математика hex-сетки (без Swing/IO)
       ThemeModel.java                    # неизменяемая тема: id, displayName, упорядоченная Map свойств
@@ -69,7 +70,12 @@ src/ru/macstudio/colorpicker/
     service/
       PaletteService.java                # распознавание RGB/HEX с учётом палитры (через порт)
       AssignmentService.java             # расчёт назначения по состоянию (делегат Assignment)
-      ColorSelectionService.java         # use-case'ы состояния: загрузка, selectMain(role), setMainColor(role,...), правка MAIN(role)/SELECTED/PENDING,
+      HighlightPolicy.java               # Strategy подсветки: HighlightState highlight(Context editedColor/state/palette/assignment), editsMainRole(role)
+      PaletteHighlightPolicy.java        # рамка палитры: первый пресет с RGB редактируемого цвета, иначе -1
+      AssignmentHighlightPolicy.java     # рамки плиток окон с тем же RGB; при правке роли ↓ — пусто
+      HighlightService.java              # цепочка политик [PaletteHighlightPolicy, AssignmentHighlightPolicy], свёртка merge в HighlightState
+      ColorSelectionService.java         # use-case'ы состояния: загрузка (loadOrDefault сразу выделяет активную основную роль ↓),
+                                         # selectMain(role), setMainColor(role,...), правка MAIN(role)/SELECTED/PENDING,
                                          # добавление цвета активной роли, перемещение/удаление/очистка/сохранение + begin/clear/commit pending
     port/
       ColorStateRepository.java          # загрузка/сохранение состояния
@@ -215,7 +221,10 @@ B — Wildberries, C — Лазурные оттенки, D — Весенние
   разрешёнными дублями, перемещение меняет порядок и ведёт выделение за элементом, удаление
   выделенного сбрасывает выделение (без авто-выделения соседа), очистка сбрасывает маленькое
   выделение и сохраняет выделение основной роли, правка роли не меняет ни список, ни остальные роли,
-  ни выделение. По умолчанию и при загрузке выделение — `NONE`, активная роль — `BACKLIGHT`.
+  ни выделение. Класс `SwatchSelection` по умолчанию — `NONE`; при загрузке `loadOrDefault()` после
+  присвоения состояния во всех исходах (загружено/нет файла/ошибка) вызывает `selectMain(activeMainRole())`,
+  поэтому на старте выделена активная основная роль (`MAIN(BACKLIGHT)`, слот ↓), активная роль — `BACKLIGHT`;
+  файл при этом не пишется.
   `beginNewSlot()` выбирает `NEW` и берёт начальный pending-цвет от предыдущего элемента
   последовательности: последний выбранный цвет, а если список пуст — цвет активной основной роли
   (по умолчанию `BACKLIGHT`); правка pending меняет только его; `commitPending()` добавляет
@@ -271,7 +280,14 @@ ColorPickerFrame ◀────────────── render(viewModel)
   (`editedColor`), список цветов, признак `mainSelected`, индекс выделения `SMALL`
   (`selectedSmallIndex`), `newSlotSelected` и `pendingColor` (только для `NEW`), признак резервного
   режима, длина цикла, назначение по 44 окнам, пресеты палитры, описание пути сохранения,
-  доступность кнопки очистки, `editingMain()` (правка меняет основной слот роли). Оба пикера и поля
+  доступность кнопки очистки, `editingMain()` (правка меняет основной слот роли) и последний компонент
+  `highlight` (`HighlightState`, null → `NONE`): индекс пресета палитры с тем же RGB и отсортированные
+  окна 1..44 с тем же RGB. Снимок собирает `HighlightService.state(new Context(editedColor, state,
+  paletteService.all(), entries))` при каждой пересборке VM; `PaletteCard.showHighlight` ставит рамку
+  нужному свотчу, `AssignmentCard.update(vm)` — `WindowTile.setSelected` каждой плитке, диалоговые
+  дубликаты получают то же состояние в `syncCardWindows`. Компоненты карточек выделение не хранят
+  как источник истины (только флаги отрисовки), клик по окну 3D больше не шлёт id подписчику —
+  `StandDockHost.deliverPick` делает только `select(controller, pick.target())`. Оба пикера и поля
   показывают `editedColor` и один и тот же `hsv`, а правка меняет только выбранный слот через
   `ColorSelectionService.editSelectedSlot`.
 - **Контракт пикера `ColorPicker`** (`presentation.view.component.ColorPicker`): `component()`,
@@ -495,12 +511,13 @@ NORTH с удалением из старого родителя (`buildDockedTr
   `StandDockHost.deliverPick` сначала делает выбор цвета: `ColorPickerController.onMainSwatchClicked(role)` для
   знаков 46..49, свечения/щели/корпуса/металла/подложек/ленты/стола (id 1/50/52..55/60/62/63 → `MAIN(BACKLIGHT)`)
   и окон резервного цикла, или `ColorPickerController.onSelectedSwatchClicked(colorIndex)` (окна цикла) — цвет
-  становится выбранным слотом для правки, — затем сообщает исходный id подписчику `setOnPickId`. В `ColorPickerFrame`
-  подписка оформляется после построения колонки таблиц:
-  `id → assignmentCard.selectWindow(StandRenderViewState.windowNumber(id))` (окно 2..45 → плитка 1..44, иначе −1).
-  `AssignmentCard.selectWindow` обновляет флаги плиток и прокручивает `tile.scrollRectToVisible(tile.getBounds())`
-  к выбранной; выбор хранится по номеру окна в `AssignmentCard` и переживает смену цикла и цветов. Фон (id 0) —
-  `NONE`: выбор цвета не меняет и снимает подсветку плитки; клик по свечению/щели/корпусу/металлу/подложкам/ленте/столу
+  становится выбранным слотом для правки; подписчика `onPickId`/`setOnPickId` больше нет — `StandDockHost.deliverPick`
+  делает только `select(controller, pick.target())` (`clickTarget` для фона — без изменений выбора и подсветки).
+  Рамки палитры и назначения пересчитываются из нового `ColorPickerViewModel.highlight` (`HighlightService`):
+  окно 2..45 при непустом списке → `SMALL(слот цвета окна)`, знак → `MAIN(role)`, корпус/стол/щель/лента/
+  подложки или окно при пустом списке → `MAIN(BACKLIGHT)`; при правке ↓ плитки не подсвечиваются, при
+  других ролях/слотах — все окна с RGB редактируемого цвета. Фон (id 0) —
+  `NONE`: выбор цвета и подсветка не меняются; клик по свечению/щели/корпусу/металлу/подложкам/ленте/столу
   выбирает `MAIN(BACKLIGHT)`. Клик при вращении останавливает вращение.
 - Состояния вращения: `AUTO` (авто-вращение 9°/с, `StandRotationState.rotating=true`, направление `clockwise`)
   и `STOPPED` (остановка, `rotating=false`: кадр рисуется только по флагу `dirty` — шаг кнопкой, правка цвета,
@@ -514,7 +531,12 @@ NORTH с удалением из старого родителя (`buildDockedTr
   через полюс, вид снизу и переворот. `orbitScreen` вращает вокруг осей экрана, `roll` — вокруг взгляда,
   `yawWorld` — авто-вращение вокруг мировой оси Y, `reset` возвращает канонический вид (yaw 0°, pitch 15°,
   roll 0, зум 1, панорама 0). `StandCamera.fitDistance` считается по описанной сфере габарита и не зависит от
-  ракурса (модель не «дышит»); `eye`/`viewProj` берут «вверх» из позы. `StandRotationState` остаётся
+  ракурса (модель не «дышит») и остаётся для постеров; GUI-вьюшка использует крупный план
+  `StandCamera.fillDistance(min,max,fovDeg,aspect)` — вписывает 8 углов габарита, кольцо свечения r=200 мм
+  на `TABLE_Y` (96 точек) и дугу полутени-стола r=280 мм ±36° вокруг +X (13 точек) с полем 4% по бокам и
+  сверху и 8% снизу под полосой кнопок (`GLOW_MARGIN_MM=55`, `SHADOW_FRACTION=0.5`, `SHADOW_ARC_DEG=36`,
+  `SHADOW_ARC_STEPS=12`, `GLOW_RING_SAMPLES=96`, `VIEW_FILL_MARGIN=0.04`, `VIEW_FILL_MARGIN_BOTTOM=0.08`);
+  диск r=360 мм по краям уже не помещается. `eye`/`viewProj` берут «вверх» из позы. `StandRotationState` остаётся
   приблизительной сводкой (`rotating`, `clockwise`, yaw, pitch) для кнопок и статуса.
 - Перетаскивание мышью: `StandRenderViewState.dragOrbit(dx, dy)` даёт `Orbit(−dx·0.5, dy·0.3)`, движок
   применяет его как `orbitScreen(dYawDeg, dPitchDeg)`: при движении вправо модель следует за курсором
@@ -652,8 +674,10 @@ NORTH с удалением из старого родителя (`buildDockedTr
   на 792 (`PaletteCard` 10 колонок × 3 ряда ~187 px, не 236); `DO_NOTHING_ON_CLOSE` скрывает окно без
   `dispose`, крестик/повторное нажатие/программное закрытие идут через `setOpen(boolean)` с колбэком
   активности; `dispose` вызывается при закрытии главного окна. `ColorPickerFrame.syncCardWindows`
-  синхронизирует дубликаты (цвет/HSV, палитра → `onPaletteColorPicked`, назначение 44 плиток; клик 3D
-  подсвечивает окно в основной и диалоговой карточке).
+  синхронизирует дубликаты (цвет/HSV, палитра → `onPaletteColorPicked`, назначение 44 плиток и
+  `showHighlight(vm.highlight().paletteIndex())`/`update(vm)` для рамок палитры и назначения — выделение
+  живёт в VM и приходит в карточки и их окна одинаково при ресайзе, скрытии и открытии кнопками;
+  `selectWindow`/`selectedWindow` из `AssignmentCard` удалены).
 - Главное окно: `DockedColumnsLayout` вместо GridLayout (ячейки из политики, preferred 1634, минимум 870),
   `StandRenderPanel.MIN_WIDTH=490`, `MIN_HEIGHT=466` (заменяют `MIN_SIDE=189`; минимум отдельного окна
   визуализации также 490×466), визуализация/таблицы/статус прежние; `ColorPickerFrame` применяет
@@ -662,18 +686,17 @@ NORTH с удалением из старого родителя (`buildDockedTr
   `requiredContentH`, без роста на старте/ресайзе; старт восстанавливает сохранённые сжатые границы с
   адаптивным минимумом по фактической ширине; dock↔undock сохраняет фактический размер docked в
   `dockedWindowBounds`; старый `enforceMinimumSizeFromLayout` удалён).
-- **Фиксированный пиксельный масштаб 3D (29.12.2026).** Измеренный у пользователя пристыкованный
-  кадр вьюшки 490×466 принят опорным: `StandCamera.fixedScaleDistance(min,max,fovDeg,height,490,466)`
-  = `fitDistance(min,max,fovDeg, 490.0/466.0) × height/466`. `StandSceneRenderer` при вызове
-  `setViewScaleReference(490,466)` (движок GUI `StandRenderEngine(..., fixedViewScale=true)` из
-  `StandRenderPanel`) в `render` использует фактический `aspect=w/h` в перспективе, но дистанцию от
-  опорного кадра; `distance=max(baseDistance*zoomFactor, sphere*1.05)`. Пиксельный масштаб модели
-  постоянен и изотропен (диаметр описанной сферы ≈318,5 px на любом кадре ≥490×466; 490×466 при zoom=1
-  совпадает с прежним baseline), больший кадр показывает больше пространства вокруг; тот же
-  `viewProj` идёт в ID-проход, поэтому клики `bufferX/bufferY` без смещения. Постерный движок
-  создаётся с `fixedViewScale=false` и сохраняет прежнюю аспектную подгонку (1210×250: WB/dark
-  48/48 OK, White clip OK). Проверка `PresentationSelfTest.testStandFixedPixelScale` сравнивает
-  490×466, 792×847, 490×900, 1200×466 и HiDPI×2 (980×932, 1584×1694), zoom 0,5 и базовую дистанцию.
+- **Крупный план 3D (29.12.2026).** `StandCamera.fillDistance` при вызове
+  `StandSceneRenderer.setViewFillEnabled(true)` (движок GUI `StandRenderEngine(..., fixedViewScale=true)`
+  из `StandRenderPanel`) вписывает по фактическому `aspect=w/h` 8 углов габарита, кольцо свечения
+  r=200 мм на `TABLE_Y` (96 точек) и дугу полутени r=280 мм ±36° вокруг +X (13 точек) с полем 4% по
+  бокам/сверху и 8% снизу под полосой кнопок; `distance=max(base·zoomFactor, sphere·1.05)`. Диск r=360 мм
+  по краям обрезается (боковые точки ±90° вне кадра), перспектива изотропна, тот же `viewProj` идёт в
+  ID-проход. Постерный движок создаётся с `fixedViewScale=false` и сохраняет прежнюю аспектную подгонку
+  по описанной сфере (`fitDistance`; 1210×250: WB/dark 48/48 OK, White clip OK). Проверка
+  `PresentationSelfTest.testStandAdaptiveFillScale` («stand: close-up fill keeps model corners, glow ring
+  and half-shadow arc inside frame, disk no longer fits, isotropic») проверяет 490×466, 792×847, 490×900,
+  1200×466, HiDPI×2 (980×932, 1584×1694), zoom 0,5, поля, замеры дистанций и неизменность постерной подгонки.
 
 ## 11. Темы UI + 3D (блок B, 29.12.2026)
 
