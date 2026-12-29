@@ -813,7 +813,9 @@ public final class DomainSelfTest extends TestSuite {
         check(!absent.loadedExisting(), "missing file -> not loaded");
         eq(null, absent.errorMessage(), "missing file -> no error");
         eq(a1, service.state().getMainColor(), "default main A1");
-        eq(SwatchSelection.Kind.NONE, service.state().selectionKind(), "default selection none");
+        eq(SwatchSelection.Kind.MAIN, service.state().selectionKind(), "default selection MAIN BACKLIGHT at start");
+        check(service.state().isMainSelected(MainColorRole.BACKLIGHT), "default BACKLIGHT MAIN selected at start");
+        eq(MainColorRole.BACKLIGHT, service.state().selectedMainRole(), "default selected role BACKLIGHT");
 
         ColorState preloaded = new ColorState(b1);
         preloaded.addSelected(a1);
@@ -823,7 +825,8 @@ public final class DomainSelfTest extends TestSuite {
         check(loaded.loadedExisting(), "existing state loaded");
         eq(b1, service.state().getMainColor(), "loaded main B1");
         eq(List.of(a1, b2), service.state().getSelectedColors(), "loaded selected");
-        eq(SwatchSelection.Kind.NONE, service.state().selectionKind(), "loaded selection none");
+        eq(SwatchSelection.Kind.MAIN, service.state().selectionKind(), "loaded selection MAIN BACKLIGHT at start");
+        check(service.state().isMainSelected(MainColorRole.BACKLIGHT), "loaded BACKLIGHT MAIN selected at start");
 
         repo.loadError = "boom";
         ColorSelectionService.LoadResult failed = service.loadOrDefault();
@@ -831,6 +834,7 @@ public final class DomainSelfTest extends TestSuite {
         check(failed.errorMessage().contains("Не удалось прочитать") && failed.errorMessage().contains("boom"),
                 "load error message: " + failed.errorMessage());
         eq(a1, service.state().getMainColor(), "load error -> default main");
+        check(service.state().isMainSelected(MainColorRole.BACKLIGHT), "load error -> BACKLIGHT MAIN selected at start");
         repo.loadError = null;
 
         repo.loaded = null;

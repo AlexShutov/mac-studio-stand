@@ -4,6 +4,7 @@ package ru.macstudio.colorpicker.domain.model;
  * Взаимоисключающее выделение свотчей: основной слот одной из ролей {@link MainColorRole},
  * один из списка выбранных цветов, новый цвет в последнем пустом слоте (NEW, pending) или
  * ничего. По умолчанию выделения нет; действия со списком не создают его самовольно.
+ * Сервис загрузки после старта выделяет активную основную роль (по умолчанию BACKLIGHT).
  */
 public final class SwatchSelection {
     public enum Kind { NONE, MAIN, SMALL, NEW }

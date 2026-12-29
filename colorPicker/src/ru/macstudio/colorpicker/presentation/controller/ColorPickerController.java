@@ -237,6 +237,10 @@ public final class ColorPickerController {
         int h = ColorInputParser.readClamped(hText, fallbackH, 0, 360);
         int s = ColorInputParser.readClamped(sText, fallbackS, 0, 100);
         int v = ColorInputParser.readClamped(vText, fallbackV, 0, 100);
+        if (h == Math.round(hsv.hue()) && s == Math.round(hsv.saturation() * 100f)
+                && v == Math.round(hsv.value() * 100f)) {
+            return;
+        }
         HsvColor entered = new HsvColor(h, s / 100f, v / 100f);
         int[] rgb = HsvColor.hsvToRgb(h, s / 100f, v / 100f);
         hsv = entered;

@@ -163,7 +163,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("ColorPickerCard: responsive width (hex fixed, rect stretches, east fixed), unified controller state", this::testPickerCardUnifiedState);
         test("HSB/HSV <-> RGB conversion, primaries, round-trip, hue preservation", this::testHsvConversionAndHuePreservation);
         test("input helpers: ColorInputParser clamp/fallback and RussianPlural", this::testInputHelpers);
-        test("controller: initial view-model, statuses and no auto-selection", this::testControllerInitial);
+        test("controller: initial view-model, statuses and BACKLIGHT MAIN selected at start", this::testControllerInitial);
         test("controller: palette click edits current selected slot (ColorPicker contract), keeps selection, persists", this::testControllerPaletteClick);
         test("controller: main/small clicks select edit target, mutually exclusive, no write on click", this::testControllerSwatchClicks);
         test("controller: picker edit changes selected slot only, preserves HSV, persists on change", this::testControllerPickerEdit);
@@ -640,7 +640,8 @@ public final class PresentationSelfTest extends TestSuite {
             for (MainColorRole role : MainColorRole.values()) {
                 ColorSlot slot = main.slotFor(role);
                 check(slot.getColor().sameRgb(PALETTE_SERVICE.all().get(6)), "role slot shows state color " + role.code());
-                check(!slot.isSelected(), "no role outline initially " + role.code());
+                eq(role == MainColorRole.BACKLIGHT, slot.isSelected(),
+                        "initial outline only BACKLIGHT " + role.code());
             }
             h.controller.onMainSwatchClicked(MainColorRole.LAPLACIAN);
             h.controller.onPickerColorChanged(AppColor.rgb(17, 34, 51), 210f, 60f, 80f);
@@ -4121,12 +4122,15 @@ public final class PresentationSelfTest extends TestSuite {
                 eq(PALETTE_SERVICE.all().get(0), view.color(), "default role color A1 " + view.role().code());
                 eq(view.role().glyph(), view.glyph(), "role view glyph " + view.role().code());
                 eq(view.role().title(), view.title(), "role view title " + view.role().code());
-                check(!view.selected(), "role not selected at start " + view.role().code());
+                eq(view.role() == MainColorRole.BACKLIGHT, view.selected(),
+                        "only BACKLIGHT role selected at start " + view.role().code());
             }
             eq(MainColorRole.BACKLIGHT, vm.activeMainRole(), "active main role BACKLIGHT at start");
             check(vm.editingMain(), "initial edit target is active main role");
             check(vm.selectedColors().isEmpty(), "selected empty");
-            check(!vm.mainSelected(), "main not selected at start");
+            check(vm.mainSelected(), "BACKLIGHT MAIN selected at start");
+            check(vm.mainRoleSelected(MainColorRole.BACKLIGHT), "vm BACKLIGHT role flag true at start");
+            check(!vm.mainRoleSelected(MainColorRole.INFINITY), "vm INFINITY role flag false at start");
             eq(-1, vm.selectedSmallIndex(), "small index none at start");
             eq(24, vm.paletteColors().size(), "vm has 24 palette presets");
             eq(44, vm.assignment().size(), "vm has hidden assignment 44 windows");
@@ -4152,7 +4156,9 @@ public final class PresentationSelfTest extends TestSuite {
                 eq(PALETTE_SERVICE.all().get(6), view.color(), "loaded role B1 " + view.role().code());
             }
             eq(2, vm.selectedColors().size(), "loaded selected 2");
-            check(!vm.mainSelected(), "existing file: no auto selection");
+            check(vm.mainSelected(), "existing file: BACKLIGHT MAIN selected at start");
+            check(vm.mainRoleSelected(MainColorRole.BACKLIGHT), "existing file: BACKLIGHT role flag true");
+            check(!vm.mainRoleSelected(MainColorRole.LAPLACIAN), "existing file: other role flags false");
             eq(-1, vm.selectedSmallIndex(), "existing file: no auto small selection");
             eq(StatusMessage.Level.INFO, existing.view.lastStatus.level(), "loaded status info");
             check(existing.view.lastStatus.text().contains("Загружено при старте: " + existing.repo.locationDescription()),
@@ -4373,6 +4379,17 @@ public final class PresentationSelfTest extends TestSuite {
             float hueB2 = h.controller.viewModel().hsv().hue();
             float expectedHue = HsvColor.rgbToHsv(203, 17, 171)[0];
             check(Math.abs(hueB2 - expectedHue) < 0.01f, "HSV updated from palette color: " + hueB2);
+
+            int savesBeforeNoop = h.repo.saves;
+            float satBeforeNoop = h.controller.viewModel().hsv().saturation();
+            float valBeforeNoop = h.controller.viewModel().hsv().value();
+            h.controller.onHsvSubmitted("310", "92", "80");
+            ColorPickerViewModel noopVm = h.controller.viewModel();
+            eq("B2", noopVm.editedColor().code, "HSV no-op keeps edited color B2");
+            eq(savesBeforeNoop, h.repo.saves, "HSV no-op does not persist");
+            eq(hueB2, noopVm.hsv().hue(), "HSV no-op keeps hue");
+            eq(satBeforeNoop, noopVm.hsv().saturation(), "HSV no-op keeps saturation");
+            eq(valBeforeNoop, noopVm.hsv().value(), "HSV no-op keeps value");
 
             h.controller.onRgbSubmitted("300", "-5", "abc");
             ColorPickerViewModel vm = h.controller.viewModel();
