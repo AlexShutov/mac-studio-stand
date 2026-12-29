@@ -12,14 +12,19 @@ import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.HighlightState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.SpaceMouseSample;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
+import ru.macstudio.colorpicker.domain.service.AssignmentHighlightPolicy;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
+import ru.macstudio.colorpicker.domain.service.HighlightPolicy;
+import ru.macstudio.colorpicker.domain.service.HighlightService;
+import ru.macstudio.colorpicker.domain.service.PaletteHighlightPolicy;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Проверки доменного слоя: палитра/цвета, циклы, состояние и выделение, сервисы. */
@@ -53,6 +58,7 @@ public final class DomainSelfTest extends TestSuite {
         test("pending initial: last selected, else active main role color (BACKLIGHT by default)", this::testPendingInitialActiveRole);
         test("service roles: selectMain(role), SlotEdit MAIN(role), per-role setMainColor, add active role", this::testServiceRoles);
         test("spacemouse sample: immutable, axes clamped to [-1,1], non-finite -> 0, buttons mask 2 bits", this::testSpaceMouseSample);
+        test("highlight: HighlightState value object, palette/assignment policies, service merge", this::testHighlightPolicies);
     }
 
     private void testPalette() {
@@ -1212,6 +1218,168 @@ public final class DomainSelfTest extends TestSuite {
         check(service.editTargetColor().sameRgb(c1), "pending edit target uses active role color");
         check(service.state().getMainColor(MainColorRole.BACKLIGHT).sameRgb(c1),
                 "pending initial does not depend on BACKLIGHT when active role differs");
+    }
+
+    private void testHighlightPolicies() {
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        AppColor b1 = PALETTE_SERVICE.all().get(6);
+        AppColor b2 = PALETTE_SERVICE.all().get(7);
+        AppColor custom = AppColor.rgb(17, 34, 51);
+
+        expectIae(() -> new HighlightState(-2, List.of()), "palette index -2 rejected");
+        expectIae(() -> new HighlightState(-1, List.of(0)), "window 0 rejected");
+        expectIae(() -> new HighlightState(-1, List.of(45)), "window 45 rejected");
+        check(new HighlightState(-1, List.of(1, 44)).highlightedWindows().size() == 2,
+                "windows 1 and 44 accepted");
+
+        eq(-1, HighlightState.NONE.paletteIndex(), "NONE palette index");
+        check(HighlightState.NONE.highlightedWindows().isEmpty(), "NONE has no windows");
+        check(!HighlightState.NONE.isPaletteHighlighted(), "NONE palette flag");
+        check(!HighlightState.NONE.isWindowHighlighted(1), "NONE window flag");
+        HighlightState windows = HighlightState.ofWindows(List.of(3, 1, 3));
+        eq(List.of(1, 3), windows.highlightedWindows(), "ofWindows sorts and deduplicates");
+        check(!windows.isPaletteHighlighted(), "ofWindows has no palette");
+        check(windows.isWindowHighlighted(3), "ofWindows window flag");
+        eq(5, HighlightState.ofPalette(5).paletteIndex(), "ofPalette index");
+        check(HighlightState.ofPalette(5).isPaletteHighlighted(), "ofPalette flag");
+        check(HighlightState.ofPalette(-1).highlightedWindows().isEmpty(), "ofPalette(-1) no windows");
+        HighlightState merged = HighlightState.ofPalette(2).merge(HighlightState.ofWindows(List.of(5, 2, 5)));
+        eq(2, merged.paletteIndex(), "merge keeps non-negative palette index");
+        eq(List.of(2, 5), merged.highlightedWindows(), "merge sorts union of windows");
+        eq(3, HighlightState.ofPalette(-1).merge(HighlightState.ofPalette(3)).paletteIndex(),
+                "merge takes palette index from the right when left has none");
+        eq(2, HighlightState.ofPalette(2).merge(HighlightState.ofPalette(3)).paletteIndex(),
+                "merge keeps the first palette index");
+        eq(List.of(1, 4), HighlightState.ofWindows(List.of(4)).merge(
+                HighlightState.ofWindows(List.of(1, 4))).highlightedWindows(), "merge window union");
+
+        PaletteHighlightPolicy palettePolicy = new PaletteHighlightPolicy();
+        AssignmentHighlightPolicy assignmentPolicy = new AssignmentHighlightPolicy();
+        ColorState contextState = new ColorState(a1);
+        List<Assignment.Entry> noAssignment = List.of();
+
+        HighlightPolicy.Context presetCtx = new HighlightPolicy.Context(a1, contextState,
+                PALETTE_SERVICE.all(), noAssignment);
+        eq(0, palettePolicy.highlight(presetCtx).paletteIndex(), "palette preset A1 index 0");
+        HighlightPolicy.Context secondCtx = new HighlightPolicy.Context(b2, contextState,
+                PALETTE_SERVICE.all(), noAssignment);
+        eq(7, palettePolicy.highlight(secondCtx).paletteIndex(), "palette preset B2 index 7");
+        HighlightPolicy.Context customCtx = new HighlightPolicy.Context(custom, contextState,
+                PALETTE_SERVICE.all(), noAssignment);
+        HighlightState customState = palettePolicy.highlight(customCtx);
+        eq(-1, customState.paletteIndex(), "custom color outside palette no frame");
+        check(!customState.isPaletteHighlighted(), "custom color palette flag false");
+        HighlightPolicy.Context emptyPaletteCtx = new HighlightPolicy.Context(a1, contextState,
+                List.of(), noAssignment);
+        eq(-1, palettePolicy.highlight(emptyPaletteCtx).paletteIndex(), "empty palette index -1");
+        HighlightPolicy.Context duplicateCtx = new HighlightPolicy.Context(b2, contextState,
+                List.of(b1, b2, b2), noAssignment);
+        eq(1, palettePolicy.highlight(duplicateCtx).paletteIndex(), "duplicate preset picks first index");
+        HighlightPolicy.Context duplicateFirstCtx = new HighlightPolicy.Context(b2, contextState,
+                List.of(b2, b1, b2), noAssignment);
+        eq(0, palettePolicy.highlight(duplicateFirstCtx).paletteIndex(), "duplicate at first index stays first");
+
+        List<AppColor> cycle = List.of(a1, b2, b2);
+        List<Assignment.Entry> assignment = Assignment.assign(cycle, a1);
+        ColorState smallState = new ColorState(a1);
+        smallState.addSelected(a1);
+        smallState.addSelected(b2);
+        smallState.selectSmall(1);
+        HighlightPolicy.Context small1Ctx = new HighlightPolicy.Context(b2, smallState,
+                PALETTE_SERVICE.all(), assignment);
+        HighlightState small1 = assignmentPolicy.highlight(small1Ctx);
+        List<Integer> expectedB2 = assignment.stream()
+                .filter(e -> e.color().sameRgb(b2)).map(Assignment.Entry::window).toList();
+        eq(expectedB2, small1.highlightedWindows(), "duplicate B2 highlights all windows of that RGB");
+        eq(29, small1.highlightedWindows().size(), "duplicate B2 windows count");
+        check(small1.isWindowHighlighted(2) && small1.isWindowHighlighted(3)
+                && small1.isWindowHighlighted(44), "duplicate B2 includes both cycle classes and 44");
+        check(!small1.isWindowHighlighted(1) && !small1.isWindowHighlighted(4),
+                "duplicate B2 excludes A1 windows");
+        check(!small1.isPaletteHighlighted(), "assignment policy has no palette index");
+
+        List<AppColor> distinctCycle = List.of(a1, b2, b1);
+        List<Assignment.Entry> distinctAssignment = Assignment.assign(distinctCycle, a1);
+        HighlightPolicy.Context distinctCtx = new HighlightPolicy.Context(b2, smallState,
+                PALETTE_SERVICE.all(), distinctAssignment);
+        HighlightState distinct = assignmentPolicy.highlight(distinctCtx);
+        eq(List.of(2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44),
+                distinct.highlightedWindows(), "distinct cycle SMALL(1) highlights every third window");
+        eq(15, distinct.highlightedWindows().size(), "distinct cycle SMALL(1) window count 15");
+
+        smallState.selectSmall(0);
+        HighlightPolicy.Context small0Ctx = new HighlightPolicy.Context(a1, smallState,
+                PALETTE_SERVICE.all(), assignment);
+        eq(List.of(1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43),
+                assignmentPolicy.highlight(small0Ctx).highlightedWindows(),
+                "SMALL(0) highlights A1 windows 1,4,...,43");
+
+        ColorState backlightState = new ColorState(a1);
+        backlightState.selectMain(MainColorRole.BACKLIGHT);
+        HighlightPolicy.Context mainBacklightCtx = new HighlightPolicy.Context(a1, backlightState,
+                PALETTE_SERVICE.all(), assignment);
+        check(assignmentPolicy.highlight(mainBacklightCtx).highlightedWindows().isEmpty(),
+                "MAIN BACKLIGHT clears window frames");
+        backlightState.clearSelection();
+        HighlightPolicy.Context noneBacklightCtx = new HighlightPolicy.Context(a1, backlightState,
+                PALETTE_SERVICE.all(), assignment);
+        check(assignmentPolicy.highlight(noneBacklightCtx).highlightedWindows().isEmpty(),
+                "NONE with active BACKLIGHT clears window frames");
+
+        ColorState infinityState = new ColorState(a1);
+        infinityState.selectMain(MainColorRole.INFINITY);
+        infinityState.setMainColor(MainColorRole.INFINITY, b2);
+        HighlightPolicy.Context infinityCtx = new HighlightPolicy.Context(
+                infinityState.getMainColor(MainColorRole.INFINITY), infinityState,
+                PALETTE_SERVICE.all(), assignment);
+        eq(expectedB2, assignmentPolicy.highlight(infinityCtx).highlightedWindows(),
+                "MAIN INFINITY with color B2 highlights the same B2 windows");
+
+        ColorState newState = new ColorState(a1);
+        newState.addSelected(a1);
+        newState.addSelected(b2);
+        newState.beginNewSlot();
+        newState.setPendingColor(b2);
+        HighlightPolicy.Context newCtx = new HighlightPolicy.Context(newState.pendingColor(), newState,
+                PALETTE_SERVICE.all(), assignment);
+        eq(expectedB2, assignmentPolicy.highlight(newCtx).highlightedWindows(),
+                "NEW pending B2 highlights the same B2 windows");
+
+        ColorState reserveState = new ColorState(a1);
+        reserveState.selectMain(MainColorRole.INFINITY);
+        HighlightPolicy.Context reserveRoleCtx = new HighlightPolicy.Context(
+                reserveState.getMainColor(MainColorRole.INFINITY), reserveState,
+                PALETTE_SERVICE.all(), reserveState.assignment());
+        HighlightState reserved = assignmentPolicy.highlight(reserveRoleCtx);
+        eq(44, reserved.highlightedWindows().size(), "empty list + role same color as BACKLIGHT -> all 44");
+        check(reserved.isWindowHighlighted(1) && reserved.isWindowHighlighted(44),
+                "reserve highlights first and last window");
+        reserveState.selectMain(MainColorRole.BACKLIGHT);
+        HighlightPolicy.Context reserveBacklightCtx = new HighlightPolicy.Context(
+                reserveState.getMainColor(MainColorRole.BACKLIGHT), reserveState,
+                PALETTE_SERVICE.all(), reserveState.assignment());
+        check(assignmentPolicy.highlight(reserveBacklightCtx).highlightedWindows().isEmpty(),
+                "empty list + edited BACKLIGHT -> no window frames");
+
+        HighlightPolicy.Context serviceCtx = new HighlightPolicy.Context(b2, infinityState,
+                PALETTE_SERVICE.all(), assignment);
+        HighlightState serviceState = new HighlightService().state(serviceCtx);
+        eq(7, serviceState.paletteIndex(), "HighlightService merges palette index");
+        eq(expectedB2, serviceState.highlightedWindows(), "HighlightService merges assignment windows");
+        HighlightState singlePolicy = new HighlightService(List.of(palettePolicy)).state(serviceCtx);
+        eq(7, singlePolicy.paletteIndex(), "custom HighlightService keeps palette policy");
+        check(singlePolicy.highlightedWindows().isEmpty(), "custom HighlightService without assignment policy");
+        check(new HighlightService().state(null).equals(HighlightState.NONE), "null context -> NONE");
+    }
+
+    private static void expectIae(Runnable action, String message) {
+        boolean thrown = false;
+        try {
+            action.run();
+        } catch (IllegalArgumentException ex) {
+            thrown = true;
+        }
+        check(thrown, message);
     }
 
     private static final class FakeRepository implements ColorStateRepository {
