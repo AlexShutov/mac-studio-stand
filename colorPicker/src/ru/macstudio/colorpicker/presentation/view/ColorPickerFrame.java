@@ -48,6 +48,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private static final boolean SHOW_ASSIGNMENT = true;
     private static final int TABLES_GAP = ColorPickerLayoutState.TABLES_GAP;
     private static final int BOUNDS_SAVE_DELAY_MS = 350;
+    private static final int MIN_SIZE_RECHECK_DELAY_MS = 80;
 
     private ColorPickerCard colorPickerCard;
     private PaletteCard paletteCard;
@@ -59,6 +60,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private final StatusBarPanel statusBar;
     private final DockStateRepository dockRepository;
     private final Timer boundsSaveTimer;
+    private final Timer minimumSizeTimer;
+    private int minimumWindowWidth;
+    private int minimumWindowHeight;
     private String lastScreenId;
     private JPanel rootPanel;
     private HeaderPanel headerPanel;
@@ -108,6 +112,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         boundsSaveTimer = new Timer(BOUNDS_SAVE_DELAY_MS, e -> persistWindowBounds());
         boundsSaveTimer.setRepeats(false);
         boundsSaveTimer.setCoalesce(true);
+        minimumSizeTimer = new Timer(MIN_SIZE_RECHECK_DELAY_MS, e -> enforceMinimumWindowSize());
+        minimumSizeTimer.setRepeats(false);
+        minimumSizeTimer.setCoalesce(true);
         ColorPickerViewModel vm = controller.viewModel();
 
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -119,6 +126,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 }
                 persistScreenId();
                 boundsSaveTimer.stop();
+                minimumSizeTimer.stop();
                 persistWindowBounds();
                 disposeCardWindows();
                 if (standDockHost != null) {
@@ -244,14 +252,14 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 ColorPickerLayoutState.Result savedResult = measureLayout(true, targetWinW - decoW,
                         Math.max(1, savedMain.height() - decoH));
                 int minWinH = savedResult.minContentH() + decoH;
-                setMinimumSize(new Dimension(minWinW, minWinH));
+                applyMinimumWindowSize(minWinW, minWinH);
                 bounds = restoreBoundsOnScreen(new Rectangle(savedMain.x(), savedMain.y(),
                         savedMain.width(), savedMain.height()), screenRect, minWinW, minWinH);
             } else {
                 ColorPickerLayoutState.Result fullResult = measureLayout(true, dockedContentWidth,
                         dockedContentHeight);
                 int minWinH = fullResult.minContentH() + decoH;
-                setMinimumSize(new Dimension(minWinW, minWinH));
+                applyMinimumWindowSize(minWinW, minWinH);
                 bounds = dockedDefaultBounds;
             }
         } else {
@@ -261,14 +269,14 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 ColorPickerLayoutState.Result savedResult = measureLayout(false, targetWinW - decoW,
                         Math.max(1, savedMain.height() - decoH));
                 int minWinH = savedResult.minContentH() + decoH;
-                setMinimumSize(new Dimension(minWinW, minWinH));
+                applyMinimumWindowSize(minWinW, minWinH);
                 bounds = restoreBoundsOnScreen(new Rectangle(savedMain.x(), savedMain.y(),
                         savedMain.width(), savedMain.height()), screenRect, minWinW, minWinH);
             } else {
                 ColorPickerLayoutState.Result fullResult = measureLayout(false, compactContentWidth,
                         compactContentHeight);
                 int minWinH = fullResult.minContentH() + decoH;
-                setMinimumSize(new Dimension(minWinW, minWinH));
+                applyMinimumWindowSize(minWinW, minWinH);
                 bounds = contentBoundsOnScreen(screenRect, insets, compactFullWindowW, compactFullWindowH);
             }
         }
@@ -281,6 +289,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 if (headerPanel != null) {
                     headerPanel.repaint();
                 }
+                scheduleMinimumSizeRecheck();
                 scheduleBoundsSave();
             }
 
@@ -468,6 +477,42 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         boundsSaveTimer.restart();
     }
 
+    /** Отложенная проверка минимума: на Windows живое перетаскивание границ перекрывает setBounds. */
+    private void scheduleMinimumSizeRecheck() {
+        if (startupPhase || minimumSizeTimer == null) {
+            return;
+        }
+        minimumSizeTimer.restart();
+    }
+
+    private void applyMinimumWindowSize(int width, int height) {
+        int w = Math.max(1, width);
+        int h = Math.max(1, height);
+        if (w == minimumWindowWidth && h == minimumWindowHeight) {
+            return;
+        }
+        minimumWindowWidth = w;
+        minimumWindowHeight = h;
+        setMinimumSize(new Dimension(w, h));
+    }
+
+    private void enforceMinimumWindowSize() {
+        if (rootPanel == null || minimumWindowWidth <= 0 || minimumWindowHeight <= 0) {
+            return;
+        }
+        Dimension target = clampToMinimum(getWidth(), getHeight(), minimumWindowWidth, minimumWindowHeight);
+        if (target.width != getWidth() || target.height != getHeight()) {
+            setBounds(getX(), getY(), target.width, target.height);
+            updateResponsiveLayout(false);
+        }
+    }
+
+    /** Размер окна не меньше контентного минимума; меньший размер поднимается к минимуму. */
+    public static Dimension clampToMinimum(int width, int height, int minWidth, int minHeight) {
+        return new Dimension(Math.max(width, Math.max(1, minWidth)),
+                Math.max(height, Math.max(1, minHeight)));
+    }
+
     private void persistWindowBounds() {
         if (dockRepository == null) {
             return;
@@ -551,7 +596,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 ColorPickerLayoutState.Result targetResult = measureLayout(true, targetContentW,
                         Math.max(1, target.height - decorationHeight));
                 int minWinH = targetResult.minContentH() + decorationHeight;
-                setMinimumSize(new Dimension(minWinW, minWinH));
+                applyMinimumWindowSize(minWinW, minWinH);
                 setBounds(restoreBoundsOnScreen(target, screen, minWinW, minWinH));
             } else {
                 if (!startupPhase) {
@@ -564,7 +609,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 ColorPickerLayoutState.Result targetResult = measureLayout(false, compactContentWidth,
                         compactContentHeight);
                 int minWinH = targetResult.minContentH() + decorationHeight;
-                setMinimumSize(new Dimension(minWinW, minWinH));
+                applyMinimumWindowSize(minWinW, minWinH);
                 Rectangle current = new Rectangle(getX(), getY(), targetW, targetH);
                 setBounds(restoreBoundsOnScreen(current, screen, minWinW, minWinH));
             }
@@ -686,7 +731,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
 
             int minW = res.minContentW() + decorationWidth;
             int minH = res.minContentH() + decorationHeight;
-            setMinimumSize(new Dimension(minW, minH));
+            applyMinimumWindowSize(minW, minH);
 
             int targetWinW = Math.max(getWidth(), minW);
             int targetWinH = Math.max(getHeight(), minH);
@@ -697,9 +742,9 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
                 if (res.requiredContentH() > 0 && contentH < targetContentH) {
                     targetWinH = Math.max(targetWinH, targetContentH + decorationHeight);
                 }
-            }
-            if (targetWinW != getWidth() || targetWinH != getHeight()) {
-                setBounds(getX(), getY(), targetWinW, targetWinH);
+                if (targetWinW > getWidth() || targetWinH > getHeight()) {
+                    setBounds(getX(), getY(), targetWinW, targetWinH);
+                }
             }
             if (targetWinW > decorationWidth && targetWinH > decorationHeight) {
                 rootPanel.setSize(targetWinW - decorationWidth, targetWinH - decorationHeight);
