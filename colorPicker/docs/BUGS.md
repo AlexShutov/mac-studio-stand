@@ -81,6 +81,10 @@
 | BUG-V-01 | сжатие вьюшки (жалоба пользователя 29.12.2026) | P1 | Сжатие окна при вращающейся подставке (тема wildberries, docked, окно 1332×620, вьюшка 490×466) | Ожидали неизменный пиксельный масштаб модели; увидели сжатие подставки по вертикали/горизонтали и смену аспекта при каждом изменении размера вьюшки | macOS arm64, JDK 21, Swing/LibGDX, `--test` и постеры | `StandSceneRenderer.render` считал `baseDistance=fitDistance(min,max,FOV,aspect фактического кадра)` и модель подгонялась под текущий кадр; `StandRenderPanel` рисует кадр на весь размер панели | Фиксированный масштаб относительно опорного кадра 490×466: `StandCamera.fixedScaleDistance` = `fitDistance(аспект 490/466)×height/466`, `StandSceneRenderer.setViewScaleReference(490,466)`, движок GUI `fixedViewScale=true` (`StandRenderPanel`); постеры без опорного кадра сохраняют прежнюю аспектную подгонку; фактический `aspect` остаётся в перспективе и общем `viewProj` для рендера/ID-кликов | RED: `testStandFixedPixelScale` FAIL «projected sphere width ... at 792x847: 578.9» (заглушка без множителя height/466, 108/109); GREEN: `--test` PASS 109/109, проекция сферы габарита ~318,5 px одинакова по осям на 490×466, 792×847, 490×900, 1200×466, HiDPI×2; WB/dark постеры 48/48 OK | Исправлен (отклонение от плана A) |
 | BUG-V-02 | сжатие вьюшки (жалоба пользователя 29.12.2026) | P1 | Сильное сжатие пристыкованного окна: вьюшка уходила до `VIEW_MIN=189`/`MIN_SIDE=189` (5×5 см) | Ожидали несжимаемый минимум по замеру пользователя; увидели вьюшку 189×189 с пустой/сливающейся моделью и трудными кликами, окно сжималось до контента 569 px | macOS arm64, JDK 21; замер окна 1332×620 (контент 1332×592), декорации top=28, статус 30, шапка 78, поля 10/8/18 → вьюшка 490×466 | Старый план A задал минимум вьюшки 5 см (189×189), минимальная ширина docked 569, высотная формула `header+189`, панель `MIN_SIDE=189` | `ColorPickerLayoutState`: `VIEW_MIN_WIDTH=490`, `VIEW_MIN_HEIGHT=466`, `DOCKED_MIN_WIDTH=870` (508+14+348), пороги роста/полных таблиц 1634/1332 и деградации таблиц до 330 при 870..1331; высоты docked `status+18+max(..., header+466)` → минимум контента 592 (окно 620); `StandRenderPanel.MIN_WIDTH/MIN_HEIGHT` и минимум отдельного окна визуализации 490×466; тесты границ обновлены на 1332/1331, 1110/1109, 870/869 | `widths(true,1332)` → left508/right810/tables792/view490; `widths(true,1200)` → tables660/view490; `widths(true,870)` → left508/right348/tables330/view490; `minContentH` при 30/78 = 592 (и при крошечных карточках), окно 1332×620 даёт вьюшку 490×466; `--test` PASS 109/109 | Исправлен (отклонение от плана A: VIEW_MIN 189 заменён измеренным минимумом 490×466) |
 | BUG-V-03 | сжатие вьюшки, постеры | P3 | Проверка риска фиксированного масштаба для постеров `--stand-poster` (1210×250) и отчётов Color/White clip | Ожидали сохранить постерные проверки 48/48 OK и White clip OK; увидели бы обрезание модели при опорном кадре 490×466 (высота 250 меньше диаметра сферы ~318 px), если применить фиксированный масштаб и к постеру | macOS arm64, JDK 21, WB и dark постеры 1210×250 | Один `StandSceneRenderer` используется и GUI-панелью, и постером с разными размерами кадра; постеру нужна прежняя подгонка по фактическому аспекту | `StandRenderEngine` получил `fixedViewScale` (true только из `StandRenderPanel`); постерный движок создаёт renderer без `setViewScaleReference` и использует прежний `fitDistance(..., aspect)`; тест проверяет неизменность аспектной дистанции постеров | `./run_colorPicker.sh --stand-poster /tmp/kilo/rt/wb.png --report /tmp/kilo/rt/wb.txt` → `White clip check: OK (0 clipped pixels)`, `Color check: 48/48 OK`, код 0; dark — то же; `--test` PASS 109/109 | Принято (не дефект кода: решение сохранить постерную подгонку) |
+| BUG-M-01 | миграция сборки на Maven | P1 | Первая сборка `./mvnw -DskipTests package` с ресурсом `<directory>${project.basedir}</directory><targetPath>/</targetPath>` и include `assets/**` (план п.3) | Ожидали копирование ассетов в корень jar как `assets/...`; увидели `Failed to execute goal org.apache.maven.plugins:maven-resources-plugin:3.5.0:resources ... copying .../colorPicker/assets/stand.bin to /assets/stand.bin failed with NoSuchFileException`, BUILD FAILURE | macOS arm64, OpenJDK 26.0.2.1, Maven 3.9.16, maven-resources-plugin 3.5.0 | В maven-resources-plugin 3.5.0 сочетание `directory=${project.basedir}` с `targetPath=/` и include `assets/**` трактует целевой путь как абсолютный `/assets/...` | В `pom.xml` ресурс ассетов задан как `<directory>${project.basedir}/assets</directory><targetPath>assets</targetPath>` (без include); повторная сборка скопировала 8 ресурсов в `assets/...` | RED до фикса: BUILD FAILURE с `NoSuchFileException`; GREEN после: `./mvnw -q -DskipTests package` код 0, в jar все 8 `assets/*` с прежними SHA256 | Исправлен (отклонение от плана: ресурс через `directory=assets`, `targetPath=assets`) |
+| BUG-M-02 | миграция сборки на Maven | P3 | Сравнение списков записей старого и нового jar | Ожидали паритет классов приложения; увидели 3 добавленных записи `ru/macstudio/colorpicker/{domain,data,presentation}/package-info.class` | macOS arm64, OpenJDK 26.0.2.1 (`javac --release 17`) | Исходные `package-info.java` содержат только Javadoc без аннотаций; javac 26 генерирует для них синтетический класс (`ACC_INTERFACE, ACC_ABSTRACT, ACC_SYNTHETIC`), старый jar собран javac 21 и таких классов не содержал | Не меняли (стандартная компиляция) | Сравнение записей: 0 удалённых классов приложения `ru/macstudio/...`, 3 добавленных `package-info.class`; `--test` PASS 109/109 | Принято (не дефект кода) |
+| BUG-M-03 | миграция сборки на Maven | P3 | Сравнение состава jar и multi-release классов | Ожидали сохранить `META-INF/versions/**` FlatLaf; увидели дополнительно версионные классы LWJGL (`META-INF/versions/9/org/lwjgl/...`, `versions/10/org/lwjgl/system/MathUtil.class`, `versions/16/org/lwjgl/system/MultiReleaseMemCopy.class`) | macOS arm64, OpenJDK 26.0.2.1, maven-shade-plugin 3.6.2 | Старый самодельный скрипт переносил `META-INF/versions/*` только из FlatLaf; Shade сохраняет multi-release классы всех jar, а манифест объявляет `Multi-Release: true` | Не меняли (стандартное поведение Shade; версионные классы LWJGL совместимы с Java 17) | `META-INF/versions/9/com/formdev/flatlaf/...` (StackUtilsImpl, LoggingFacadeImpl, MultiResolutionImageSupport*) сохранены; `--test` 109/109, постеры 48/48 OK | Принято (не дефект кода) |
+| BUG-M-04 | миграция сборки на Maven | P3 | Сравнение `META-INF/MANIFEST.MF` старого и нового jar | Ожидали обязательные поля `Main-Class`, `Implementation-Title/Version`, `Multi-Release: true`; увидели их все плюс стандартные поля Maven JAR Plugin `Created-By: Maven JAR Plugin 3.5.1`, `Java-Version: 17`, `Build-Jdk-Spec: 21|26` | macOS arm64, maven-jar-plugin 3.5.1 / maven-shade-plugin 3.6.2 | ManifestResourceTransformer наследует манифест проекта, который maven-jar-plugin дополняет служебными полями; они безвредны | Не меняли | `unzip -p color-picker.jar META-INF/MANIFEST.MF` содержит все требуемые поля; `--help` код 0, `--test` PASS 109/109 | Принято (не дефект кода) |
 
 Отложенные проверки:
 - `MAC-CHECK-T0 | T0 | P1 | автоматические проверки выполнены: JDK 21 LTS arm64 (os.arch = aarch64), sh build.sh → Built: .../color-picker.jar, --test на jar → SELF-TEST RESULT: PASS (82/82 tests) (22 Domain, 14 Data, 40 Presentation, 6 ArchitectureGuard), постер --stand-poster /tmp/p.png --report /tmp/r.txt → Poster written: /tmp/p.png (1210x250), White clip check: OK (0 clipped pixels), Color check: 48/48 OK, код 0; ручные GUI-пункты ждут пользователя`
@@ -393,3 +397,58 @@
 - **Ждёт пользователя (записано в `tools/mac_check.md`):** визуальное сжатие окна до минимума 490×466
   и отсутствие сжатия модели при ресайзе, клики по отверстиям на минимальной вьюшке и большом окне,
   отстыкованное окно ≥490×466, регрессии плашки/окон/тем.
+
+## Багхунтинг миграции на Maven (29.12.2026)
+
+- **Что проверено.**
+  1. Эталон старой сборки зафиксирован в `/tmp/kilo/rt/old-color-picker.jar`: размер 19 043 234 байт,
+     SHA256 `68518b84fab6c83c992a868f8eccb1e925c70aff4abee8c49443983b7183164d`, файловых записей 3147,
+     14 `.dll`, 10 `.dylib`, `assets/stand.bin` SHA256
+     `ff172384e59abf0cd0f878bd7966b484ab131bed034c7f007b3b49f0d30ebc05`. До правок
+     `./build.sh` → `Built: .../color-picker.jar` за `real 3m22.217s`; `./run_colorPicker.sh --test` →
+     `SELF-TEST RESULT: PASS (109/109 tests)` (22 Domain, 15 Data, 66 Presentation, 6 ArchitectureGuard).
+  2. Maven Wrapper 3.4.0 (`only-script`) скачан официальным `maven-wrapper-plugin:3.4.0`; `./mvnw -v` →
+     Apache Maven 3.9.16 на Java 26.0.2.1, дистрибутив в `~/.m2/wrapper/dists/apache-maven-3.9.16/`,
+     `mvnw` исполняемый (бит в git). `pom.xml`: `ru.macstudio:color-picker:1.0`, 17 координат Maven
+     Central с wildcard-исключением транзитивов, release 17/UTF-8, плагины resources 3.5.0,
+     compiler 3.16.0, jar 3.5.1, shade 3.6.2.
+  3. Сборка после удаления vendored `lib/*.jar` и старых скриптов проходит с нуля: полная сборка
+     с чистым `target/` — `real 5.775s` (повторно `real 6.253s`), тёплая `./build.sh` — `real 3.444s`;
+     офлайн `./mvnw -o -q -DskipTests package` — код 0 (`real 3.676s`); cold-загрузка в отдельный
+     репозиторий `./mvnw -Dmaven.repo.local=/tmp/kilo/rt/m2fresh -q -DskipTests package` — код 0,
+     скачано 33 МБ. Предупреждений Shade об overlapping resources нет.
+  4. Паритет jar: новый `color-picker.jar` — 19 054 284 байт, 3091 файловая запись, 14 `.dll`,
+     10 `.dylib`; все 8 `assets/*` и все нативы совпадают с эталоном по SHA256; `assets/stand.bin`
+     SHA256 совпадает; `ru/macstudio/...` — 222 класса (0 потерянных); 6 своих лицензий в `META-INF/`;
+     `META-INF/versions/9/com/formdev/flatlaf/...` сохранены; `module-info.class` — 0; `unzip -tq` без
+     ошибок; манифест содержит `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`,
+     `Implementation-Title: Mac Studio Color Picker`, `Implementation-Version: 1.0`, `Multi-Release: true`.
+     Отличия записей (65 удалено, 9 добавлено): исчезли чужие метаданные `META-INF/<jar>/...`
+     (лицензии FlatLaf/JNA, `META-INF/maven/**`, LWJGL `INDEX.LIST`/`.sha1`/`.git`/`native-image/**`);
+     добавлены версионные классы LWJGL и 3 синтетических `package-info.class` — не функциональные потери.
+  5. Функциональные проверки: `./build.sh` → `Built: /Users/shutov.aleksey9/projects/mac-studio-stand/colorPicker/color-picker.jar`;
+     `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)`, код 0;
+     WB-постер → `White clip check: OK (0 clipped pixels)`, `Color check: 48/48 OK`, код 0;
+     dark-постер → те же строки, код 0; `java -jar color-picker.jar --help` — код 0;
+     `unzip -l color-picker.jar | grep -E "assets/(themes|app_icon)"` содержит каталог тем, обе темы
+     и обе PNG-иконки; `sh mac/build-app.sh` проходит целиком (код 0): `jpackage`, `codesign --verify
+     --deep --strict`, `plutil` (`CFBundleIdentifier`, `LSApplicationCategoryType`,
+     `NSHighResolutionCapable`, `LSMinimumSystemVersion`), cfg с `colorpicker.app=true`.
+  6. Windows-обёртки `build.bat`/`mvnw.cmd` проверены только статически: `build.bat` вызывает
+     `"%~dp0mvnw.cmd" -q -DskipTests package`, проверяет `errorlevel` и печатает
+     `Built: %~dp0color-picker.jar`; запуск на Windows — НЕ ПРОВЕРЕНО (нужен Windows), записано в
+     `tools/mac_check.md`.
+- **Найдено.** `BUG-M-01` (P1, `maven-resources-plugin` 3.5.0 не скопировал ассеты с `targetPath=/` —
+  BUILD FAILURE с `NoSuchFileException`; исправлен отдельной правкой `pom.xml` в том же коммите
+  создания сборки: `directory=assets`, `targetPath=assets`), `BUG-M-02` (P3, синтетические
+  `package-info.class` от javac 26 — принято, не дефект кода), `BUG-M-03` (P3, Shade сохранил
+  версионные классы LWJGL в дополнение к FlatLaf — принято, не дефект кода), `BUG-M-04` (P3,
+  стандартные служебные поля манифеста Maven — принято, не дефект кода).
+- **Итоговые числа.** До миграции `./build.sh` — `real 3m22.217s`; после — полная с чистым `target/`
+  `real 5.775s`/`real 6.253s`, тёплая `real 3.444s`, офлайн `./mvnw -o` — код 0 (`real 3.676s`);
+  `--test` → `SELF-TEST RESULT: PASS (109/109 tests)` (22 Domain, 15 Data, 66 Presentation,
+  6 ArchitectureGuard); WB и dark постеры — `White clip check: OK (0 clipped pixels)`,
+  `Color check: 48/48 OK`, код 0; jar — 19 054 284 байт, 3091 запись, 14 `.dll`, 10 `.dylib`,
+  `assets/stand.bin` SHA256 `ff172384...` совпадает с эталоном; `sh mac/build-app.sh` — код 0.
+- **Ждёт пользователя.** Запуск `build.bat`/`mvnw.cmd` и Windows-регрессия на Windows —
+  НЕ ПРОВЕРЕНО (нужен Windows); прежние ручные GUI-пункты из `tools/mac_check.md` остаются в силе.

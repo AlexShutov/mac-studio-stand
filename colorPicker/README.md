@@ -58,7 +58,9 @@
   - `--help` — справка.
 - Проверка без GUI: `run_colorPicker.bat --test` или `test_colorPicker.bat` (с паузой в конце).
 
-Требуемая для пересборки Java: JDK 17+ (в комплекте `runtime` уже есть `javac` и `jar`).
+Требуемая для пересборки Java: JDK 17+ (в комплекте `runtime` уже есть `java`, при этом сама сборка идёт
+через Maven Wrapper `./mvnw`/`mvnw.cmd` и `pom.xml`; первый запуск скачивает Maven и зависимости из
+Maven Central в `~/.m2`, затем работает офлайн — подробности в [`BUILD.md`](BUILD.md)).
 
 ---
 
@@ -673,11 +675,14 @@ color_index_in_cycle = (N − 1) mod M   (индексация с 0)
 
 ```
 colorPicker\
-  color-picker.jar            runnable fat jar (наши классы + классы FlatLaf 3.8 внутри)
+  color-picker.jar            runnable fat jar (наши классы + FlatLaf/LibGDX/LWJGL/hid4java/JNA внутри)
   run_colorPicker.bat         лаунчер Windows (запускает из своей папки; использует runtime\bin\java.exe)
   run_colorPicker.sh          лаунчер Linux/macOS (системная Java 17+)
   test_colorPicker.bat        запуск автономного self-test с паузой
-  build.bat / build.sh        пересборка jar (компиляция + упаковка fat jar)
+  build.bat / build.sh        тонкие обёртки пересборки: вызывают Maven Wrapper (mvnw.cmd / ./mvnw)
+  pom.xml                     Maven-сборка: координаты, версии, зависимости, maven-shade-plugin
+  mvnw / mvnw.cmd             Apache Maven Wrapper (скачивает Maven 3.9.16 в ~/.m2/wrapper/dists)
+  .mvn\wrapper\maven-wrapper.properties  закреплённый distributionUrl Maven 3.9.16
   preview.png                 скриншот реального окна 1480×956 логических px (PNG 2220×1434 при 150%):
                               5 основных цветов-ролей wide (2 колонки × 3 ряда) и цикл из 3 цветов из --example
   colors.example.json         пример формата (5 разных основных ролей: B2/A2/C1/D1/A6, цикл A1 → A2 → B2, palette: []), НЕ colors.json
@@ -691,11 +696,15 @@ colorPicker\
   AGENTS.md                   домен-независимые правила для агентов (слои, SOLID, тесты, сборка)
   ARCHITECTURE.md             архитектура слоёв, порты/адаптеры, схема зависимостей
   TESTING.md                  правила самопроверок SelfTest (без JUnit)
-  BUILD.md                    сборка/запуск без Maven/Gradle
+  BUILD.md                    сборка/запуск на Maven Wrapper + maven-shade-plugin
   lib\
-    flatlaf-3.8.jar                  оригинальный jar темы
-    LICENSE-FlatLaf-Apache-2.0.txt   текст лицензии Apache-2.0
+    LICENSE-FlatLaf-Apache-2.0.txt   текст лицензии Apache-2.0 (копируется в META-INF/ jar)
+    LICENSE-libGDX-Apache-2.0.txt    текст лицензии Apache-2.0
+    LICENSE-LWJGL-BSD-3-Clause.txt   текст лицензии BSD-3-Clause
+    LICENSE-hid4java-MIT.txt         текст лицензии MIT
+    LICENSE-hidapi-BSD-3-Clause.txt  текст лицензии BSD-3-Clause
     NOTICE-FlatLaf.txt               атрибуция и источники FlatLaf
+    README.md                        таблица зависимостей Maven Central и лицензий (jar не хранятся)
   runtime\                    автономный jlink-рантайм Zulu JDK 21.0.5 (java/javac/jar, ~59 МБ)
   src\ru\macstudio\colorpicker\
     ColorPickerApp.java       тонкий composition root (Main-Class): CLI -> сборка зависимостей -> GUI
@@ -749,12 +758,13 @@ colorPicker\
 
 Архитектурный каркас воспроизводит подход референса **RGiskard7/jylos** (MIT, JavaFX,
 слои `ui → service → data/dao`, порты, guard-тесты зависимостей, ручная сборка зависимостей),
-адаптированный под Java 17 Swing/Java2D и сборку без Maven/Gradle. Детали и обоснование:
+адаптированный под Java 17 Swing/Java2D и Maven-сборку через Maven Wrapper + `maven-shade-plugin`
+(раньше собирался самодельными скриптами с vendored `lib/*.jar`). Детали и обоснование:
 [`ARCHITECTURE.md`](ARCHITECTURE.md), [`AGENTS.md`](AGENTS.md), [`TESTING.md`](TESTING.md),
 [`BUILD.md`](BUILD.md) и отчёт исследования `..\_architecture_ref\ОТЧЕТ.md`.
 
 `colors.json` появится в папке при первом изменении цвета/списка (немедленная запись после каждого действия).
-Временные файлы сборки создаются в `%TEMP%\color_picker_build` и удаляются.
+Временные файлы сборки Maven лежат в `target\` (в `.gitignore`), итоговый fat-jar — `color-picker.jar` в корне.
 
 ---
 
@@ -1108,7 +1118,7 @@ colorPicker\
 
 | Проект / источник | Лицензия | Что это | Как учтено |
 |--------|----------|---------|------------|
-| **JFormDesigner/FlatLaf** (3.8) | Apache-2.0 | Современная тёмная Look & Feel для Swing | **Переиспользована тема**: `lib/flatlaf-3.8.jar`, лицензия и NOTICE в `lib/`, классы встроены в `color-picker.jar` |
+| **JFormDesigner/FlatLaf** (3.8) | Apache-2.0 | Современная тёмная Look & Feel для Swing | **Переиспользована тема**: зависимость `com.formdev:flatlaf:3.8` из Maven Central в `pom.xml`, лицензия и NOTICE в `lib/` (копируются в `META-INF/`), классы встроены в `color-picker.jar` |
 | **ShemeerNS/ColorPickerTool** (статья: https://dev.to/shemeerns/color-picker-tool-for-visual-studio-j4p) | — (расширение Visual Studio) | Плагин «Color Picker Tool» для Visual Studio: C#/.NET VSIX, концепция «Color Canvas» (2D SV-квадрат) + полоса Hue, превью, поля HEX/RGB/HSB, пипетка | **Портирована концепция**, не код: сам C#/.NET VSIX нельзя встроить в Java Swing, поэтому Photoshop-style пикер реализован нативно на Java2D в `ColorPickerPanel.java` в стиле проекта (SV-канвас + вертикальная полоса Hue + маркеры + превью + поля HEX/RGB/HSB). Код статьи/плагина не копировался |
 | **crypto-red/react-hexagon-color-picker** (https://github.com/crypto-red/react-hexagon-color-picker) | открытый исходный код (JS/SVG) | «Hexagonal Color Picker»: большой шестиугольник из гексагональных ячеек (13 рядов 7..13..7), HSL-цвет ячеек от текущего hue, отдельная hue-полоса из гексагональных ячеек (24 оттенка), серый ряд, превью; клик по ячейке отдаёт цвет | **Референс композиции и поведения** (идея honeycomb, сетка от текущего hue, hue-полоса, серый ряд, превью/маркер); для узкой карточки число рядов сокращено до 9 (61 ячейка), всё реализовано нативно на Java2D `HexagonalColorPicker`, код не копировался |
 | **tebakane/BeehivePicker** (https://github.com/tebakane/BeehivePicker) | открытый исходный код | Пикер в стиле пчелиных сот (honeycomb) | Референс идеи honeycomb-пикера; код не копировался |
@@ -1123,14 +1133,16 @@ colorPicker\
 Собственная часть приложения (данные палитры, список цветов цикла с порядком и активным свотчем,
 нумерация 44 окон, циклическое назначение, `colors.json`, все кастомные компоненты Java2D,
 HSV-математика пикера, JSON-парсер) написана с нуля; из стороннего кода используется только тема
-FlatLaf по лицензии Apache-2.0. Приложение работает без сети: FlatLaf приложен локально, а при его
-отсутствии `UiTheme.setup()` перехватывает ошибку и интерфейс остаётся работоспособным на
-стандартной Swing-теме (все кастомные элементы рисуются вручную через Java2D).
+FlatLaf по лицензии Apache-2.0; также используются LibGDX 1.14.2 (Apache-2.0), LWJGL 3.3.3
+(BSD-3-Clause), hid4java 0.8.0 (MIT), JNA 5.14.0 (LGPL-2.1/Apache-2.0) — координаты и лицензии
+в `pom.xml` и `lib/README.md`. Готовый `color-picker.jar` работает без сети (все классы, нативы,
+лицензии и ассеты внутри); сеть нужна только при первой сборке для загрузки Maven и зависимостей
+в `~/.m2`. При отсутствии FlatLaf `UiTheme.setup()` перехватывает ошибку и интерфейс остаётся
+работоспособным на стандартной Swing-теме (все кастомные элементы рисуются вручную через Java2D).
 
 **Лицензия встроенного рантайма:** `runtime\` собран `jlink` из Azul Zulu JDK 21.0.5
 (GPLv2 with Classpath Exception; тексты лицензий модулей лежат в `runtime\legal\`). Сам JDK для сборки
-использовался во временной папке и в поставку не входит. Сторонние библиотеки, кроме FlatLaf,
-не используются.
+используется отдельно (JDK 17+ в системе или `JAVA_HOME`) и в поставку не входит.
 
 ---
 
@@ -1141,11 +1153,16 @@ cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио под�
 .\build.bat
 ```
 
-`build.bat` берёт `javac`/`jar` из `runtime\bin` (если их нет — из `JAVA_HOME` или PATH), компилирует
-`src\**\*.java` с `--release 17 -encoding UTF-8` и `-cp lib\flatlaf-3.8.jar`, распаковывает FlatLaf,
-сливает классы в один кастомный fat jar `color-picker.jar` с манифестом `Main-Class: ru.macstudio.colorpicker.ColorPickerApp`,
-`Multi-Release: true` и лицензией FlatLaf в `META-INF/`, затем удаляет временную папку
-`%TEMP%\color_picker_build`. Для Linux/macOS есть эквивалент `build.sh` (нужен JDK 17+ в PATH или `JAVA_HOME`).
+`build.bat` вызывает Maven Wrapper `mvnw.cmd -q -DskipTests package`; для Linux/macOS эквивалент
+`build.sh` вызывает `./mvnw -q -DskipTests package`. Нужен JDK 17+ в системе (или `JAVA_HOME`);
+первый запуск скачивает Apache Maven 3.9.16 в `~/.m2/wrapper/dists` и зависимости/плагины по
+`pom.xml` из Maven Central в `~/.m2/repository`, далее сборка работает офлайн
+(`./mvnw -o -q -DskipTests package`). Maven компилирует `src\**\*.java` с `--release 17 -encoding UTF-8`,
+ресурсами копирует `assets\` в `assets/...` и лицензии `lib\LICENSE-*`/`NOTICE-*` в `META-INF/`,
+а `maven-shade-plugin` собирает fat jar `color-picker.jar` с манифестом
+`Main-Class: ru.macstudio.colorpicker.ColorPickerApp`, `Multi-Release: true`, сохраняя
+multi-release классы FlatLaf (`META-INF/versions/**`). Подробности, правила фильтров Shade и замеры —
+в [`BUILD.md`](BUILD.md).
 
 После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (109/109 tests)`).
 
