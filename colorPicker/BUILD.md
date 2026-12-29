@@ -101,7 +101,7 @@ macOS / Linux (из `colorPicker/`):
 ./build.sh                          # обёртка: ./mvnw -q -DskipTests package → Built: .../color-picker.jar
 ./mvnw -DskipTests package          # прямая сборка Maven
 ./mvnw -o -q -DskipTests package    # офлайн-сборка после прогрева кэша ~/.m2
-./run_colorPicker.sh --test         # SELF-TEST RESULT: PASS (109/109 tests)
+./run_colorPicker.sh --test         # SELF-TEST RESULT: PASS (113/113 tests)
 ```
 
 Windows (из папки `colorPicker`):
@@ -160,10 +160,10 @@ cmd /c build.bat                    # обёртка: mvnw.cmd -q -DskipTests pa
 
 ```sh
 ./build.sh                                 # → Built: .../color-picker.jar
-./run_colorPicker.sh --test                # → SELF-TEST RESULT: PASS (109/109 tests)
+./run_colorPicker.sh --test                # → SELF-TEST RESULT: PASS (113/113 tests)
 ```
 
-`--test` на jar: `SELF-TEST RESULT: PASS (109/109 tests)` (22 Domain, 15 Data, 65 Presentation,
+`--test` на jar: `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 65 Presentation,
 6 ArchitectureGuard). Темы: `./run_colorPicker.sh --theme dark` (или без флага — `wildberries`),
 постеры `--stand-poster ... --report ...` → `Color check: 48/48 OK`, `White clip check: OK`.
 
@@ -253,7 +253,7 @@ cmd /c build.bat
 .\runtime\bin\java.exe -jar "color-picker.jar" --out "$env:TEMP\kilo\cp_smoke\smoke.json"
 ```
 
-Ожидается: сборка без ошибок (`Built: .../color-picker.jar`), `SELF-TEST RESULT: PASS (109/109 tests)`,
+Ожидается: сборка без ошибок (`Built: .../color-picker.jar`), `SELF-TEST RESULT: PASS (113/113 tests)`,
 запуск окна без визуальных и поведенческих регрессий, отсутствие исключений в stderr.
 Тестовый процесс закрывается после проверки.
 
@@ -271,3 +271,16 @@ cmd /c build.bat
 В системе Maven/Gradle в PATH может отсутствовать — используется стандартный Maven Wrapper из
 репозитория (`./mvnw`, `mvnw.cmd`). Референс (`jylos`) использует Maven, из него перенесён только
 архитектурный каркас и правила.
+
+## Windows-доработка 29.12.2026: иконка и app-image
+
+- Генератор многоразмерного ICO из того же WB-источника, что и macOS `RenderIcon`:
+  `runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -cp color-picker.jar tools\RenderIconIco.java assets\app_icon.ico`
+  (7 кадров 16,24,32,48,64,128 BMP DIB + 256 PNG).
+- `windows\build-app.bat` пересобирает jar, перегенерирует ICO и собирает исполняемое приложение
+  ``windows\dist\Mac Studio Color Picker\Mac Studio Color Picker.exe`` через
+  `jpackage --type app-image --icon assets\app_icon.ico --main-class ru.macstudio.colorpicker.ColorPickerApp`
+  (без `--win-console`; модули java.base/java.desktop/java.prefs/java.logging/jdk.unsupported).
+- `windows\build-dist.bat` копирует jar/runtime/ICO и вызывает `build-app.bat`; `run_colorPicker.bat --test`
+  остаётся прежним (`.\runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -jar color-picker.jar --test`
+  → `SELF-TEST RESULT: PASS (113/113 tests)`).

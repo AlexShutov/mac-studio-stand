@@ -746,5 +746,5 @@ NORTH с удалением из старого родителя (`buildDockedTr
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизации после смены темы. `DataSelfTest` — каталог,
   обе темы, обязательные ключи/формат чисел, битый/отсутствующий файл, Preferences round-trip.
   Итог на момент блока B: `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data, 65 Presentation,
-  6 ArchitectureGuard); после доработки 29.12.2026 — `PASS (109/109 tests)` (66 Presentation).
+  6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — 109/109 (66 Presentation); после Windows-доработки 29.12.2026 (раздел 13) — `PASS (113/113 tests)` (70 Presentation).
   Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`.

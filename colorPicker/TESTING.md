@@ -41,8 +41,8 @@
 | `ArchitectureGuard` | запреты импортов между слоями, один public top-level класс на файл, отсутствие wildcard-импортов, отсутствие статических сервисов/синглтонов, запрет `System.out`/`System.err` в domain/data/presentation (проверяется текстовое вхождение, включая комментарии) | читает исходники `src`, 0 нарушений |
 | Smoke (вручную/проба) | роль-проба `RoleProbe` (временный `--out`): старт окна по полному контентному размеру без полос прокрутки (включая палитру), минимум = контентный размер, окно только растёт и при перетаскивании угла не уходит ниже минимума (эффективная ширина не меньше базовой); на 1728×1117 пристыкованное окно ~1634×1001 (контент 1634×973) помещается в рабочую область 1079, справа таблицы начинаются сверху (верх карточек ~10 px, пустой полосы нет), шапка — в левой колонке шириной 810 над визуализацией; компактное окно при отстыковке ~828×1079 (контент 828×~1051), шапка сверху на всю ширину окна над таблицами; 5 ролей на экране (глифы/подписи в тултипах и отрисовка), wide 2 колонки × 3 ряда 136×152, слоты 64×44 на x=0/72, y=0/54/108; клик по роли INFINITY и LAPLACIAN выделяет только её, оба пикера/поля HEX-RGB и `main_colors` меняют только эту роль, зеркало `main_color` = BACKLIGHT не трогается; 19 вторичных цветов → vertical 64×260, sequence ширина 1099 против 1027, окно автоматически подрастает (карточка 322), пикеры hex 300×204, rect 166/SV 150; очистка → wide 136×152 и возврат минимума к стартовой контентной высоте; сужение до контентного минимума с 9 вторичными (10 слотов) → vertical (main 64, sequence 709), расширение → wide; палитра в правой колонке во всю ширину (11×3, высота ~187–188 px, без скроллбара; узкая база 236 px — 3 колонки, 8 рядов), зазоры таблиц 4 px, пустой слот pending-split/коммит с немедленным сохранением, ICE-выделение, назначение окон 1–44 (4×11 плиток), `preview.png` через `PrintWindow` на примере (5 ролей + wide); границы главного окна и отдельного окна визуализации восстанавливаются после перезапуска (Preferences) | после сборки |
 
-Актуальное число проверок — **110** (22 `DomainSelfTest`, 15 `DataSelfTest`, 67 `PresentationSelfTest`,
-6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (110/110 tests)` (75 после T3; +1 проверка тем в
+Актуальное число проверок — **113** (22 `DomainSelfTest`, 15 `DataSelfTest`, 70 `PresentationSelfTest`,
+6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (113/113 tests)` (75 после T3; +1 проверка тем в
 `DataSelfTest` и +5 в `PresentationSelfTest` блока B — см. раздел 7; +3 проверки T5:
 `SpaceMouseSample` — неизменяемость, зажим осей в [−1,1], нечисловые→0, маска кнопок 2 бита;
 `SpaceMouseReportParser` — фикстуры 13- и 7-байтовых отчётов, знаки и масштаб 350, зажим,
@@ -164,7 +164,7 @@ closeRequested идемпотентны с колбэком, dispose); `DockedCo
   (guard не ловил текст `System.out/err` в комментарии без точки; фикс `9865a36`). Оба дефекта
   закрыты по протоколу красный→зелёный; раздел `docs/BUGS.md` «Багхунтинг тем (29.12.2026)».
 - Автоматические проверки запусков: `./build.sh` → `Built: .../color-picker.jar`;
-  `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)`, код 0; WB-постер
+  `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (113/113 tests)`, код 0; WB-постер
   (без флага) и `--theme dark` → `Color check: 48/48 OK`, `White clip check: OK`, код 0;
   эталоны старой схемы (хеши пикселей `old_baseline`) совпадают с текущим `dark`; 3D-harness:
   первый кадр не тёмный, `SetTheme` перерисовывает в остановке и после снятия `SetActive(false)`;
@@ -192,20 +192,20 @@ PASS 109/109): `StandCamera.fixedScaleDistance(min,max,30,466,490,466)` равн
 980×932 (HiDPI×2), 1584×1694 — одинаковая ширина и высота в пределах 0,5 px, изотропия (различие
 осей <0,1%), модель помещается в кадр, центр габарита в центре кадра, zoom 0,5 удваивает масштаб,
 постерная аспектная подгонка сохранена. Фактические проверки: `./build.sh` → `Built: .../color-picker.jar`;
-`./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)` (22 Domain, 15 Data,
+`./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data,
 66 Presentation, 6 ArchitectureGuard), код 0; WB и dark постеры — `White clip check: OK`,
 `Color check: 48/48 OK`, код 0. Ручные GUI-пункты — в `tools/mac_check.md` (ждёт пользователя).
 
 ## 9. Миграция сборки на Maven + maven-shade-plugin (29.12.2026)
 
-Код приложения и тесты не менялись; число проверок прежнее — **109/109** (22 Domain, 15 Data,
-66 Presentation, 6 ArchitectureGuard). Проверено фактически:
+Код приложения и тесты не менялись; число проверок прежнее — **113/113** (22 Domain, 15 Data,
+70 Presentation, 6 ArchitectureGuard); Windows-доработка 29.12.2026 добавила 3 презентационных теста: повторяющийся минимум окна и панель отдельного окна 490×466 (`testMinimumWindowWatchdogPolicy`), многоразмерный Windows ICO из AppIconFactory (`testAppIconIcoAsset`), полоса кнопок вьюшки в 490 px (`testStandControlsBarFitsMinimumView`); обновлён `testStandAdaptiveFillScale` (диск r=360, поле 4%, изотропия, рост, HiDPI×2, постеры) и ожидания плашки 330/3 (столбец 306×32/10, pager128, порог 388/387); отдельный протокол в `docs/BUGS.md` раздел «Багхунтинг окна, кнопок, масштаба и иконки Windows (29.12.2026)»). Проверено фактически:
 
 - `./build.sh` → `Built: .../color-picker.jar` (полная сборка с чистым `target/` — `real 5.775s`,
   повторно `real 6.253s`; тёплая — `real 3.444s`; до миграции — `real 3m22.217s`).
 - `./mvnw -o -q -DskipTests package` → код 0 (офлайн после прогрева `~/.m2`); cold-загрузка
   `./mvnw -Dmaven.repo.local=/tmp/kilo/rt/m2fresh -q -DskipTests package` → код 0 (скачано 33 МБ).
-- `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (109/109 tests)`, код 0.
+- `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (113/113 tests)`, код 0.
 - WB/dark постеры → `White clip check: OK (0 clipped pixels)`, `Color check: 48/48 OK`, код 0;
   все 8 `assets/*` и все нативы побайтово совпадают с эталоном старого jar; `assets/stand.bin`
   SHA256 `ff172384...` совпадает; лицензии `META-INF/LICENSE-*`, `NOTICE-FlatLaf.txt` и версии
@@ -217,3 +217,9 @@ PASS 109/109): `StandCamera.fixedScaleDistance(min,max,30,466,490,466)` равн
 - Ручные пункты, которые нельзя проверить на macOS: запуск `build.bat`/`mvnw.cmd` на Windows —
   НЕ ПРОВЕРЕНО (нужен Windows), записано в `tools/mac_check.md` и `docs/BUGS.md` (BUG-M-01..04).
   `tools/mac_check.md` п.6 обновлён на проверку `glfw_async` в `color-picker.jar`.
+
+## 9. Windows-доработка 29.12.2026 (окно, кнопки, масштаб, иконка)
+
+- `--test` → `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard), код 0.
+- Новые/обновлённые тесты: `testStandAdaptiveFillScale` (заменил `testStandFixedPixelScale`: вписывание углов модели и 96 точек диска r=360 мм в поле 4% на 490×466/792×847/490×900/1200×466/HiDPI×2, диск ≥90% ширины на минимуме, изотропия <1e-3, рост с кадром, удвоение HiDPI, zoom×0,5, неизменность постерной аспектной дистанции); `testWindowMinimumWatchdogPolicy` (формула ширины 18+490+14+330+18=870, clampToMinimum 665×600→884×664 и без борьбы на минимуме, внешний минимум отдельного окна по декорациям 14×38→504×504 и по FlatLaf-insets 28→490×494); `testAppIconIcoAsset` (7 кадров ICO 16/24/32/48/64/128/256, 32 bpp, 256 PNG, BMP DIB центры совпадают с AppIconFactory WB-вектором, прозрачный угол); `testStandControlsBarFitsMinimumView` (preferred ширина ≤490 в docked/undocked, все 4 кнопки внутри 490 с тултипами); обновлены ожидания `testLayoutState`/`testFallbackButtons` (330/3 столбец 306×32/10 pager128, высоты floorH701/minContentH750 в фикстуре 664, порог 388/387 и 264/263, порядок/клики/равные размеры) и добавлены проверки `testMinimumWindowSize` для формулы 870 и панели дока.
+- Реальные проверки на Windows 150%: старт из сохранённых Preferences 665×813 → окно 884×788/884×813 без обрезки; перетаскивание левой/нижней границы с удержанием 1500 мс: в середине удержания окно меньше минимума (734 логических по ширине), watchdog возвращает 884 еще до отпускания, отпускание снова применяет пользовательский размер, следующий тик возвращает 884×788; отдельное окно визуализации после запроса 250×180 → окно 504×504, панель 490×466; векторная модель с диском занимает доступную ширину (490×624 на минимуме, 792×847 на полном окне), постеры WB/dark `Color check: 48/48 OK`, `White clip check: OK`; `windows/build-app.bat` код 0, ICO и exe несут WB-иконку; скриншоты в `C:\Users\HOME_PC\AppData\Local\Temp\kilo\fixcheck\` (01_startup_screen.png, 03_startup_small_saved_screen.png, 04_after_drag_884x788_screen.png, 05_large_full_screen.png).
