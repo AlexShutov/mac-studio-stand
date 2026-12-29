@@ -56,6 +56,7 @@ import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.HighlightState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
@@ -4133,6 +4134,9 @@ public final class PresentationSelfTest extends TestSuite {
             check(!vm.mainRoleSelected(MainColorRole.INFINITY), "vm INFINITY role flag false at start");
             eq(-1, vm.selectedSmallIndex(), "small index none at start");
             eq(24, vm.paletteColors().size(), "vm has 24 palette presets");
+            eq(0, vm.highlight().paletteIndex(), "fresh highlight palette preset A1 index 0");
+            check(vm.highlight().isPaletteHighlighted(), "fresh palette frame set");
+            check(vm.highlight().highlightedWindows().isEmpty(), "fresh BACKLIGHT edits main -> no window frames");
             eq(44, vm.assignment().size(), "vm has hidden assignment 44 windows");
             check(vm.fallbackCycle(), "fallback cycle at start");
             eq(1, vm.cycleLength(), "cycle length 1");
@@ -4160,6 +4164,9 @@ public final class PresentationSelfTest extends TestSuite {
             check(vm.mainRoleSelected(MainColorRole.BACKLIGHT), "existing file: BACKLIGHT role flag true");
             check(!vm.mainRoleSelected(MainColorRole.LAPLACIAN), "existing file: other role flags false");
             eq(-1, vm.selectedSmallIndex(), "existing file: no auto small selection");
+            eq(6, vm.highlight().paletteIndex(), "existing highlight palette preset B1 index 6");
+            check(vm.highlight().isPaletteHighlighted(), "existing palette frame set");
+            check(vm.highlight().highlightedWindows().isEmpty(), "existing BACKLIGHT edits main -> no window frames");
             eq(StatusMessage.Level.INFO, existing.view.lastStatus.level(), "loaded status info");
             check(existing.view.lastStatus.text().contains("Загружено при старте: " + existing.repo.locationDescription()),
                     "loaded status path");
@@ -5532,7 +5539,8 @@ public final class PresentationSelfTest extends TestSuite {
         }
         return new ColorPickerViewModel(views, active, backlight, selected, editingMain, smallIndex,
                 HsvColor.fromRgb(0, 0, 0), selected.isEmpty(), Math.max(1, selected.size()),
-                Assignment.assign(selected, backlight), List.of(), "test", false, false, null);
+                Assignment.assign(selected, backlight), List.of(), "test", false, false, null,
+                HighlightState.NONE);
     }
 
     private void testSpaceMouseMapper() {

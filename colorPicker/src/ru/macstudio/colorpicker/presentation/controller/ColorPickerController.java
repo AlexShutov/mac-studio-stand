@@ -13,6 +13,8 @@ import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
+import ru.macstudio.colorpicker.domain.service.HighlightPolicy;
+import ru.macstudio.colorpicker.domain.service.HighlightService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 
@@ -27,6 +29,7 @@ public final class ColorPickerController {
     private final PaletteService paletteService;
     private final AssignmentService assignmentService;
     private final ColorSelectionService.LoadResult loadResult;
+    private final HighlightService highlightService;
 
     private ColorPickerView view;
     private ColorPickerViewModel viewModel;
@@ -35,6 +38,12 @@ public final class ColorPickerController {
 
     public ColorPickerController(ColorSelectionService selection, PaletteService paletteService,
                                  AssignmentService assignmentService, ColorSelectionService.LoadResult loadResult) {
+        this(selection, paletteService, assignmentService, loadResult, new HighlightService());
+    }
+
+    public ColorPickerController(ColorSelectionService selection, PaletteService paletteService,
+                                 AssignmentService assignmentService, ColorSelectionService.LoadResult loadResult,
+                                 HighlightService highlightService) {
         if (selection == null) {
             throw new IllegalArgumentException("Сервис выбора не задан");
         }
@@ -44,10 +53,14 @@ public final class ColorPickerController {
         if (assignmentService == null) {
             throw new IllegalArgumentException("Сервис назначения не задан");
         }
+        if (highlightService == null) {
+            throw new IllegalArgumentException("Сервис выделения не задан");
+        }
         this.selection = selection;
         this.paletteService = paletteService;
         this.assignmentService = assignmentService;
         this.loadResult = loadResult;
+        this.highlightService = highlightService;
         ColorState st = selection.state();
         AppColor active = st.getMainColor(st.activeMainRole());
         this.hsv = HsvColor.fromRgb(active.r, active.g, active.b);
@@ -433,7 +446,9 @@ public final class ColorPickerController {
                 selection.locationDescription(),
                 !selected.isEmpty(),
                 st.isNewSelected(),
-                st.isNewSelected() ? st.pendingColor() : null);
+                st.isNewSelected() ? st.pendingColor() : null,
+                highlightService.state(new HighlightPolicy.Context(
+                        selection.editTargetColor(), st, paletteService.all(), entries)));
     }
 
     private void render() {

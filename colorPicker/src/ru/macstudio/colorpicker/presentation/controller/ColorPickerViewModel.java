@@ -4,6 +4,7 @@ import java.util.List;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
+import ru.macstudio.colorpicker.domain.model.HighlightState;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
 
@@ -27,7 +28,8 @@ public record ColorPickerViewModel(
         String locationDescription,
         boolean canClearSelected,
         boolean newSlotSelected,
-        AppColor pendingColor) {
+        AppColor pendingColor,
+        HighlightState highlight) {
 
     /** Основной цвет одной роли: роль, её цвет и признак ICE-выделения (только для MAIN(role)). */
     public record MainColorView(MainColorRole role, AppColor color, boolean selected) {
@@ -59,6 +61,9 @@ public record ColorPickerViewModel(
         }
         if (!newSlotSelected) {
             pendingColor = null;
+        }
+        if (highlight == null) {
+            highlight = HighlightState.NONE;
         }
     }
 
