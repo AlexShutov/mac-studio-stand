@@ -137,7 +137,8 @@ GUI-смоук запуска (`--out /tmp/kilo/rt/a_gui.json`): окно отк
   старой схемы (`/tmp/kilo/rt/old_baseline/hashes.txt`) совпадают с текущим dark.
 - Состав jar: `unzip -l color-picker.jar | grep -E "assets/(themes|app_icon)"` содержит
   `assets/themes/catalog.txt`, `assets/themes/wildberries.properties`, `assets/themes/dark.properties`,
-  `assets/app_icon.png`, `assets/app_icon_wb.png`.
+  `assets/app_icon.png`, `assets/app_icon_wb.png` (с 30.12.2026 — новый мастер «вид модели сбоку»,
+  тот же рисунок в обеих темах) и `assets/app_icon.ico`.
 - Автоматические harness (не входят в `--test`): 3D `SetTheme` перерисовывает кадр в остановке и после
   снятия `SetActive(false)` (свёрнутое окно), первый кадр не тёмный; смена темы в реальном Swing-frame
   обновляет шапку, статус, иконки frame/диалога, сохраняет размер/режим раскладки и пишет выбор в
@@ -145,11 +146,13 @@ GUI-смоук запуска (`--out /tmp/kilo/rt/a_gui.json`): окно отк
 
 Ручные пункты (статус: **ждёт пользователя**):
 - [ ] Запуск без флага (`./run_colorPicker.sh --out /tmp/x.json`): интерфейс в теме `wildberries`
-  (фон `#0F0618`, поверхности `#1B0B2C`, маджента/лаванда акценты, WB-иконка в окне/Dock), все панели,
+  (фон `#0F0618`, поверхности `#1B0B2C`, маджента/лаванда акценты, новая иконка «вид модели сбоку»
+  в окне/Dock/шапке), все панели,
   шапка, статус, карточки, пикеры, кнопки, подсказки и контраст текста читаемы; hover/focus/disabled
   не сливаются с фоном.
 - [ ] Запуск `./run_colorPicker.sh --theme dark`: прежняя тёмная схема 1:1 (фон `#07040D`,
-  акценты `#F8268E/#FF7E4A/#6EEEFF`, иконка `app_icon.png`), визуально не хуже прежней версии.
+  акценты `#F8268E/#FF7E4A/#6EEEFF`, та же новая иконка «вид модели сбоку» из `app_icon.png`),
+  визуально не хуже прежней версии.
 - [ ] Повторный запуск: после `--theme dark` без флага открывается `dark`, после `--theme wildberries` —
   WB; сохранённый выбор в Preferences (`macstudio/colorpicker/theme/themeId`) не сбрасывается при
   ошибке/неизвестном id; предупреждение видно в статусной строке, приложение не падает.
@@ -247,3 +250,26 @@ GUI-смоук запуска (`--out /tmp/kilo/rt/a_gui.json`): окно отк
   по краям, клики совпадают.
 - [ ] 20 нажатий Alt+Tab подряд: процесс жив и отвечает, окно не исчезает, `--out` не меняется;
   на Windows при повторении краша — запуск с `-Dcolorpicker.resizeGuard=false` для диагностики.
+
+---
+
+## Иконка «вид модели сбоку» (30.12.2026)
+
+Автоматические проверки на Windows (выполнены в сессии):
+- Мастер: кадр постера 1024×1024 (`--yaw 0 --pitch 7 --zoom 0.55 --theme wildberries`) →
+  `tools/RenderIconMaster.java` → `assets/app_icon_wb.png` (= `assets/app_icon.png`, байт-в-байт),
+  скруглённые прозрачные углы, вид сбоку с ∞/окнами/свечением, тёмная плитка WB.
+- `tools/RenderIconIco.java` → `assets/app_icon.ico` (7 кадров 16,24,32,48,64,128 BMP DIB + 256 PNG);
+  все кадры попиксельно совпадают с `AppIconFactory.createMasterIcon(size)`, угол прозрачный.
+- `mac/tools/RenderIcon.java` на Windows выдал 10 PNG (`icon_16x16` … `icon_512x512@2x`, 16..1024).
+- `cmd /c build.bat` → Built; `--test` → `SELF-TEST RESULT: PASS (117/117 tests)`, код 0;
+  jar-ресурсы `assets/app_icon.png|_wb.png|.ico` совпадают с файлами по SHA256.
+- GUI-смоук WB и dark (`--theme wildberries` / `--theme dark`, `--out` во временный файл):
+  скриншоты `C:\Users\HOME_PC\AppData\Local\Temp\kilo\iconA\smoke\wb_window.png`,
+  `dark_window.png` — новая иконка в заголовке окна и в шапке (`BrandMark`), управление и раскладка целы;
+  иконки диалогов и отстыковки идут через тот же `createWindowIcons()` (проверено тестом на 64/256/1024).
+
+Ручной пункт (статус: **ждёт пользователя**, нужен macOS):
+- [ ] На Apple Silicon: `sh mac/make-icon.sh` (+ `mac/build-app.sh` или `iconutil -c icns` вручную) —
+  `iconutil` недоступен на Windows, поэтому `.icns` не собирался; проверить Dock/Finder и иконки диалогов
+  macOS на новой иконке «вид модели сбоку».

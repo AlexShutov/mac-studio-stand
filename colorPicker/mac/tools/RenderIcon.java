@@ -46,7 +46,7 @@ public final class RenderIcon {
         for (int i = 0; i < SIZES.length; i++) {
             int s = SIZES[i];
             File out = new File(dir, NAMES[i]);
-            if (!ImageIO.write(AppIconFactory.createAppIcon(s), "png", out)) {
+            if (!ImageIO.write(AppIconFactory.createMasterIcon(s), "png", out)) {
                 throw new IOException("PNG writer not found for " + out);
             }
         }

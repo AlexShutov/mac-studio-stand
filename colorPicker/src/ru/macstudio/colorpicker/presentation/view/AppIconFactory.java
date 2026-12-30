@@ -16,11 +16,14 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.PaintUtils;
 
 /**
- * Значок приложения: необязательный растровый ресурс темы {@code MacStudio.iconResource}
- * (dark → /assets/app_icon.png, wildberries → /assets/app_icon_wb.png). При отсутствии или
- * ошибке ресурса — векторная иконка из текущих токенов pink/purple/cyan/ice/onAccent.
+ * Значок приложения: растровый мастер «вид модели сбоку» (/assets/app_icon_wb.png,
+ * тот же для обеих тем). При отсутствии или ошибке ресурса темы — векторная запасная
+ * иконка с силуэтом подставки сбоку из текущих токенов темы.
  */
 public final class AppIconFactory {
+    /** Ресурс мастера иконки (вид модели сбоку, обе темы используют один рисунок). */
+    public static final String MASTER_RESOURCE = "/assets/app_icon_wb.png";
+
     private AppIconFactory() {
     }
 
@@ -41,6 +44,23 @@ public final class AppIconFactory {
         if (master == null) {
             return createVectorIcon(s);
         }
+        return renderScaled(master, s);
+    }
+
+    /**
+     * Значок заданного размера явно из мастера «вид модели сбоку» независимо от темы
+     * и {@link UiTheme#iconResource()} — для генераторов PNG/ICO в headless-режиме.
+     */
+    public static BufferedImage createMasterIcon(int size) {
+        int s = size <= 0 ? 64 : size;
+        BufferedImage master = loadRasterIcon(MASTER_RESOURCE);
+        if (master == null) {
+            throw new IllegalStateException("Master icon resource is missing: " + MASTER_RESOURCE);
+        }
+        return renderScaled(master, s);
+    }
+
+    private static BufferedImage renderScaled(BufferedImage master, int s) {
         BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
@@ -71,28 +91,56 @@ public final class AppIconFactory {
         }
     }
 
+    /** Упрощённый векторный силуэт подставки сбоку: тёмная плитка, корпус, свечение, знак ∞. */
     private static BufferedImage createVectorIcon(int size) {
         int s = size;
-        double k = s / 64.0;
+        float k = s / 64f;
         BufferedImage img = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         UiTheme.aa(g);
-        g.setPaint(new GradientPaint(0, 0, UiTheme.pink(), s, s, UiTheme.purple()));
-        g.fill(PaintUtils.rr(4 * k, 4 * k, s - 8 * k, s - 8 * k, 16 * k));
-        g.setPaint(new GradientPaint(0, 4, UiTheme.alpha(Color.WHITE, 80), 0,
-                (float) (s * 0.5), UiTheme.alpha(Color.WHITE, 0)));
-        g.fill(PaintUtils.rr(6 * k, 6 * k, s - 12 * k, s * 0.42, 13 * k));
-        g.setColor(UiTheme.alpha(Color.WHITE, 110));
-        g.setStroke(new BasicStroke((float) (1.6 * k)));
-        g.draw(PaintUtils.rr(5 * k, 5 * k, s - 10 * k, s - 10 * k, 15 * k));
-        Color[] dots = {UiTheme.ice(), UiTheme.cyan(), UiTheme.coral(), UiTheme.onAccent()};
-        int[] xs = {17, 35, 17, 35};
-        int[] ys = {17, 17, 35, 35};
-        for (int i = 0; i < 4; i++) {
-            g.setColor(dots[i]);
-            g.fill(PaintUtils.rr(xs[i] * k, ys[i] * k, 12 * k, 12 * k, 5 * k));
-        }
+        g.setPaint(new GradientPaint(0, 0, UiTheme.mix(UiTheme.purpleDark(), UiTheme.pink(), 0.25),
+                0, s, UiTheme.bgDeep()));
+        g.fill(PaintUtils.rr(2 * k, 2 * k, 60 * k, 60 * k, 13 * k));
+
+        g.setPaint(new GradientPaint(0, 22 * k, UiTheme.mix(UiTheme.graphite(), UiTheme.text(), 0.18),
+                0, 44 * k, UiTheme.mix(UiTheme.graphite(), UiTheme.bgDeep(), 0.55)));
+        g.fill(PaintUtils.rr(8 * k, 22 * k, 48 * k, 22 * k, 4 * k));
+        g.setPaint(new GradientPaint(0, 21 * k, UiTheme.mix(UiTheme.graphite(), UiTheme.text(), 0.35),
+                0, 27 * k, UiTheme.mix(UiTheme.graphite(), UiTheme.bgDeep(), 0.25)));
+        g.fill(PaintUtils.rr(8 * k, 21 * k, 48 * k, 6 * k, 4 * k));
+
+        g.setColor(UiTheme.alpha(UiTheme.cyan(), 90));
+        g.fill(PaintUtils.rr(6 * k, 44 * k, 52 * k, 8 * k, 4 * k));
+        g.setPaint(new GradientPaint(10 * k, 0, UiTheme.cyan(), 54 * k, 0, UiTheme.pink()));
+        g.fill(PaintUtils.rr(10 * k, 44 * k, 44 * k, 4 * k, 2 * k));
+
+        fillTriangle(g, k, UiTheme.cyan(), 13, 28, 21, 26, 18, 34);
+        fillTriangle(g, k, UiTheme.pink(), 22, 35, 30, 32, 27, 40);
+        fillTriangle(g, k, UiTheme.cyan(), 51, 28, 43, 26, 46, 34);
+        fillTriangle(g, k, UiTheme.pink(), 42, 35, 34, 32, 37, 40);
+
+        int ow = Math.round(11 * k);
+        int oh = Math.round(11 * k);
+        int oxLeft = Math.round(21.5f * k);
+        int oxRight = Math.round(31.5f * k);
+        int oy = Math.round(28.5f * k);
+        g.setColor(UiTheme.alpha(UiTheme.cyan(), 70));
+        g.setStroke(new BasicStroke(4.6f * k));
+        g.drawOval(oxLeft, oy, ow, oh);
+        g.drawOval(oxRight, oy, ow, oh);
+        g.setColor(UiTheme.cyan());
+        g.setStroke(new BasicStroke(2.4f * k));
+        g.drawOval(oxLeft, oy, ow, oh);
+        g.drawOval(oxRight, oy, ow, oh);
         g.dispose();
         return img;
+    }
+
+    private static void fillTriangle(Graphics2D g, float k, Color color,
+            int x1, int y1, int x2, int y2, int x3, int y3) {
+        g.setColor(color);
+        int[] xs = {Math.round(x1 * k), Math.round(x2 * k), Math.round(x3 * k)};
+        int[] ys = {Math.round(y1 * k), Math.round(y2 * k), Math.round(y3 * k)};
+        g.fillPolygon(xs, ys, 3);
     }
 }

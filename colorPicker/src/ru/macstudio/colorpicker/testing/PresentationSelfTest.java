@@ -7,6 +7,7 @@ import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -24,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -212,7 +214,11 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testWindowMinimumSize);
         test("minimum window: literal width formula, native min track and dock panel minimum",
                 this::testMinimumWindowPolicy);
-        test("Windows icon: multi-size ICO asset is generated from AppIconFactory WB source", this::testAppIconIcoAsset);
+        test("Windows icon: multi-size ICO asset is generated from side-view master", this::testAppIconIcoAsset);
+        test("side-view icon: master independent of theme, generators use raster master, new vector silhouette",
+                this::testSideViewIconMasterAndGenerators);
+        test("side-view icon: BrandMark header paints same new icon in WB and dark themes",
+                this::testHeaderBrandMarkSideViewThemes);
         test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
@@ -1353,10 +1359,177 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testAppIconIcoAsset() throws IOException {
-        byte[] bytes;
-        try (InputStream in = PresentationSelfTest.class.getClassLoader().getResourceAsStream("assets/app_icon.ico")) {
+        byte[] bytes = resourceBytes("assets/app_icon.ico");
+        check(bytes.length > 50_000, "ICO has real multi-size payload: " + bytes.length + " bytes");
+        eq(0, le16(bytes, 0), "ICO reserved 0");
+        eq(1, le16(bytes, 2), "ICO type 1");
+        eq(7, le16(bytes, 4), "ICO has 7 frames");
+        int[] sizes = {16, 24, 32, 48, 64, 128, 256};
+
+        byte[] wbBytes = resourceBytes("assets/app_icon_wb.png");
+        byte[] darkBytes = resourceBytes("assets/app_icon.png");
+        check(Arrays.equals(wbBytes, darkBytes), "WB and dark PNG icons are the same side-view master");
+        BufferedImage masterFull = ImageIO.read(new ByteArrayInputStream(wbBytes));
+        eq(1024, masterFull.getWidth(), "side-view master width 1024");
+        eq(1024, masterFull.getHeight(), "side-view master height 1024");
+        eq(0, alphaAt(masterFull, 0, 0), "master rounded corner transparent");
+        int masterCenter = masterFull.getRGB(512, 512);
+        int mr = (masterCenter >> 16) & 0xFF;
+        int mg = (masterCenter >> 8) & 0xFF;
+        int mb = masterCenter & 0xFF;
+        check(!(mr > 150 && mb > 150 && mg < 120),
+                "master center no longer old WB pink/purple square: " + Integer.toHexString(masterCenter));
+        check(darkPixelShare(masterFull, 256) > 0.35,
+                "side-view master has dark tile/body background: " + darkPixelShare(masterFull, 256));
+
+        Object savedIconResource = UIManager.get("MacStudio.iconResource");
+        try {
+            UIManager.put("MacStudio.iconResource", "/assets/app_icon_wb.png");
+            check(pixelDiff(AppIconFactory.createAppIcon(64), AppIconFactory.createMasterIcon(64)) == 0,
+                    "WB theme icon resource renders the side-view master");
+            UIManager.put("MacStudio.iconResource", "/assets/app_icon.png");
+            check(pixelDiff(AppIconFactory.createAppIcon(64), AppIconFactory.createMasterIcon(64)) == 0,
+                    "dark theme icon resource renders the side-view master");
+        } finally {
+            UIManager.put("MacStudio.iconResource", savedIconResource);
+        }
+        ThemeModel wbTheme = loadThemeResource("wildberries");
+        ThemeModel darkTheme = loadThemeResource("dark");
+        eq("/assets/app_icon_wb.png", wbTheme.properties().get("MacStudio.iconResource"), "WB theme iconResource");
+        eq("/assets/app_icon.png", darkTheme.properties().get("MacStudio.iconResource"), "dark theme iconResource");
+
+        for (int i = 0; i < sizes.length; i++) {
+            int entry = 6 + i * 16;
+            int w = bytes[entry] & 0xFF;
+            int h = bytes[entry + 1] & 0xFF;
+            if (w == 0) {
+                w = 256;
+            }
+            if (h == 0) {
+                h = 256;
+            }
+            eq(sizes[i], w, "ICO frame " + sizes[i] + " width");
+            eq(sizes[i], h, "ICO frame " + sizes[i] + " height");
+            eq(1, le16(bytes, entry + 4), "ICO frame " + sizes[i] + " planes 1");
+            eq(32, le16(bytes, entry + 6), "ICO frame " + sizes[i] + " bpp 32");
+            int size = le32(bytes, entry + 8);
+            int offset = le32(bytes, entry + 12);
+            check(size > 0 && offset >= 6 + 16 * 7 && offset + size <= bytes.length,
+                    "ICO frame " + sizes[i] + " offsets in bounds");
+            BufferedImage expected = AppIconFactory.createMasterIcon(sizes[i]);
+            BufferedImage actual;
+            if (sizes[i] == 256) {
+                check(bytes[offset] == (byte) 0x89 && bytes[offset + 1] == 0x50 && bytes[offset + 2] == 0x4E
+                        && bytes[offset + 3] == 0x47, "256 frame stored as PNG");
+                BufferedImage png = ImageIO.read(new ByteArrayInputStream(bytes, offset, size));
+                eq(256, png.getWidth(), "PNG frame width");
+                actual = png;
+            } else {
+                eq(40, le32(bytes, offset), "BMP DIB header 40 for " + sizes[i]);
+                actual = decodeDibFrame(bytes, offset, sizes[i]);
+            }
+            eq(0, alphaAt(actual, 0, 0), "ICO frame " + sizes[i] + " corner transparent");
+            eq(0, pixelDiff(expected, actual),
+                    "ICO frame " + sizes[i] + " pixel-exact matches side-view master");
+        }
+    }
+
+    private void testSideViewIconMasterAndGenerators() throws IOException {
+        BufferedImage master = AppIconFactory.createMasterIcon(64);
+        eq(64, master.getWidth(), "master render width 64");
+        eq(64, master.getHeight(), "master render height 64");
+        eq(0, alphaAt(master, 0, 0), "master render rounded corner transparent");
+        check(alphaAt(master, 32, 32) == 255, "master render center opaque");
+        check(cyanPixelCount(master) > 120, "side-view master has cyan infinity/window glow: "
+                + cyanPixelCount(master));
+        check(gradientGlowPixels(master) > 30, "side-view master has bottom glow: "
+                + gradientGlowPixels(master));
+        check(opaqueDarkShare(master) > 0.35, "side-view master dark tile/body share: "
+                + opaqueDarkShare(master));
+        int center = master.getRGB(32, 32);
+        check(!(((center >> 16) & 0xFF) > 150 && (center & 0xFF) > 150 && ((center >> 8) & 0xFF) < 120),
+                "side-view master center replaces old pink/purple square: " + Integer.toHexString(center));
+
+        Object savedIconResource = UIManager.get("MacStudio.iconResource");
+        try {
+            UIManager.put("MacStudio.iconResource", null);
+            BufferedImage vectorFallback = AppIconFactory.createAppIcon(64);
+            check(pixelDiff(vectorFallback, master) > 30,
+                    "headless without theme resource createAppIcon falls back to vector");
+            eq(0, pixelDiff(AppIconFactory.createMasterIcon(64), master),
+                    "generator createMasterIcon stays raster master without theme resource");
+            check(pixelDiff(AppIconFactory.createMasterIcon(1024), master) > 0,
+                    "generator master 1024 differs in size from 64");
+            eq(1024, AppIconFactory.createMasterIcon(1024).getWidth(), "generator master 1024 width");
+            eq(0, alphaAt(AppIconFactory.createMasterIcon(1024), 0, 0), "master 1024 corner transparent");
+        } finally {
+            UIManager.put("MacStudio.iconResource", savedIconResource);
+        }
+        UiTheme.apply(loadThemeResource("wildberries"));
+        List<Image> windowIcons = AppIconFactory.createWindowIcons();
+        eq(3, windowIcons.size(), "three window/dialog icon sizes");
+        int[] windowSizes = {64, 256, 1024};
+        for (int i = 0; i < windowSizes.length; i++) {
+            BufferedImage wi = (BufferedImage) windowIcons.get(i);
+            eq(windowSizes[i], wi.getWidth(), "window/dialog icon size " + windowSizes[i]);
+            eq(0, pixelDiff(wi, AppIconFactory.createMasterIcon(windowSizes[i])),
+                    "window/dialog icon " + windowSizes[i] + " equals side-view master");
+        }
+    }
+
+    private void testHeaderBrandMarkSideViewThemes() throws IOException {
+        ThemeModel wb = loadThemeResource("wildberries");
+        ThemeModel dark = loadThemeResource("dark");
+        try {
+            UiTheme.apply(wb);
+            BrandMark markWb = new BrandMark();
+            markWb.setSize(46, 46);
+            BufferedImage wbPixels = renderTransparent(markWb);
+            UiTheme.apply(dark);
+            BrandMark markDark = new BrandMark();
+            markDark.setSize(46, 46);
+            BufferedImage darkPixels = renderTransparent(markDark);
+            eq(46, markWb.getPreferredSize().width, "BrandMark 46 px wide");
+            eq(0, pixelDiff(wbPixels, darkPixels), "BrandMark same side-view icon in WB and dark themes");
+            eq(0, alphaAt(wbPixels, 0, 0), "BrandMark rounded tile corner transparent");
+            eq(255, alphaAt(wbPixels, 23, 23), "BrandMark center opaque");
+            check(cyanPixelCount(wbPixels) > 80,
+                    "BrandMark shows cyan infinity/glow of side-view icon: " + cyanPixelCount(wbPixels));
+            check(opaqueDarkShare(wbPixels) > 0.35, "BrandMark dark tile/body share: "
+                    + opaqueDarkShare(wbPixels));
+            int center = wbPixels.getRGB(23, 23);
+            check(!(((center >> 16) & 0xFF) > 150 && (center & 0xFF) > 150 && ((center >> 8) & 0xFF) < 120),
+                    "BrandMark center no longer old pink square: " + Integer.toHexString(center));
+        } finally {
+            UiTheme.apply(wb);
+        }
+    }
+
+    private static double opaqueDarkShare(BufferedImage img) {
+        int dark = 0;
+        int opaque = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int rgb = img.getRGB(x, y);
+                if (((rgb >>> 24) & 0xFF) <= 128) {
+                    continue;
+                }
+                opaque++;
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (Math.max(r, Math.max(g, b)) < 90) {
+                    dark++;
+                }
+            }
+        }
+        return opaque == 0 ? 0 : dark / (double) opaque;
+    }
+
+    private static byte[] resourceBytes(String name) throws IOException {
+        try (InputStream in = PresentationSelfTest.class.getClassLoader().getResourceAsStream(name)) {
             if (in == null) {
-                throw new IOException("assets/app_icon.ico is missing from jar");
+                throw new IOException(name + " is missing from jar");
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
@@ -1364,61 +1537,43 @@ public final class PresentationSelfTest extends TestSuite {
             while ((n = in.read(buffer)) > 0) {
                 out.write(buffer, 0, n);
             }
-            bytes = out.toByteArray();
+            return out.toByteArray();
         }
-        check(bytes.length > 50_000, "ICO has real multi-size payload: " + bytes.length + " bytes");
-        eq(0, le16(bytes, 0), "ICO reserved 0");
-        eq(1, le16(bytes, 2), "ICO type 1");
-        eq(7, le16(bytes, 4), "ICO has 7 frames");
-        int[] sizes = {16, 24, 32, 48, 64, 128, 256};
-        Object savedIconResource = UIManager.get("MacStudio.iconResource");
-        UIManager.put("MacStudio.iconResource", null);
-        try {
-            for (int i = 0; i < sizes.length; i++) {
-                int entry = 6 + i * 16;
-                int w = bytes[entry] & 0xFF;
-                int h = bytes[entry + 1] & 0xFF;
-                if (w == 0) {
-                    w = 256;
-                }
-                if (h == 0) {
-                    h = 256;
-                }
-                eq(sizes[i], w, "ICO frame " + sizes[i] + " width");
-                eq(sizes[i], h, "ICO frame " + sizes[i] + " height");
-                eq(1, le16(bytes, entry + 4), "ICO frame " + sizes[i] + " planes 1");
-                eq(32, le16(bytes, entry + 6), "ICO frame " + sizes[i] + " bpp 32");
-                int size = le32(bytes, entry + 8);
-                int offset = le32(bytes, entry + 12);
-                check(size > 0 && offset >= 6 + 16 * 7 && offset + size <= bytes.length,
-                        "ICO frame " + sizes[i] + " offsets in bounds");
-                BufferedImage source = AppIconFactory.createAppIcon(sizes[i]);
-                int expectedCenter = source.getRGB(sizes[i] / 2, sizes[i] / 2);
-                int actualCenter;
-                if (sizes[i] == 256) {
-                    check(bytes[offset] == (byte) 0x89 && bytes[offset + 1] == 0x50 && bytes[offset + 2] == 0x4E
-                            && bytes[offset + 3] == 0x47, "256 frame stored as PNG");
-                    BufferedImage png = ImageIO.read(new ByteArrayInputStream(bytes, offset, size));
-                    eq(256, png.getWidth(), "PNG frame width");
-                    actualCenter = png.getRGB(128, 128);
-                } else {
-                    eq(40, le32(bytes, offset), "BMP DIB header 40 for " + sizes[i]);
-                    int row = sizes[i] * 4;
-                    int pixel = offset + 40 + (sizes[i] - 1 - sizes[i] / 2) * row + (sizes[i] / 2) * 4;
-                    int b = bytes[pixel] & 0xFF;
-                    int g = bytes[pixel + 1] & 0xFF;
-                    int r = bytes[pixel + 2] & 0xFF;
-                    int a = bytes[pixel + 3] & 0xFF;
-                    actualCenter = (a << 24) | (r << 16) | (g << 8) | b;
-                    int corner = offset + 40 + (sizes[i] - 1) * row;
-                    eq(0, bytes[corner + 3] & 0xFF, "ICO frame " + sizes[i] + " corner transparent");
-                }
-                eq(expectedCenter, actualCenter,
-                        "ICO frame " + sizes[i] + " center pixel matches AppIconFactory WB vector");
+    }
+
+    private static BufferedImage decodeDibFrame(byte[] bytes, int offset, int size) {
+        int row = size * 4;
+        BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < size; y++) {
+            int pixel = offset + 40 + (size - 1 - y) * row;
+            for (int x = 0; x < size; x++) {
+                int p = pixel + x * 4;
+                int b = bytes[p] & 0xFF;
+                int g = bytes[p + 1] & 0xFF;
+                int r = bytes[p + 2] & 0xFF;
+                int a = bytes[p + 3] & 0xFF;
+                img.setRGB(x, y, (a << 24) | (r << 16) | (g << 8) | b);
             }
-        } finally {
-            UIManager.put("MacStudio.iconResource", savedIconResource);
         }
+        return img;
+    }
+
+    private static double darkPixelShare(BufferedImage img, int step) {
+        int dark = 0;
+        int total = 0;
+        for (int y = 0; y < img.getHeight(); y += step) {
+            for (int x = 0; x < img.getWidth(); x += step) {
+                int rgb = img.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (Math.max(r, Math.max(g, b)) < 90) {
+                    dark++;
+                }
+                total++;
+            }
+        }
+        return total == 0 ? 0 : dark / (double) total;
     }
 
     private void testStandControlsBarFitsMinimumView() {
@@ -2350,7 +2505,7 @@ public final class PresentationSelfTest extends TestSuite {
         synMap.put("@onColorDark", "#010101");
         synMap.put("@onColorLight", "#FAFAFA");
         synMap.put("@onAccent", "#010203");
-        synMap.put("MacStudio.iconResource", "/assets/app_icon.png");
+        synMap.put("MacStudio.iconResource", "/assets/no_such_icon_resource.png");
         return new ThemeModel(id, name, synMap);
     }
 
@@ -2458,11 +2613,21 @@ public final class PresentationSelfTest extends TestSuite {
 
             UiTheme.apply(dark);
             BufferedImage iconDark = AppIconFactory.createAppIcon(64);
-            check(pixelDiff(iconWb, iconDark) > 50, "WB and dark theme icons differ");
+            eq(0, pixelDiff(iconWb, iconDark), "WB and dark theme icons are the same side-view icon");
+            check(pixelDiff(iconWb, AppIconFactory.createMasterIcon(64)) == 0,
+                    "theme icon matches side-view master");
             ThemeRefresh.apply(root);
             BufferedImage markDark = render(mark);
-            check(pixelDiff(markDark, markWb) > 10, "BrandMark changes icon after dark theme refresh");
+            eq(0, pixelDiff(markDark, markWb), "BrandMark keeps side-view icon after dark theme refresh");
             eq("/assets/app_icon.png", UiTheme.iconResource(), "dark iconResource");
+            BufferedImage markAlpha = renderTransparent(mark);
+            eq(46, mark.getPreferredSize().width, "BrandMark preferred size 46");
+            eq(0, alphaAt(markAlpha, 0, 0), "BrandMark rounded tile corner transparent");
+            check(cyanPixelCount(markAlpha) > 80,
+                    "BrandMark paints side-view icon cyan glow/infinity: " + cyanPixelCount(markAlpha));
+            check(labelContains(header, "MAC STUDIO") && labelContains(header, "COLOR PICKER"),
+                    "header keeps MAC STUDIO · COLOR PICKER brand title");
+            check(findComponent(header, BrandMark.class) != null, "header embeds BrandMark side-view icon");
 
             Map<String, String> missMap = new LinkedHashMap<>(wb.properties());
             missMap.put("MacStudio.iconResource", "/assets/no_such_icon_resource.png");
@@ -2478,6 +2643,17 @@ public final class PresentationSelfTest extends TestSuite {
             BufferedImage vectorA = AppIconFactory.createAppIcon(64);
             eq(64, vectorA.getWidth(), "vector fallback width 64");
             eq(64, vectorA.getHeight(), "vector fallback height 64");
+            eq(0, alphaAt(vectorA, 0, 0), "vector fallback rounded corner transparent");
+            int fallbackTile = vectorA.getRGB(8, 8);
+            check(((fallbackTile >> 16) & 0xFF) < 100 && ((fallbackTile >> 8) & 0xFF) < 100
+                    && (fallbackTile & 0xFF) < 100,
+                    "vector fallback dark tile replaces old pink square: " + Integer.toHexString(fallbackTile));
+            int fallbackCenter = vectorA.getRGB(32, 32);
+            check(!(((fallbackCenter >> 16) & 0xFF) > 150 && (fallbackCenter & 0xFF) > 150
+                    && ((fallbackCenter >> 8) & 0xFF) < 120),
+                    "vector fallback center no longer old pink/purple gradient");
+            check(gradientGlowPixels(vectorA) > 20,
+                    "vector fallback paints cyan/pink bottom glow: " + gradientGlowPixels(vectorA));
             missMap.put("@pink", "#ABCDEF");
             missMap.put("@purple", "#123456");
             missMap.put("@cyan", "#654321");
@@ -2949,6 +3125,53 @@ public final class PresentationSelfTest extends TestSuite {
 
     private static boolean sameColor(Color a, Color b) {
         return a != null && b != null && rgbInt(a) == rgbInt(b);
+    }
+
+    private static BufferedImage renderTransparent(JComponent component) {
+        BufferedImage img = new BufferedImage(component.getWidth(), component.getHeight(),
+                BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        component.paint(g);
+        g.dispose();
+        return img;
+    }
+
+    private static int cyanPixelCount(BufferedImage img) {
+        int count = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int rgb = img.getRGB(x, y);
+                int a = (rgb >>> 24) & 0xFF;
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (a > 128 && b > 140 && g > 100 && r < 130) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static int gradientGlowPixels(BufferedImage img) {
+        int count = 0;
+        int y0 = img.getHeight() * 43 / 64;
+        int y1 = img.getHeight() * 53 / 64;
+        for (int y = y0; y < y1 && y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int rgb = img.getRGB(x, y);
+                int a = (rgb >>> 24) & 0xFF;
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                boolean cyanGlow = b > 120 && g > 80 && r < 130;
+                boolean pinkGlow = r > 120 && b > 90 && g < 120;
+                if (a > 128 && (cyanGlow || pinkGlow)) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static int pixelDiff(BufferedImage a, BufferedImage b) {

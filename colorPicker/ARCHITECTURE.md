@@ -120,7 +120,7 @@ src/ru/macstudio/colorpicker/
       PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
       AssignmentCard.java                # карточка назначения окон 1–44 (4×11 плиток)
       StatusBarPanel.java                # нижняя строка статуса и цикла
-      AppIconFactory.java                # иконка из MacStudio.iconResource (WB/dark PNG) или векторный fallback из токенов
+      AppIconFactory.java                # иконка «вид модели сбоку» из мастера/ресурса темы или новый векторный силуэт из токенов
       BrandMark.java                     # кэш иконки шапки с перегенерацией в applyTheme
       CardWindowHost.java                # немодальный диалог карточки 792 px с обновлением темы и иконки
       ColorTablesPanel.java, FallbackButtonsPanel.java, HeaderPanel.java, DockedColumnsLayout.java
@@ -757,17 +757,20 @@ NORTH с удалением из старого родителя (`buildDockedTr
   и отписывается в `windowClosed`. `HeaderPanel` обновляет HTML-цвет бренда/подписи, `ColorSlot` —
   тултипы с `textMuted`/`slotNeutral`, `AssignmentCard` хранит последний view-model и переустанавливает
   подписи/пилюлю, `CardWindowHost` обновляет контент/иконку и сохраняет синхронизацию дубликатов.
-- **Иконка.** `AppIconFactory.createAppIcon(size)` читает `UiTheme.iconResource()` (`/assets/app_icon.png`
-  для dark, `/assets/app_icon_wb.png` для WB), при отсутствии/ошибке PNG строит векторную иконку из
-  текущих токенов `pink/purple/cyan/ice/onAccent`; `createWindowIcons()` даёт набор 64/256/1024 для
-  `setIconImages`. `BrandMark.applyTheme()` перегенерирует кэшированный `BufferedImage`;
-  `ColorPickerFrame` и хосты окон/диалогов обновляют иконки вместе с темой.
+- **Иконка.** `AppIconFactory.createAppIcon(size)` читает `UiTheme.iconResource()` (`/assets/app_icon_wb.png`
+  и `/assets/app_icon.png` — один и тот же растровый мастер «вид модели сбоку» для WB и dark),
+  при отсутствии/ошибке PNG строит новый векторный силуэт подставки сбоку из текущих токенов
+  (тёмная плитка, корпус, свечение cyan/pink, знак ∞); `createMasterIcon(size)` явно грузит мастер
+  `MASTER_RESOURCE` независимо от темы для headless-генераторов PNG/ICO; `createWindowIcons()` даёт
+  набор 64/256/1024 для `setIconImages` окон и диалогов. `BrandMark.applyTheme()` перегенерирует
+  кэшированный `BufferedImage` (46×46, прозрачные углы плитки); `ColorPickerFrame` и хосты
+  окон/диалогов обновляют иконки вместе с темой.
 - **Проверки.** `PresentationSelfTest`: `UiTheme` fallback/синтетическая тема/FlatLaf-функции/валидация/
   пиксели/HTML; `SceneTheme` parse/WB/dark/невалидные токены и uniforms шейдеров; `ThemeController`
   приоритет/отказы/откат LAF/Preferences/постер/CLI `--theme`/пустые stdout-stderr; `ThemeRefresh`
-  (рекурсия, пиксели, HTML, тултипы, кнопки, иконка WB↔dark, векторный fallback); совместимость
+  (рекурсия, пиксели, HTML, тултипы, кнопки, одинаковая иконка WB/dark, векторный fallback); совместимость
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизации после смены темы. `DataSelfTest` — каталог,
   обе темы, обязательные ключи/формат чисел, битый/отсутствующий файл, Preferences round-trip.
   Итог на момент блока B: `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data, 65 Presentation,
-  6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — 109/109 (66 Presentation); после Windows-доработки 29.12.2026 (раздел 13) — `PASS (113/113 tests)` (70 Presentation).
+  6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — 109/109 (66 Presentation); после Windows-доработки 29.12.2026 (раздел 13) — `PASS (113/113 tests)` (70 Presentation); после доработки иконки «вид модели сбоку» 30.12.2026 — `PASS (117/117 tests)` (23 Domain, 15 Data, 73 Presentation, 6 ArchitectureGuard).
   Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`.
