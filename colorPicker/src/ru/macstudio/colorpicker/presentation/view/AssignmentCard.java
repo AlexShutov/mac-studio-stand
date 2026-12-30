@@ -3,7 +3,6 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
@@ -25,21 +24,27 @@ import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
+import ru.macstudio.colorpicker.presentation.view.component.Compressible;
 import ru.macstudio.colorpicker.presentation.view.component.CornerLabel;
 import ru.macstudio.colorpicker.presentation.view.component.PillLabel;
+import ru.macstudio.colorpicker.presentation.view.component.PreferredHeightStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /**
  * Карточка «Назначение цветов окнам 1–44»: плитки 4 групп по 11 окон и сводка цикла.
  * Обновляется из снимка контроллера при каждом изменении цикла.
  */
-public final class AssignmentCard extends CardPanel implements ThemeAware {
+public final class AssignmentCard extends CardPanel implements ThemeAware, Compressible {
 
+    private final JPanel header;
     private final JLabel title;
     private final PillLabel cyclePill;
     private final JLabel assignmentSubtitle;
+    private final JPanel pillWrap;
     private final List<WindowTile> windowTiles = new ArrayList<>();
     private ColorPickerViewModel lastVm;
+    private int horizontalLevel;
+    private int verticalLevel;
 
     public AssignmentCard(ColorPickerViewModel vm) {
         super(new BorderLayout());
@@ -47,7 +52,7 @@ public final class AssignmentCard extends CardPanel implements ThemeAware {
         inner.setOpaque(false);
         inner.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
 
-        JPanel header = new JPanel(new BorderLayout(10, 0));
+        header = new JPanel(new BorderLayout(10, 0));
         header.setOpaque(false);
         JPanel titles = new JPanel();
         titles.setOpaque(false);
@@ -63,7 +68,7 @@ public final class AssignmentCard extends CardPanel implements ThemeAware {
         titles.add(assignmentSubtitle);
         header.add(titles, BorderLayout.WEST);
         cyclePill = new PillLabel("Цикл: 1 цвет", UiTheme::cyan, UiTheme::ice);
-        JPanel pillWrap = new JPanel(new BorderLayout());
+        pillWrap = new JPanel(new BorderLayout());
         pillWrap.setOpaque(false);
         pillWrap.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
         pillWrap.add(cyclePill, BorderLayout.EAST);
@@ -107,25 +112,98 @@ public final class AssignmentCard extends CardPanel implements ThemeAware {
         update(vm);
     }
 
-    /** Высота карточки при заданной ширине: временный размер и раскладка без смены видимости. */
+    /** Высота карточки при заданной ширине без смены видимости (общая стратегия замера). */
+    @Override
     public int preferredHeightForWidth(int width) {
-        Dimension old = getSize();
-        setSize(Math.max(1, width), Math.max(100, old.height > 0 ? old.height : 600));
-        try {
-            layoutTree(this);
-            return getPreferredSize().height;
-        } finally {
-            setSize(old);
-        }
+        return PreferredHeightStrategy.measure(this, width);
     }
 
-    private static void layoutTree(Container container) {
-        container.doLayout();
-        for (Component child : container.getComponents()) {
-            if (child instanceof Container nested) {
-                layoutTree(nested);
+    private void applyDegradationVisibility() {
+        header.setVisible(verticalLevel < 2);
+        title.setVisible(verticalLevel < 2);
+        assignmentSubtitle.setVisible(verticalLevel < 1 && horizontalLevel < 2);
+        pillWrap.setVisible(verticalLevel < 2 && horizontalLevel < 1);
+        revalidate();
+        repaint();
+    }
+
+    @Override
+    public int freeReserve(Axis axis) {
+        return 0;
+    }
+
+    @Override
+    public int nextStepRelease(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            if (horizontalLevel == 0) {
+                return Math.max(1, pillWrap.getPreferredSize().width);
             }
+            if (horizontalLevel == 1) {
+                return Math.max(1, assignmentSubtitle.getPreferredSize().width);
+            }
+            return 0;
         }
+        if (verticalLevel == 0) {
+            return Math.max(1, assignmentSubtitle.getPreferredSize().height + 2);
+        }
+        if (verticalLevel == 1) {
+            return Math.max(1, title.getPreferredSize().height + 2);
+        }
+        return 0;
+    }
+
+    @Override
+    public int applyNextStep(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            if (horizontalLevel >= 2) {
+                return 0;
+            }
+            int released = nextStepRelease(Axis.HORIZONTAL);
+            horizontalLevel++;
+            applyDegradationVisibility();
+            return released;
+        }
+        if (verticalLevel >= 2) {
+            return 0;
+        }
+        int width = getWidth() > 0 ? getWidth() : 792;
+        int before = PreferredHeightStrategy.measure(this, width);
+        verticalLevel++;
+        applyDegradationVisibility();
+        int after = PreferredHeightStrategy.measure(this, width);
+        return Math.max(1, before - after);
+    }
+
+    @Override
+    public int restoreStep(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            if (horizontalLevel <= 0) {
+                return 0;
+            }
+            horizontalLevel--;
+            int occupied = nextStepRelease(Axis.HORIZONTAL);
+            applyDegradationVisibility();
+            return occupied;
+        }
+        if (verticalLevel <= 0) {
+            return 0;
+        }
+        int width = getWidth() > 0 ? getWidth() : 792;
+        int before = PreferredHeightStrategy.measure(this, width);
+        verticalLevel--;
+        applyDegradationVisibility();
+        int after = PreferredHeightStrategy.measure(this, width);
+        return Math.max(1, after - before);
+    }
+
+    @Override
+    public boolean isDegraded(Axis axis) {
+        return axis == Axis.HORIZONTAL ? horizontalLevel > 0 : verticalLevel > 0;
+    }
+
+    @Override
+    public int degradedLevel(Axis axis) {
+        return axis == Axis.HORIZONTAL ? horizontalLevel : verticalLevel;
     }
 
     /** Переустановка подписей, пилюли и плиток под текущие токены темы. */

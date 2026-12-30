@@ -33,6 +33,16 @@ public final class ColorPickerLayoutState {
      * Если ряд не вмещает такую ширину — плашка перестраивается в столбец на всю ширину таблиц.
      */
     public static final int BUTTON_READABLE_MIN_WIDTH = 116;
+    /** Полная высота шапки (FULL); в NO_SUBTITLE высота динамическая по контенту, в COLLAPSED — 0. */
+    public static final int HEADER_FULL_HEIGHT = 78;
+    /** Пороги горизонтальной деградации шапки: подзаголовок скрывается ниже 720 px. */
+    public static final int HEADER_SUBTITLE_MIN_WIDTH = 720;
+    /** Заголовок сокращается до «MAC STUDIO» ниже 450 px. */
+    public static final int HEADER_FULL_TITLE_MIN_WIDTH = 450;
+    /** Заголовок скрывается полностью (остаётся знак) ниже 260 px. */
+    public static final int HEADER_TITLE_MIN_WIDTH = 260;
+    /** Ниже этой ширины заголовок списка и «Очистить список» переходят в две строки. */
+    public static final int SELECTED_HEADER_TWO_ROWS_BELOW = 430;
 
     public enum Mode { FULL, NO_DETAILS, HEX_ONLY }
 
@@ -89,6 +99,23 @@ public final class ColorPickerLayoutState {
         return new Widths(leftCell, rightCell, tables, view);
     }
 
+    /** Горизонтальная ступень деградации шапки по ширине: 0 полная, 1 без подзаголовка, 2 короткий заголовок, 3 только знак. */
+    public static int headerHorizontalLevel(int width) {
+        if (width <= 0) {
+            return 0;
+        }
+        if (width >= HEADER_SUBTITLE_MIN_WIDTH) {
+            return 0;
+        }
+        if (width >= HEADER_FULL_TITLE_MIN_WIDTH) {
+            return 1;
+        }
+        if (width >= HEADER_TITLE_MIN_WIDTH) {
+            return 2;
+        }
+        return 3;
+    }
+
     /** Режим карточки «Цвет» по ширине таблиц. */
     public static Mode modeForTablesWidth(int tablesWidth) {
         if (tablesWidth >= COLOR_FULL_MIN) {
@@ -108,12 +135,14 @@ public final class ColorPickerLayoutState {
         Widths widths = widths(in.docked(), in.contentW());
         int tablesWidth = widths.tablesWidth();
         Mode mode = modeForTablesWidth(tablesWidth);
+        // Эффективная высота шапки по её вертикальному состоянию: FULL 78, NO_SUBTITLE динамическая, COLLAPSED 0.
+        int headerH = Math.max(0, Math.min(HEADER_FULL_HEIGHT, in.headerH()));
         int cards = 3 + (in.allowAssignment() ? 1 : 0);
         int fullH = in.colorH() + in.selectedH() + in.paletteH()
                 + (in.allowAssignment() ? in.assignmentH() : 0) + TABLES_GAP * (cards - 1);
         int availableH = (in.docked()
                 ? in.contentH() - in.statusH()
-                : in.contentH() - in.statusH() - in.headerH()) - VERTICAL_INSET;
+                : in.contentH() - in.statusH() - headerH) - VERTICAL_INSET;
         boolean heightFallback = availableH < fullH;
         boolean fallback = tablesWidth < TABLES_FULL_WIDTH || heightFallback;
         boolean detailsOpen = in.detailsRequested() && fallback && mode != Mode.FULL;
@@ -143,14 +172,14 @@ public final class ColorPickerLayoutState {
         }
 
         int requiredContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(visibleH, in.headerH() + VIEW_MIN_HEIGHT)
-                : in.headerH() + VERTICAL_INSET + visibleH + in.statusH();
+                ? in.statusH() + VERTICAL_INSET + Math.max(visibleH, headerH + VIEW_MIN_HEIGHT)
+                : headerH + VERTICAL_INSET + visibleH + in.statusH();
         int requiredFullContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(fullH, in.headerH() + VIEW_MIN_HEIGHT)
-                : in.headerH() + VERTICAL_INSET + fullH + in.statusH();
+                ? in.statusH() + VERTICAL_INSET + Math.max(fullH, headerH + VIEW_MIN_HEIGHT)
+                : headerH + VERTICAL_INSET + fullH + in.statusH();
         int minContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(floorH, in.headerH() + VIEW_MIN_HEIGHT)
-                : in.headerH() + VERTICAL_INSET + floorH + in.statusH();
+                ? in.statusH() + VERTICAL_INSET + Math.max(floorH, headerH + VIEW_MIN_HEIGHT)
+                : headerH + VERTICAL_INSET + floorH + in.statusH();
         int minContentW = in.docked() ? DOCKED_MIN_WIDTH : COMPACT_MIN_WIDTH;
 
         boolean showColor = !detailsOpen;

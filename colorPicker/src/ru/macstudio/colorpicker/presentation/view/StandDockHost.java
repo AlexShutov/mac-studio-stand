@@ -166,6 +166,11 @@ public final class StandDockHost extends JPanel {
         return docked;
     }
 
+    /** Панель визуализации (протокол сжимаемости для оркестратора левой колонки). */
+    public StandRenderPanel renderPanel() {
+        return panel;
+    }
+
     public void toggleDock() {
         if (docked) {
             undock();

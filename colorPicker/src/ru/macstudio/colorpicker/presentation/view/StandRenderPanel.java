@@ -29,12 +29,15 @@ import javax.swing.SwingUtilities;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
+import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.Pick;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.render.StandEngineListener;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
+import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
+import ru.macstudio.colorpicker.presentation.view.component.Compressible;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
@@ -42,7 +45,7 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
  * Панель визуализации: показывает кадры движка, ловит мышь, сообщает состояние вращения слушателям.
  * Потокобезопасность: колбэки движка приходят в потоке GL и переключаются на EDT; команды движку — через send().
  */
-public final class StandRenderPanel extends JPanel {
+public final class StandRenderPanel extends JPanel implements Compressible {
     public static final int MIN_WIDTH = ColorPickerLayoutState.VIEW_MIN_WIDTH;
     public static final int MIN_HEIGHT = ColorPickerLayoutState.VIEW_MIN_HEIGHT;
     private static final DirectColorModel MODEL =
@@ -69,6 +72,12 @@ public final class StandRenderPanel extends JPanel {
     private volatile StandRotationState rotationState = new StandRotationState(true, true, 0f, 15f);
     private volatile ColorPickerViewModel viewModel;
     private SceneTheme sceneTheme;
+    private final float[] boundsMin;
+    private final float[] boundsMax;
+    private float unscaledAspectCache = -1f;
+    private int thresholdWidth = -1;
+    private int thresholdHeight;
+    private boolean modelScalingDegraded;
 
     private boolean pressed;
     private boolean dragged;
@@ -87,6 +96,8 @@ public final class StandRenderPanel extends JPanel {
                             SceneTheme sceneTheme) {
         this.onPick = onPick;
         this.sceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
+        boundsMin = geometry == null ? null : geometry.boundsMin;
+        boundsMax = geometry == null ? null : geometry.boundsMax;
         setOpaque(false);
         setPreferredSize(new Dimension(480, 420));
         setMinimumSize(new Dimension(MIN_WIDTH, MIN_HEIGHT));
@@ -229,6 +240,85 @@ public final class StandRenderPanel extends JPanel {
         }
         spaceMouseHint = available;
         repaint();
+    }
+
+    /** Высота начала масштабирования модели при заданной ширине кадра (px), кэш по ширине. */
+    public int unscaledHeightForWidth(int width) {
+        if (width <= 0) {
+            return 0;
+        }
+        if (boundsMin != null && boundsMax != null) {
+            if (unscaledAspectCache < 0f) {
+                unscaledAspectCache = StandCamera.fillUnscaledAspect(boundsMin, boundsMax, StandSceneRenderer.FOV_DEG);
+            }
+            if (width != thresholdWidth) {
+                thresholdWidth = width;
+                thresholdHeight = (int) Math.ceil(width / unscaledAspectCache);
+            }
+            return thresholdHeight;
+        }
+        return (int) Math.ceil(width * (double) MIN_HEIGHT / MIN_WIDTH);
+    }
+
+    /** Нормированный масштаб модели кадра по той же формуле, что применяет рендер. */
+    public float fillScale() {
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) {
+            return 0f;
+        }
+        int threshold = unscaledHeightForWidth(width);
+        return threshold <= 0 ? 0f : Math.min(1f, height / (float) threshold);
+    }
+
+    @Override
+    public int freeReserve(Axis axis) {
+        if (axis != Axis.VERTICAL || getWidth() <= 0) {
+            return 0;
+        }
+        return Math.max(0, getHeight() - unscaledHeightForWidth(getWidth()));
+    }
+
+    @Override
+    public int nextStepRelease(Axis axis) {
+        if (axis != Axis.VERTICAL || modelScalingDegraded || getWidth() <= 0) {
+            return 0;
+        }
+        return Math.max(0, unscaledHeightForWidth(getWidth()) - MIN_HEIGHT);
+    }
+
+    @Override
+    public int applyNextStep(Axis axis) {
+        if (axis != Axis.VERTICAL || modelScalingDegraded) {
+            return 0;
+        }
+        int released = nextStepRelease(axis);
+        modelScalingDegraded = true;
+        return released;
+    }
+
+    @Override
+    public int restoreStep(Axis axis) {
+        if (axis != Axis.VERTICAL || !modelScalingDegraded) {
+            return 0;
+        }
+        modelScalingDegraded = false;
+        return getWidth() <= 0 ? 0 : Math.max(0, unscaledHeightForWidth(getWidth()) - MIN_HEIGHT);
+    }
+
+    @Override
+    public boolean isDegraded(Axis axis) {
+        return axis == Axis.VERTICAL && modelScalingDegraded;
+    }
+
+    @Override
+    public int degradedLevel(Axis axis) {
+        return isDegraded(axis) ? 1 : 0;
+    }
+
+    @Override
+    public int unstretchedExtent(Axis axis, int crossExtent) {
+        return axis == Axis.VERTICAL ? unscaledHeightForWidth(crossExtent) : 0;
     }
 
     /** Останавливает движок — только при закрытии приложения. */
