@@ -792,3 +792,66 @@ NORTH с удалением из старого родителя (`buildDockedTr
   Итог на момент блока B: `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data, 65 Presentation,
   6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — 109/109 (66 Presentation); после Windows-доработки 29.12.2026 (раздел 13) — `PASS (113/113 tests)` (70 Presentation); после доработки иконки «вид модели сбоку» 30.12.2026 — `PASS (117/117 tests)` (23 Domain, 15 Data, 73 Presentation, 6 ArchitectureGuard); после доработки двух иконок и фабричных цветов 30.12.2026 — `PASS (120/120 tests)` (24 Domain, 16 Data, 74 Presentation, 6 ArchitectureGuard): добавлены `testDefaultColorSchemeSource`, `testDefaultColorScheme`, `testFreshDefaultsMatchIconScheme`, расширены `testAppIconIcoAsset`/`testSideViewIconMasterAndGenerators` (два мастера, прозрачность/цвета 3D-мастера, ICO попиксельно из системного мастера).
   Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`; прозрачный системный кадр (yaw 35/pitch 18): `Color check: 23/23 OK`.
+  После этапа B (раздел 12): `SELF-TEST RESULT: PASS (129/129 tests)` (24 Domain, 16 Data, 83 Presentation, 6 ArchitectureGuard).
+
+## 12. Вертикальное сжатие, `Compressible`, оркестратор и MigLayout (этап B, 30.12.2026)
+
+- **`Compressible`** (`presentation.view.component`) — порт сжатия вьюхи: оси HORIZONTAL/VERTICAL,
+  `freeReserve`, `nextStepRelease`, `applyNextStep`/`restoreStep`/`reset` с возвратом px,
+  `isDegraded`/`degradedLevel`, `unstretchedExtent(axis,crossExtent)` (порог без деградации) и
+  `preferredHeightForWidth` (0 — не участвует в замере колонки). Вьюха инкапсулирует только свои
+  шаги и не знает соседей, контейнер и политику; сброс по умолчанию откатывает шаги циклом.
+- **Порог масштабирования 3D по ширине** (`StandCamera`): `fillBaseDistance` — дистанция кадра при
+  широком аспекте (нижнее поле, 903,76 мм); `fillUnscaledAspect` — порог аспекта ≈0,947 (бинарный
+  поиск по существующему `fillDistance`); `unscaledHeightForWidth(width)` — высота начала масштаба
+  = ceil(width/aspect) (490→518, 792→837, 1200→1268; не константа 466); `fillScale(width,height)`
+  = min(1, height/порог); `fillViewDistance = base*max(1,h/порог)`. `StandSceneRenderer.fillView`
+  применяет эту формулу (кэш порога по ширине и дистанции по паре width/height), поэтому при высоте
+  ≥ порога пиксельный масштаб модели постоянен, ниже порога масштабируется пропорционально высоте;
+  постеры без fill остаются на `fitDistance`. `StandRenderPanel` реализует `Compressible`:
+  вертикальный запас = max(0, height − unscaledHeightForWidth(width)), затем один шаг
+  масштабирования (ёмкость порог−466); минимум 490×466 сохранён.
+- **`HeaderPanel`** на MigLayout (`hidemode 3`, wrap строк заголовка/подзаголовка, после смены
+  видимости/ограничений — revalidate на EDT): вертикальные состояния FULL=78 → NO_SUBTITLE
+  (подзаголовок скрыт, высота динамическая по бренду/заголовку и полям, сейчас 66) → COLLAPSED=0
+  (бренд/заголовок/подзаголовок скрыты, paint возвращается сразу, фон/линии не рисуются); шаги
+  возвращают px и симметрично откатываются. Горизонтальные ступени (720 подзаголовок, 450 короткий
+  заголовок, 260 только знак) задаёт политика `headerHorizontalLevel`, а применяет оркестратор;
+  `doLayout` не мутирует видимость/текст. `applyTheme` сохраняет вертикальное/горизонтальное состояние.
+- **Оркестратор левой колонки** `AdaptiveColumnPanel` + собственный `AdaptiveColumnLayout`
+  (LayoutManager): упорядоченные дети с приоритетами осей; фиксированные дети (шапка) отдают
+  preferred height текущего состояния, растягиваемый ребёнок (`standPane`, делегат `StandRenderPanel`,
+  поля 10/18/8/0) получает остаток. При сжатии сначала расходуется свободный запас вьюшки
+  (шапка не тронута), затем в порядке приоритета шаги фиксированных детей (подзаголовок → шапка),
+  затем шаг масштабирования вьюшки; при росте шаги восстанавливаются в обратном порядке, только
+  если после отката вьюшка снова не ниже порога. Состояние детерминировано по высоте/ширине
+  (нет осцилляции), горизонтальные политики синхронизируют ступени по ширине контейнера;
+  `preferredLayoutSize`/`minimumLayoutSize` суммируют детей и поля. Компактный центр использует тот же
+  оркестратор (шапка + stretch таблиц без вертикальной деградации).
+- **Политика высот.** `ColorPickerLayoutState` получает эффективную высоту шапки (clamp 0..78):
+  docked минимум при COLLAPSED — `status+18+max(floorH,466)`; малые карточки 514 вместо 592,
+  реальные цвета floorH=701 → 749 доминирует; компактные формулы падают на высоту шапки.
+  Пороги шапки и списка — константы политики (`HEADER_FULL_HEIGHT`, `HEADER_SUBTITLE_MIN_WIDTH=720`,
+  `HEADER_FULL_TITLE_MIN_WIDTH=450`, `HEADER_TITLE_MIN_WIDTH=260`, `SELECTED_HEADER_TWO_ROWS_BELOW=430`).
+- **Правая колонка.** `ColorPickerCard` (шаги режимов FULL→NO_DETAILS→HEX_ONLY по обеим осям),
+  `SelectedColorsCard` (горизонтальный шаг узкого заголовка <430, вертикальный шаг скрытия заголовка),
+  `PaletteCard` (уменьшение колонок/скрытие заголовка), `AssignmentCard`, `FallbackButtonsPanel`
+  реализуют `Compressible`. Общая `PreferredHeightStrategy` заменила дублированный layoutTree в трёх
+  карточках; `ColorTablesPanel.measureHeights` вызывает протокол `preferredHeightForWidth` без
+  instanceof по типам. `ColorTablesOrchestrator` синхронизирует горизонтальные ступени карточек по
+  ширине таблиц, меряет высоты, решает политику и применяет видимость карточек, детали и метрики
+  плашки; `ColorPickerFrame.updateResponsiveLayout` оставляет оконные колбэки (окна карточек,
+  active кнопок), минимум и размер. `FallbackButtonsPanel` перестроена на MigLayout с динамическими
+  ограничениями ряда/столбца (`wrap 1` для столбца, фиксированные высоты строк, revalidate на EDT).
+  `DockedColumnsLayout` сохранён для ширин/ячейки/встроенного поведения.
+- **Зависимость и проверки.** `pom.xml`: `net.miginfocom:miglayout-swing:11.4.2` (+ `miglayout-core`
+  транзитивно); fat jar содержит 40 классов `net/miginfocom/`; лицензии не добавлялись.
+  `PresentationSelfTest` +9 проверок: порог масштаба 490/792/1200 и постоянство пиксельного масштаба
+  в запасе, протокол на фейках, вертикальные состояния шапки и пустой paint COLLAPSED, оркестратор
+  с фейковыми вьюхами (порядок, границы ±1, идемпотентность, откат без осцилляции), горизонтальные
+  пороги 720/450/260 через оркестратор, политика с COLLAPSED (514/592/749), реальный порядок
+  `HeaderPanel`+`StandRenderPanel`, протокол правых карточек и `ColorTablesOrchestrator`.
+  Итог: Built; `--test` → PASS 129/129. GUI-смоук Windows со скриншотами в
+  `%TEMP%\kilo\stageb_gui2\`; багхунт — `docs/BUGS.md`, `BUG-VC-01..05`; ручные пункты macOS —
+  `tools/mac_check.md`. Остаток Stage C (декомпозиция окна на `CardWindowsHost`/
+  `WindowBoundsController`) и Compose не входили в этап.
