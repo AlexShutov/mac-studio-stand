@@ -35,6 +35,8 @@ import ru.macstudio.colorpicker.presentation.view.component.AccentButton;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
+import ru.macstudio.colorpicker.presentation.view.component.Compressible;
+import ru.macstudio.colorpicker.presentation.view.component.PreferredHeightStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.HexagonalColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 
@@ -44,7 +46,7 @@ import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
  * справа превью редактируемого слота, поля HEX/RGB/HSV и кнопка «Добавить в список».
  * Единый HSV-снимок контроллера передаётся обоим пикерам; события обоих идут в один колбэк.
  */
-public final class ColorPickerCard extends CardPanel implements ThemeAware {
+public final class ColorPickerCard extends CardPanel implements ThemeAware, Compressible {
 
     private final ColorPickerController controller;
     private final List<ColorPicker> pickers = new ArrayList<>();
@@ -306,24 +308,108 @@ public final class ColorPickerCard extends CardPanel implements ThemeAware {
     }
 
     /** Высота карточки при заданной ширине (по текущему режиму) без смены видимости. */
+    @Override
     public int preferredHeightForWidth(int width) {
-        Dimension old = getSize();
-        setSize(Math.max(1, width), Math.max(100, old.height > 0 ? old.height : 600));
-        try {
-            layoutTree(this);
-            return getPreferredSize().height;
-        } finally {
-            setSize(old);
-        }
+        return PreferredHeightStrategy.measure(this, width);
     }
 
-    private static void layoutTree(Container container) {
-        container.doLayout();
-        for (Component child : container.getComponents()) {
-            if (child instanceof Container nested) {
-                layoutTree(nested);
-            }
+    private static int modeLevel(ColorPickerLayoutState.Mode m) {
+        if (m == ColorPickerLayoutState.Mode.FULL) {
+            return 0;
         }
+        return m == ColorPickerLayoutState.Mode.NO_DETAILS ? 1 : 2;
+    }
+
+    private static ColorPickerLayoutState.Mode modeAtLevel(int level) {
+        if (level <= 0) {
+            return ColorPickerLayoutState.Mode.FULL;
+        }
+        return level == 1 ? ColorPickerLayoutState.Mode.NO_DETAILS : ColorPickerLayoutState.Mode.HEX_ONLY;
+    }
+
+    private static int modeWidth(int level) {
+        if (level <= 0) {
+            return 792;
+        }
+        return level == 1 ? 570 : 330;
+    }
+
+    private int measureHeightInMode(ColorPickerLayoutState.Mode target, int width) {
+        ColorPickerLayoutState.Mode saved = mode;
+        if (saved != target) {
+            applyMode(target);
+        }
+        int height = PreferredHeightStrategy.measure(this, width);
+        if (saved != target) {
+            applyMode(saved);
+        }
+        return height;
+    }
+
+    @Override
+    public int freeReserve(Axis axis) {
+        return 0;
+    }
+
+    @Override
+    public int nextStepRelease(Axis axis) {
+        int level = modeLevel(mode);
+        if (level >= 2) {
+            return 0;
+        }
+        if (axis == Axis.HORIZONTAL) {
+            return Math.max(0, modeWidth(level) - modeWidth(level + 1));
+        }
+        int width = getWidth() > 0 ? getWidth() : 792;
+        int before = measureHeightInMode(mode, width);
+        int after = measureHeightInMode(modeAtLevel(level + 1), width);
+        return Math.max(1, before - after);
+    }
+
+    @Override
+    public int applyNextStep(Axis axis) {
+        int level = modeLevel(mode);
+        if (level >= 2) {
+            return 0;
+        }
+        if (axis == Axis.HORIZONTAL) {
+            int released = Math.max(0, modeWidth(level) - modeWidth(level + 1));
+            applyMode(modeAtLevel(level + 1));
+            return released;
+        }
+        int width = getWidth() > 0 ? getWidth() : 792;
+        int before = measureHeightInMode(mode, width);
+        int after = measureHeightInMode(modeAtLevel(level + 1), width);
+        applyMode(modeAtLevel(level + 1));
+        return Math.max(0, before - after);
+    }
+
+    @Override
+    public int restoreStep(Axis axis) {
+        int level = modeLevel(mode);
+        if (level <= 0) {
+            return 0;
+        }
+        if (axis == Axis.HORIZONTAL) {
+            int occupied = Math.max(0, modeWidth(level - 1) - modeWidth(level));
+            applyMode(modeAtLevel(level - 1));
+            return occupied;
+        }
+        int width = getWidth() > 0 ? getWidth() : 792;
+        int before = measureHeightInMode(mode, width);
+        int after = measureHeightInMode(modeAtLevel(level - 1), width);
+        applyMode(modeAtLevel(level - 1));
+        return Math.max(0, after - before);
+    }
+
+    @Override
+    public boolean isDegraded(Axis axis) {
+        return mode != ColorPickerLayoutState.Mode.FULL;
+    }
+
+    @Override
+    public int degradedLevel(Axis axis) {
+        return modeLevel(mode);
     }
 
     /** Единый колбэк обоих пикеров: выбор цвета пользователем уходит в контроллер. */
