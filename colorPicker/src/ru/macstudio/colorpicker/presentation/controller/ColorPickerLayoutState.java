@@ -33,6 +33,16 @@ public final class ColorPickerLayoutState {
      * Если ряд не вмещает такую ширину — плашка перестраивается в столбец на всю ширину таблиц.
      */
     public static final int BUTTON_READABLE_MIN_WIDTH = 116;
+    /** Полная высота шапки (FULL); в NO_SUBTITLE высота динамическая по контенту, в COLLAPSED — 0. */
+    public static final int HEADER_FULL_HEIGHT = 78;
+    /** Пороги горизонтальной деградации шапки: подзаголовок скрывается ниже 720 px. */
+    public static final int HEADER_SUBTITLE_MIN_WIDTH = 720;
+    /** Заголовок сокращается до «MAC STUDIO» ниже 450 px. */
+    public static final int HEADER_FULL_TITLE_MIN_WIDTH = 450;
+    /** Заголовок скрывается полностью (остаётся знак) ниже 260 px. */
+    public static final int HEADER_TITLE_MIN_WIDTH = 260;
+    /** Ниже этой ширины заголовок списка и «Очистить список» переходят в две строки. */
+    public static final int SELECTED_HEADER_TWO_ROWS_BELOW = 430;
 
     public enum Mode { FULL, NO_DETAILS, HEX_ONLY }
 
@@ -87,6 +97,23 @@ public final class ColorPickerLayoutState {
         int tables = Math.max(TABLES_MIN_WIDTH, rightCell - CELL_INSET);
         int view = Math.max(VIEW_MIN_WIDTH, leftCell - CELL_INSET);
         return new Widths(leftCell, rightCell, tables, view);
+    }
+
+    /** Горизонтальная ступень деградации шапки по ширине: 0 полная, 1 без подзаголовка, 2 короткий заголовок, 3 только знак. */
+    public static int headerHorizontalLevel(int width) {
+        if (width <= 0) {
+            return 0;
+        }
+        if (width >= HEADER_SUBTITLE_MIN_WIDTH) {
+            return 0;
+        }
+        if (width >= HEADER_FULL_TITLE_MIN_WIDTH) {
+            return 1;
+        }
+        if (width >= HEADER_TITLE_MIN_WIDTH) {
+            return 2;
+        }
+        return 3;
     }
 
     /** Режим карточки «Цвет» по ширине таблиц. */

@@ -36,6 +36,7 @@ import ru.macstudio.colorpicker.domain.model.ThemeModel;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.component.AdaptiveColumnPanel;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 
 /**
@@ -66,7 +67,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private JPanel rootPanel;
     private HeaderPanel headerPanel;
     private JPanel centerPanel;
-    private JPanel leftColumn;
+    private AdaptiveColumnPanel leftColumn;
+    private AdaptiveColumnPanel compactColumn;
     private JPanel standPane;
     private JPanel tablesPane;
     private ColorPickerCard dialogColorCard;
@@ -190,8 +192,10 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         centerPanel = new JPanel();
         centerPanel.setBackground(UiTheme.bgDeep());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
-        leftColumn = new JPanel(new BorderLayout());
+        leftColumn = new AdaptiveColumnPanel();
         leftColumn.setBackground(UiTheme.bgDeep());
+        compactColumn = new AdaptiveColumnPanel();
+        compactColumn.setBackground(UiTheme.bgDeep());
         standPane = new JPanel(new BorderLayout());
         standPane.setBackground(UiTheme.bgDeep());
         tablesPane = new JPanel(new BorderLayout());
@@ -554,35 +558,44 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         applyDockLayout(standDockHost.isDocked());
     }
 
-    /** Пристыкованная раскладка: ячейки из DockedColumnsLayout, шапка над левой визуализацией. */
+    /**
+     * Пристыкованная раскладка: ячейки из DockedColumnsLayout; левая колонка — оркестратор
+     * AdaptiveColumnPanel (шапка фиксирована сверху, запас вьюшки → подзаголовок → шапка → масштаб 3D).
+     */
     private void buildDockedTree() {
         if (headerPanel.getParent() != null) {
             headerPanel.getParent().remove(headerPanel);
         }
+        compactColumn.removeAllChildren();
         centerPanel.removeAll();
-        leftColumn.removeAll();
+        leftColumn.removeAllChildren();
         centerPanel.setLayout(new DockedColumnsLayout());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
         standPane.setBorder(BorderFactory.createEmptyBorder(10, ColorPickerLayoutState.CELL_INSET, 8, 0));
-        leftColumn.add(headerPanel, BorderLayout.NORTH);
-        leftColumn.add(standPane, BorderLayout.CENTER);
+        leftColumn.addFixed(headerPanel, headerPanel, 0);
+        leftColumn.addStretch(standPane, standDockHost == null ? null : standDockHost.renderPanel(), 1);
+        leftColumn.setHorizontalPolicy(headerPanel, ColorPickerLayoutState::headerHorizontalLevel);
         tablesPane.setBorder(BorderFactory.createEmptyBorder(10, 0, 8, ColorPickerLayoutState.CELL_INSET));
         centerPanel.add(leftColumn);
         centerPanel.add(tablesPane);
     }
 
-    /** Компактная раскладка: шапка сверху на всю ширину окна над таблицами. */
+    /** Компактная раскладка: шапка сверху на всю ширину окна над таблицами (оркестратор колонки). */
     private void buildCompactTree() {
         if (headerPanel.getParent() != null) {
             headerPanel.getParent().remove(headerPanel);
         }
+        leftColumn.removeAllChildren();
         centerPanel.removeAll();
+        compactColumn.removeAllChildren();
         centerPanel.setLayout(new BorderLayout());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
-        centerPanel.add(headerPanel, BorderLayout.NORTH);
+        compactColumn.addFixed(headerPanel, headerPanel, 0);
+        compactColumn.addStretch(tablesPane, null, 1);
+        compactColumn.setHorizontalPolicy(headerPanel, ColorPickerLayoutState::headerHorizontalLevel);
         tablesPane.setBorder(BorderFactory.createEmptyBorder(10, ColorPickerLayoutState.CELL_INSET,
                 8, ColorPickerLayoutState.CELL_INSET));
-        centerPanel.add(tablesPane, BorderLayout.CENTER);
+        centerPanel.add(compactColumn, BorderLayout.CENTER);
     }
 
     private void applyDockLayout(boolean docked) {
