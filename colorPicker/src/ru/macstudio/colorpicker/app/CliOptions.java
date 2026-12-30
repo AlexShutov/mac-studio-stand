@@ -5,7 +5,7 @@ import java.util.List;
 
 /** Разбор аргументов: --test/--selftest, --example, --out, --theme, --stand-poster, --stand-spike, --test-geometry, --spacemouse-probe, --help. */
 public record CliOptions(boolean test, boolean example, boolean help, boolean standSpike, boolean testGeometry,
-                         boolean posterNoBloom, boolean spaceMouseProbe, String spaceMouseSeconds,
+                         boolean posterNoBloom, boolean posterTransparent, boolean spaceMouseProbe, String spaceMouseSeconds,
                          String outArg, String posterPath, String posterSize,
                          String posterColors, String posterYaw, String posterPitch, String posterRoll,
                          String posterZoom, String posterReport, String themeArg, List<String> errors) {
@@ -36,6 +36,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         boolean standSpike = false;
         boolean testGeometry = false;
         boolean posterNoBloom = false;
+        boolean posterTransparent = false;
         boolean spaceMouseProbe = false;
         String spaceMouseSeconds = null;
         String outArg = null;
@@ -69,6 +70,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                     case "--report" -> posterReport = value(args, ++i, "--report", errors);
                     case "--theme" -> themeArg = themeValue(args, ++i, errors);
                     case "--no-bloom" -> posterNoBloom = true;
+                    case "--transparent" -> posterTransparent = true;
                     case "--spacemouse-probe" -> {
                         spaceMouseProbe = true;
                         if (i + 1 < args.length && isNumberToken(args[i + 1])) {
@@ -105,8 +107,8 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                 }
             }
         }
-        return new CliOptions(test, example, help, standSpike, testGeometry, posterNoBloom, spaceMouseProbe,
-                spaceMouseSeconds, outArg, posterPath, posterSize, posterColors, posterYaw, posterPitch,
+        return new CliOptions(test, example, help, standSpike, testGeometry, posterNoBloom, posterTransparent,
+                spaceMouseProbe, spaceMouseSeconds, outArg, posterPath, posterSize, posterColors, posterYaw, posterPitch,
                 posterRoll, posterZoom, posterReport, themeArg, errors);
     }
 
