@@ -1,14 +1,18 @@
 package ru.macstudio.colorpicker.domain.service;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import ru.macstudio.colorpicker.domain.model.AppColor;
+import ru.macstudio.colorpicker.domain.model.DefaultColorScheme;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.Palette;
 import ru.macstudio.colorpicker.domain.model.PaletteColor;
 import ru.macstudio.colorpicker.domain.model.PaletteGroup;
+import ru.macstudio.colorpicker.domain.port.DefaultColorSchemeSource;
 import ru.macstudio.colorpicker.domain.port.PaletteSource;
 
 /**
@@ -24,10 +28,14 @@ public final class PaletteService {
             "D", new String[]{"Весенние свежие", "молодая зелень, мята и цвет"});
 
     private final Palette palette;
+    private final DefaultColorScheme defaultScheme;
 
-    public PaletteService(PaletteSource source) {
+    public PaletteService(PaletteSource source, DefaultColorSchemeSource schemeSource) {
         if (source == null) {
             throw new IllegalArgumentException("Источник палитры не задан");
+        }
+        if (schemeSource == null) {
+            throw new IllegalArgumentException("Источник схемы цветов по умолчанию не задан");
         }
         List<PaletteColor> entries = source.entries();
         Map<String, List<AppColor>> byGroup = new LinkedHashMap<>();
@@ -49,6 +57,24 @@ public final class PaletteService {
             groups.add(new PaletteGroup(e.getKey(), title, subtitle, e.getValue()));
         }
         this.palette = new Palette(groups);
+        DefaultColorScheme raw = schemeSource.load().orElse(null);
+        this.defaultScheme = raw == null ? null : resolveScheme(raw);
+    }
+
+    private DefaultColorScheme resolveScheme(DefaultColorScheme raw) {
+        EnumMap<MainColorRole, AppColor> roles = new EnumMap<>(MainColorRole.class);
+        for (MainColorRole role : MainColorRole.values()) {
+            AppColor color = raw.mainColors().get(role);
+            roles.put(role, resolve(color.r, color.g, color.b));
+        }
+        List<AppColor> cycle = new ArrayList<>();
+        for (AppColor color : raw.selectedColors()) {
+            AppColor resolved = resolve(color.r, color.g, color.b);
+            if (cycle.stream().noneMatch(existing -> existing.sameRgb(resolved))) {
+                cycle.add(resolved);
+            }
+        }
+        return new DefaultColorScheme(roles, cycle);
     }
 
     public Palette palette() {
@@ -63,8 +89,19 @@ public final class PaletteService {
         return palette.groups();
     }
 
-    /** Цвет по умолчанию приложения — первый пресет палитры (A1). */
+    /** Схема цветов по умолчанию (роли и цикл) или null, если источник её не дал. */
+    public DefaultColorScheme defaultScheme() {
+        return defaultScheme;
+    }
+
+    /**
+     * Цвет роли BACKLIGHT из схемы по умолчанию; если схема недоступна — первый пресет палитры
+     * (совместимый резервный цвет).
+     */
     public AppColor defaultColor() {
+        if (defaultScheme != null) {
+            return defaultScheme.mainColors().get(MainColorRole.BACKLIGHT);
+        }
         List<AppColor> all = palette.all();
         if (all.isEmpty()) {
             throw new IllegalStateException("Палитра пуста — нет цвета по умолчанию");

@@ -685,3 +685,108 @@
 
 Остаточный ручной пункт macOS: `sh mac/make-icon.sh` (`iconutil -c icns`) и проверка Dock/диалогов
 на Apple Silicon — см. `tools/mac_check.md`, раздел «Иконка «вид модели сбоку» (30.12.2026)».
+
+## Багхунтинг иконок и дефолтных цветов (30.12.2026)
+
+Ветка `agent/2026-12-30-two-icons-defaults`; план `.kilo/plans/1798583465452-colorpicker-adaptive-miglayout-icon.md`,
+этап A. Итог: `SELF-TEST RESULT: PASS (120/120 tests)` (24 Domain, 16 Data, 74 Presentation, 6 ArchitectureGuard).
+Два мастера: окно/шапка — вид модели сбоку (`assets/app_icon_wb.png` = `assets/app_icon.png`), системная
+упаковочная иконка (Windows ICO, macOS ICNS, app-image) — прозрачный 3D-вид со стороны угла со знаками
+∞ и ∯ (`assets/app_icon_app.png`, кадр постера `stand.bin` yaw 35 / pitch 18 / zoom 0.58 / `--transparent`).
+Фабричная схема — `assets/default_scheme.json`: ↓ `#00F0FF` (A2), ∞ `#00F0FF` (A2), ∯ `#007FFF` (C1),
+∇² `#7ED957` (D1), ∂ `#FF6B00` (A6); цикл A2 → B2 → A1 (`#00F0FF` → `#CB11AB` → `#FCEE0A`).
+
+- **BUG-I-06 (P1, упаковочная/системная иконка оставалась «вид сбоку» вместо прозрачного 3D-вида со стороны угла ∞/∯; постер не умел прозрачный фон).**
+  Причина: одна растровая иконка использовалась для окна и упаковки; `tools/RenderIconIco.java` и
+  `mac/tools/RenderIcon.java` вызывали `AppIconFactory.createMasterIcon(size)` (боковой мастер с тёмной
+  плиткой), а `--stand-poster` писал только `TYPE_INT_RGB` с фоном и синтетическим столом. **Красный:**
+  старые кадры ICO были видом сбоку и не совпадали с системным мастером (нет ARGB-мастера 1024×1024,
+  прозрачных углов/кромок вне модели, цветов ∞/∯ схемы); `--transparent` не разбирался в `CliOptions`,
+  проверки двух мастеров/прозрачности/пиксельного равенства ICO системному мастеру падали. **Фикс:**
+  `CliOptions.posterTransparent` и справка `--transparent`; `StandPosterRunner.posterImage` пишет ARGB и
+  обнуляет alpha для фона (id 0) и стола (`StandGeometry.ID_TABLE`); мастер `assets/app_icon_app.png`
+  отрендерен из реального `stand.bin`; в `AppIconFactory` добавлены `SYSTEM_MASTER_RESOURCE`,
+  `createSystemIcon(size)` и `scaleMaster(master, size)`; `RenderIconIco`/`RenderIcon` по умолчанию
+  берут системный мастер и принимают явный мастер; `assets/app_icon.ico` перегенерирован (7 кадров).
+  **Зелёный:** системный мастер ARGB 1024×1024, `alpha=0` в углах и на кромках вне модели, центр 255,
+  >250k непрозрачных и >250k прозрачных пикселей, видны цвета схемы ∞ и ∯ и окон цикла; все 7 кадров ICO
+  попиксельно равны `createSystemIcon(size)` и прозрачны в углу; `RenderIcon` выдал 10 PNG 16..1024,
+  попиксельно равных системному мастеру; прозрачный кадр постера — `Color check: 23/23 OK`; exe после
+  `windows\build-app.bat` несёт прозрачную 3D-иконку (извлечена и проверена визуально,
+  `%TEMP%\kilo\twoicons\smoke\exe_icon.png`); визуально в мастере читаются ∞ справа и ∯ слева. Закрыт.
+
+- **BUG-I-07 (P1, свежий запуск показывал цвета не как на иконке; постер без `--colors` имел зашитую старую палитру).**
+  Причина: `ColorSelectionService.loadOrDefault()` строил `new ColorState(paletteService.defaultColor())`
+  — один цвет A1 на все 5 ролей и пустой цикл; `PaletteService.defaultColor()` возвращал первый пресет A1;
+  `StandPosterRunner.loadPalette` хардкодил `00F0FF/CB11AB/FCEE0A` и цвета знаков; `CliRunner.writeExample`
+  хардкодил BACKLIGHT B2 и цикл A1→A2→B2; единого ресурса фабричной схемы не было. **Красный:** проверки
+  свежих дефолтов (роли ↓ `#00F0FF` A2 и ∯ `#007FFF` C1, цикл из 3 цветов схемы, назначение 44 окон по
+  циклу, подсветка пресета BACKLIGHT, палитра рендера равна схеме) не проходили на старом коде: main был
+  A1, ∯ был A1, цикл пуст, постер не зависел от схемы. **Фикс:** домен `DefaultColorScheme`, порт
+  `DefaultColorSchemeSource`, адаптер `JsonDefaultColorSchemeSource` (`/assets/default_scheme.json`),
+  ресурс `assets/default_scheme.json`; `PaletteService(source, schemeSource)` приводит схему к пресетам
+  палитры и отдаёт `defaultScheme()`/`defaultColor()` (BACKLIGHT схемы, резерв A1 без ресурса);
+  `ColorSelectionService.createDefaultState()`; проводка в `ColorPickerApp`; `CliRunner.defaultExampleState()`;
+  `StandPosterRunner.schemePalette`; `colors.example.json` перегенерирован из схемы. **Зелёный:**
+  `testDefaultColorScheme`, `testDefaultColorSchemeSource`, `testFreshDefaultsMatchIconScheme` и обновлённые
+  тесты контроллера зелёные; свежий GUI-смоук WB/dark с временным `--out` без файла показывает ↓/∞
+  `#00F0FF` (A2), ∯ `#007FFF` (C1), ∇² `#7ED957` (D1), ∂ `#FF6B00` (A6), цикл A2→B2→A1, окна циклят
+  схему, цвета совпадают с иконкой (`%TEMP%\kilo\twoicons\smoke\{fresh_window,wb_window,dark_window}.png`);
+  `colors.json` не создаётся до первого изменения; без ресурса схемы сохранён legacy-резерв A1/пустой цикл.
+  Закрыт.
+
+- **BUG-I-08 (P2, на macOS приложение показывало стандартную иконку Java вместо своей; сборка бандла не проверяла иконку).**
+  Причина: запуск `java -jar`/`run_colorPicker.sh` идёт вне `.app`, поэтому Dock показывает generic Java;
+  `mac/build-app.sh` проверял codesign, `Info.plist` и `.cfg`, но не `CFBundleIconFile`, наличие файла в
+  `Contents/Resources`, magic/совпадение `.icns`; `mac/make-icon.sh` мог собрать `.icns` из устаревшего jar
+  или старого мастера и не проверял полноту iconset/итоговый ICNS; `RenderIcon` не принимал явный системный
+  мастер; инструкции предлагали запуск скриптом/jar. **Красный:** аудит скриптов до правки — бандл мог
+  собраться с отсутствующей/чужой/устаревшей иконкой без ошибки, а старый jar без `app_icon_app.png` давал
+  прежний iconset; запуск не через `.app` объяснялся как дефект. **Фикс:** `mac/make-icon.sh` проверяет
+  наличие `assets/app_icon_app.png`, совпадение ресурса в jar с файлом (`unzip -p` + `cmp`), все 10 PNG
+  iconset по именам и PNG-magic, итоговый `.icns` (magic `icns`, размер ≥ 4096) и печатает SHA256;
+  `mac/build-app.sh` валидирует `CFBundleIconFile`, файл в `Resources`, magic `icns` и байт-в-байт равенство
+  `mac/build/AppIcon.icns`, печатает `Bundle icon: ...` и `Launch with system icon: open "..."`;
+  `RenderIcon <iconset> [system-master.png]` масштабирует переданный системный мастер; README/BUILD/mac_check
+  требуют запуск `open "mac/dist/Mac Studio Color Picker.app"` для системной иконки Dock/Finder.
+  **Зелёный (Windows-часть):** синтаксис `sh -n` всех трёх скриптов — OK; ресурс `assets/app_icon_app.png`
+  в jar совпадает с файлом; `RenderIcon` на Windows выдал 10 корректных PNG попиксельно системному мастеру.
+  **Остаточный ручной пункт (Apple Silicon, MAC-CHECK-T8):** выполнить `sh mac/make-icon.sh`,
+  `sh mac/build-app.sh`, `open "mac/dist/Mac Studio Color Picker.app"` и проверить Dock/Finder/диалоги —
+  до этого BUG-I-08 в части ручной проверки macOS открыт, скриптовые проверки закрыты.
+
+- **BUG-I-09 (P2, после включения схемы старые тесты, пример и документация расходились с иконкой).**
+  Причина: тесты исходили из legacy-дефолта (все роли A1, пустой цикл, подсветка палитры 0, цикл длины 1),
+  харнесс `PresentationSelfTest.fresh()` ждал A1/`fallbackCycle=true`; `colors.example.json` хранил старый
+  BACKLIGHT B2 и цикл A1→A2→B2; README/BUILD описывали прежний пример, один мастер и 115/117 тестов.
+  **Красный:** при первом прогоне после включения схемы старые ожидания свежего состояния (main A1, selected
+  empty, highlight palette 0, fallback cycle, cycle length 1) падали; пример не совпадал со свежими
+  дефолтами. **Фикс:** тесты сверяют значения со схемой из ресурса (а не с зашитыми HEX — чтобы навык
+  работал для любой схемы); сценарии базовой линии получили `freshLegacy()`; `colors.example.json`
+  перегенерирован из схемы; обновлены README, ARCHITECTURE, BUILD, TESTING и `tools/mac_check.md`
+  (два мастера, схема, 120/120). **Зелёный:** `--test` → `PASS (120/120 tests)`; `colors.example.json`
+  совпадает со схемой; тесты legacy-миграции JSON зелёные. Закрыт.
+
+- **BUG-I-10 (P2, навык смены схемы был неполным: не было детерминированного инструмента и сквозной перегенерации; ручной цикл оставлял устаревшие jar/ICO/иконки).**
+  Причина: в каталоге навыка отсутствовал готовый конвейер «`colors.json` → `default_scheme.json` → оба
+  мастера → ICO → iconset → сборка jar → тесты»; ручная правка схемы могла оставить jar собранным до
+  замены ресурсов (в classpath устаревшие схема/иконка/ICO) и не имела контрольных SHA256. **Красный:**
+  без финальной пересборки jar после генерации мастера/ICO проверки попиксельного равенства кадров и
+  свежей схемы падали (как в BUG-I-03); ручное редактирование JSON не гарантировало порядок ролей и
+  разрешение HEX к пресетам палитры; повторный прогон не был воспроизводим. **Фикс:** детерминированный
+  `tools/SetDefaultScheme.java` (роли в порядке `MainColorRole`, цикл в порядке списка, фиксированный
+  формат, разрешение через `PaletteService`/`JsonColorStateRepository`); `tools/apply-scheme.ps1`
+  (Windows) и `tools/apply-scheme.sh` (macOS/Linux) выполняют 7 шагов с обязательной финальной сборкой jar
+  перед `--test`, проверяют 10 PNG iconset и печатают SHA256; навык
+  `.kilo/skills/colorpicker-default-colors/SKILL.md` и команда `.kilo/command/colorpicker-default-colors.md`
+  описывают поиск `colors.json` (Windows `%APPDATA%`/папка проекта/явный путь; macOS
+  `~/Library/Application Support/Mac Studio Color Picker/colors.json`), ручной эквивалент и откат.
+  **Зелёный:** прогон `tools\apply-scheme.ps1 -ColorsJson colors.example.json -Name icon` на эталонной
+  схеме: `PASS (120/120 tests)`, SHA256 совпали с предыдущим прогоном —
+  `default_scheme.json 568C5A1B…`, `app_icon_wb.png = app_icon.png CA707A66…`,
+  `app_icon_app.png 136D8270…`, `app_icon.ico EE71F7BF…`; прозрачный постер `Color check: 23/23 OK`;
+  `sh -n tools/apply-scheme.sh` — OK; повтор детерминирован. Закрыт.
+
+Остаточные ручные пункты macOS (Apple Silicon): MAC-CHECK-T8 и MAC-CHECK-T9 в `tools/mac_check.md`,
+раздел «Две иконки, системная иконка macOS и фабричные цвета (30.12.2026)»; до их выполнения ручная часть
+BUG-I-08 остаётся открытой.

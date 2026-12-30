@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 import ru.macstudio.colorpicker.data.asset.StandBinParser;
+import ru.macstudio.colorpicker.data.defaults.JsonDefaultColorSchemeSource;
 import ru.macstudio.colorpicker.data.json.ColorJsonMapper;
 import ru.macstudio.colorpicker.data.json.Json;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
@@ -41,7 +42,8 @@ import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Проверки слоя данных: JSON-маппер, репозиторий, пути, ошибки, немедленная запись. */
 public final class DataSelfTest extends TestSuite {
-    private static final PaletteService PALETTE_SERVICE = new PaletteService(new BuiltInPaletteSource());
+    private static final PaletteService PALETTE_SERVICE = new PaletteService(new BuiltInPaletteSource(),
+            new JsonDefaultColorSchemeSource());
 
     public DataSelfTest(TestRecorder recorder) {
         super(recorder);
@@ -67,6 +69,36 @@ public final class DataSelfTest extends TestSuite {
                 this::testSpaceMouseReportParser);
         test("theme resources and adapters: catalog wildberries/dark, required keys, bad files warnings, repository round-trip",
                 this::testThemeResourcesAndRepository);
+        test("default color scheme resource: icon roles/cycle parsed, missing resource empty, palette resolves presets",
+                this::testDefaultColorSchemeSource);
+    }
+
+    private void testDefaultColorSchemeSource() {
+        JsonDefaultColorSchemeSource source = new JsonDefaultColorSchemeSource();
+        Optional<ru.macstudio.colorpicker.domain.model.DefaultColorScheme> loaded = source.load();
+        check(loaded.isPresent(), "assets/default_scheme.json present in jar");
+        ru.macstudio.colorpicker.domain.model.DefaultColorScheme raw = loaded.get();
+        eq(5, raw.mainColors().size(), "default scheme has 5 main roles");
+        ru.macstudio.colorpicker.domain.model.DefaultColorScheme resolved = PALETTE_SERVICE.defaultScheme();
+        check(resolved != null, "PaletteService exposes resolved default scheme");
+        for (MainColorRole role : MainColorRole.values()) {
+            AppColor rawColor = raw.mainColors().get(role);
+            check(rawColor != null, "raw role present " + role.code());
+            eq(rawColor.r, resolved.mainColors().get(role).r, "resolved R " + role.code());
+            eq(rawColor.g, resolved.mainColors().get(role).g, "resolved G " + role.code());
+            eq(rawColor.b, resolved.mainColors().get(role).b, "resolved B " + role.code());
+            AppColor preset = PALETTE_SERVICE.resolve(rawColor.r, rawColor.g, rawColor.b);
+            eq(rawColor.hex(), preset.hex(), "raw resource hex equals palette-resolved " + role.code());
+        }
+        eq(raw.selectedColors().size(), resolved.selectedColors().size(), "resolved cycle length matches resource");
+        for (int i = 0; i < raw.selectedColors().size(); i++) {
+            eq(raw.selectedColors().get(i).hex(), resolved.selectedColors().get(i).hex(),
+                    "resolved cycle color " + i);
+        }
+        check(!new JsonDefaultColorSchemeSource("/assets/missing_scheme.json").load().isPresent(),
+                "missing scheme resource -> empty");
+        check(!new JsonDefaultColorSchemeSource("/assets/stand_meta.json").load().isPresent(),
+                "foreign JSON resource -> empty");
     }
 
     private JsonColorStateRepository repository(Path path) {

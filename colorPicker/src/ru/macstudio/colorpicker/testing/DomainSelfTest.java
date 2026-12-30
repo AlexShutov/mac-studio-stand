@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
+import ru.macstudio.colorpicker.data.defaults.JsonDefaultColorSchemeSource;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
@@ -29,7 +30,8 @@ import ru.macstudio.colorpicker.domain.service.PaletteService;
 
 /** Проверки доменного слоя: палитра/цвета, циклы, состояние и выделение, сервисы. */
 public final class DomainSelfTest extends TestSuite {
-    private static final PaletteService PALETTE_SERVICE = new PaletteService(new BuiltInPaletteSource());
+    private static final PaletteService PALETTE_SERVICE = new PaletteService(new BuiltInPaletteSource(),
+            new JsonDefaultColorSchemeSource());
 
     public DomainSelfTest(TestRecorder recorder) {
         super(recorder);
@@ -59,6 +61,45 @@ public final class DomainSelfTest extends TestSuite {
         test("service roles: selectMain(role), SlotEdit MAIN(role), per-role setMainColor, add active role", this::testServiceRoles);
         test("spacemouse sample: immutable, axes clamped to [-1,1], non-finite -> 0, buttons mask 2 bits", this::testSpaceMouseSample);
         test("highlight: HighlightState value object, palette/assignment policies, service merge", this::testHighlightPolicies);
+        test("default color scheme: icon roles/cycle resolved to presets; fallback without scheme source", this::testDefaultColorScheme);
+    }
+
+    private void testDefaultColorScheme() {
+        ru.macstudio.colorpicker.domain.model.DefaultColorScheme scheme = PALETTE_SERVICE.defaultScheme();
+        check(scheme != null, "default scheme loaded from resource");
+        eq(5, scheme.mainColors().size(), "default scheme defines all 5 roles");
+        for (MainColorRole role : MainColorRole.values()) {
+            AppColor color = scheme.mainColors().get(role);
+            check(color != null, "role color present " + role.code());
+            eq(PALETTE_SERVICE.resolve(color.r, color.g, color.b), color,
+                    "scheme role resolved to palette preset or custom " + role.code());
+        }
+        eq(scheme.mainColors().get(MainColorRole.BACKLIGHT), PALETTE_SERVICE.defaultColor(),
+                "PaletteService.defaultColor is scheme BACKLIGHT");
+        ColorState state = scheme.createState();
+        for (MainColorRole role : MainColorRole.values()) {
+            eq(scheme.mainColors().get(role), state.getMainColor(role), "scheme state role " + role.code());
+        }
+        eq(scheme.selectedColors(), state.getSelectedColors(), "scheme state cycle");
+        eq(MainColorRole.BACKLIGHT, state.activeMainRole(), "scheme state active BACKLIGHT");
+        List<AppColor> effectiveCycle = scheme.selectedColors().isEmpty()
+                ? List.of(scheme.mainColors().get(MainColorRole.BACKLIGHT)) : scheme.selectedColors();
+        for (int w = 1; w <= Assignment.WINDOW_COUNT; w++) {
+            AppColor expected = effectiveCycle.get((w - 1) % effectiveCycle.size());
+            eq(expected, state.assignment().get(w - 1).color(), "scheme window " + w + " color");
+        }
+
+        AppColor a1 = PALETTE_SERVICE.all().get(0);
+        PaletteService fallbackPalette = new PaletteService(new BuiltInPaletteSource(),
+                new JsonDefaultColorSchemeSource("/assets/no_such_scheme.json"));
+        eq(null, fallbackPalette.defaultScheme(), "missing scheme resource -> no default scheme");
+        eq(a1, fallbackPalette.defaultColor(), "fallback default color A1 without scheme");
+        ColorSelectionService fallbackService = new ColorSelectionService(new FakeRepository(), fallbackPalette);
+        fallbackService.loadOrDefault();
+        for (MainColorRole role : MainColorRole.values()) {
+            eq(a1, fallbackService.state().getMainColor(role), "fallback role A1 " + role.code());
+        }
+        check(fallbackService.state().getSelectedColors().isEmpty(), "fallback cycle empty (legacy behavior)");
     }
 
     private void testPalette() {
@@ -117,7 +158,8 @@ public final class DomainSelfTest extends TestSuite {
         check(!custom.isPalette(), "custom color must not be palette");
         eq("Пользовательский", custom.displayName(), "custom name");
         eq("#010203", custom.hex(), "custom hex");
-        eq(PALETTE_SERVICE.all().get(0), PALETTE_SERVICE.defaultColor(), "default color is A1");
+        eq(PALETTE_SERVICE.resolve(0, 240, 255), PALETTE_SERVICE.defaultColor(),
+                "default color is BACKLIGHT A2 from icon scheme");
         eq(null, PALETTE_SERVICE.fromHex("not-hex"), "invalid hex -> null");
     }
 
@@ -696,6 +738,8 @@ public final class DomainSelfTest extends TestSuite {
         FakeRepository repo = new FakeRepository();
         ColorSelectionService service = new ColorSelectionService(repo, PALETTE_SERVICE);
         service.loadOrDefault();
+        service.state().clearSelected();
+        service.setMainColor(a1);
         eq(a1, service.editTargetColor(), "main is edit target initially");
         eq(-1, service.editTargetIndex(), "main edit target index -1");
 
@@ -767,6 +811,8 @@ public final class DomainSelfTest extends TestSuite {
 
         repo.loaded = null;
         service.loadOrDefault();
+        service.state().clearSelected();
+        service.setMainColor(a1);
         service.addCurrentToSelected();
         eq(List.of(a1), service.state().getSelectedColors(), "button add main A1");
         service.beginNewSlot();
@@ -812,7 +858,11 @@ public final class DomainSelfTest extends TestSuite {
         ColorSelectionService.LoadResult absent = service.loadOrDefault();
         check(!absent.loadedExisting(), "missing file -> not loaded");
         eq(null, absent.errorMessage(), "missing file -> no error");
-        eq(a1, service.state().getMainColor(), "default main A1");
+        eq(PALETTE_SERVICE.defaultColor(), service.state().getMainColor(), "default main BACKLIGHT A2");
+        eq(PALETTE_SERVICE.defaultScheme().selectedColors(), service.state().getSelectedColors(),
+                "default selected cycle from icon scheme");
+        eq(PALETTE_SERVICE.resolve(0, 127, 255), service.state().getMainColor(MainColorRole.CLOSED_DOUBLE_INTEGRAL),
+                "default role ∯ from icon scheme");
         eq(SwatchSelection.Kind.MAIN, service.state().selectionKind(), "default selection MAIN BACKLIGHT at start");
         check(service.state().isMainSelected(MainColorRole.BACKLIGHT), "default BACKLIGHT MAIN selected at start");
         eq(MainColorRole.BACKLIGHT, service.state().selectedMainRole(), "default selected role BACKLIGHT");
@@ -833,12 +883,15 @@ public final class DomainSelfTest extends TestSuite {
         check(!failed.loadedExisting(), "load error -> not loaded");
         check(failed.errorMessage().contains("Не удалось прочитать") && failed.errorMessage().contains("boom"),
                 "load error message: " + failed.errorMessage());
-        eq(a1, service.state().getMainColor(), "load error -> default main");
+        eq(PALETTE_SERVICE.defaultColor(), service.state().getMainColor(), "load error -> default main BACKLIGHT");
+        eq(PALETTE_SERVICE.defaultScheme().selectedColors(), service.state().getSelectedColors(),
+                "load error -> default cycle from icon scheme");
         check(service.state().isMainSelected(MainColorRole.BACKLIGHT), "load error -> BACKLIGHT MAIN selected at start");
         repo.loadError = null;
 
         repo.loaded = null;
         service.loadOrDefault();
+        service.state().clearSelected();
 
         service.state().addSelected(a1);
         service.state().addSelected(b2);
@@ -1149,9 +1202,18 @@ public final class DomainSelfTest extends TestSuite {
         ColorSelectionService service = new ColorSelectionService(repo, PALETTE_SERVICE);
         service.loadOrDefault();
         eq(MainColorRole.BACKLIGHT, service.activeMainRole(), "service default active BACKLIGHT");
+        ru.macstudio.colorpicker.domain.model.DefaultColorScheme defaultScheme = PALETTE_SERVICE.defaultScheme();
         for (MainColorRole role : MainColorRole.values()) {
-            eq(a1, service.state().getMainColor(role), "default role color A1 " + role.code());
+            eq(defaultScheme.mainColors().get(role), service.state().getMainColor(role),
+                    "default role color from icon scheme " + role.code());
         }
+        eq(defaultScheme.selectedColors(), service.state().getSelectedColors(), "default cycle from icon scheme");
+        service.state().clearSelected();
+        for (MainColorRole role : MainColorRole.values()) {
+            service.setMainColor(role, a1);
+            eq(a1, service.state().getMainColor(role), "baseline role color A1 " + role.code());
+        }
+        service.selectMain();
         AppColor selected = service.selectMain(MainColorRole.INFINITY);
         eq(a1, selected, "selectMain(role) returns its color");
         eq(MainColorRole.INFINITY, service.activeMainRole(), "service active role INFINITY");

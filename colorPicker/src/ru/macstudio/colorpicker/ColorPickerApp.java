@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import ru.macstudio.colorpicker.app.CliOptions;
 import ru.macstudio.colorpicker.app.CliRunner;
 import ru.macstudio.colorpicker.data.asset.StandGeometryBinarySource;
+import ru.macstudio.colorpicker.data.defaults.JsonDefaultColorSchemeSource;
 import ru.macstudio.colorpicker.data.input.HidSpaceMouseSource;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
@@ -40,7 +41,8 @@ public final class ColorPickerApp {
         // напрямую; имя в строке меню. Оба свойства читаются при инициализации AWT — только до него.
         System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
         System.setProperty("apple.awt.application.name", "Mac Studio Color Picker");
-        PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
+        PaletteService paletteService = new PaletteService(new BuiltInPaletteSource(),
+                new JsonDefaultColorSchemeSource());
         ThemeController themeController = new ThemeController(new PropertiesThemeSource(),
                 new PreferencesThemeRepository());
         CliOptions options = CliOptions.parse(args);
