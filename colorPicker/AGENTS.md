@@ -85,7 +85,8 @@
 | `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` | `presentation.controller` | логика визуализации без Swing/GL: камера, тонмаппинг, команды движка, состояние вращения, кнопки и view-state |
 | `*Host`, `*Window` | `presentation.view` | хосты и отдельные окна Swing (пристыковка/отстыковка визуализации) |
 | `*View`, `*Frame`, `*Panel`, `*Card`, `*Bar`, `*Factory` | `presentation.view` | Swing-окно/панель/карточка/диалог |
-| кнопки, свотчи, плитки, layout-панели, `*Container`, `*Strategy`, `*Layout` | `presentation.view.component` | переиспользуемые визуальные элементы и политики раскладки (один public-класс на файл): `ColorGridContainer`, `ColorSequence`, `MainColorsContainer`, `SelectedColorsPanel`, `AdaptiveColorsLayout`, `ColumnStrategy`/`WidthColumnsStrategy`/`FixedColumnsStrategy`, `ColorsOrientationStrategy`/`CapacityOrientationStrategy` |
+| кнопки, свотчи, плитки, layout-панели, `*Container`, `*Strategy`, `*Layout`, `Compressible`, `AdaptiveColumnPanel` | `presentation.view.component` | переиспользуемые визуальные элементы и политики раскладки (один public-класс на файл): `ColorGridContainer`, `ColorSequence`, `MainColorsContainer`, `SelectedColorsPanel`, `AdaptiveColorsLayout`, `ColumnStrategy`/`WidthColumnsStrategy`/`FixedColumnsStrategy`, `ColorsOrientationStrategy`/`CapacityOrientationStrategy`, протокол сжатия `Compressible` (оси HORIZONTAL/VERTICAL, запас/шаг/откат), оркестратор `AdaptiveColumnPanel` с собственным `AdaptiveColumnLayout`, общая стратегия замера `PreferredHeightStrategy`; внутри шапки и плашки фолбэка — MigLayout (зависимость в `pom.xml`) |
+| `ColorTablesOrchestrator` | `presentation.view` | оркестратор правой колонки: синхронизирует горизонтальные ступени карточек через `Compressible`, меряет высоты протоколом, решает `ColorPickerLayoutState` и применяет видимость/режимы/метрики/details вместо `ColorPickerFrame` |
 | `*Theme`, `PaintUtils`, `ThemeAware`, `ThemeRefresh`, `SceneTheme`, `UiTheme` | `presentation.theme` / `presentation.view.component` | тема, токены/шрифты/3D-палитра, рантайм-обновление; `UiTheme` без mutable static, `ThemeRefresh` один рекурсивный проход `applyTheme()` |
 | `ThemeModel`, `ThemeCatalogModel`, `ThemeSource`, `ThemeRepository`, `ThemeException` | `domain.model` / `domain.port` / `domain.exception` | тема и каталог тем (неизменяемо), порты загрузки/сохранения выбора, unchecked-ошибка темы |
 | `*ThemeSource`, `*ThemeRepository` | `data.theme` / `data.storage` | адаптеры тем: `PropertiesThemeSource` (classpath `assets/themes/*`, валидация/предупреждения) и `PreferencesThemeRepository` (`macstudio/colorpicker/theme/themeId`) |
@@ -114,9 +115,18 @@
 - **DIP.** Сервисы и контроллер зависят от интерфейсов/моделей домена;
   конкретные адаптеры и Swing-окно подставляет composition root.
 
-God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) разбирайте по
-разделам: построение окна → отдельные view/панели; логика действий →
-контроллер/сервис; общие визуальные примитивы → отдельные компоненты.
+**God-классы запрещены.** Класс-«бог» (смешивает несколько причин изменения: построение UI,
+раскладку/адаптивность, действия пользователя, состояние, сервисы/хранилища; ориентир — окно
+`*Frame` > 400 строк либо класс с десятками полей/методов разных ролей) — это дефект архитектуры,
+а не техдолг. Как только встречаешь god-класс в задаче — **сразу рефакторишь его**: разбиваешь по
+слоям (`domain` / `data` / `presentation` / `app`) и выделяешь ответственности по SRP/ISP/OCP/DIP
+с уместными паттернами проектирования (Composite, Strategy, Template Method, State, Command,
+Adapter, Observer, Facade, Mediator/оркестратор и т. п.): построение окна → отдельные view/панели;
+раскладка и деградация → кастомная вьюгруппа/оркестратор; логика действий → контроллер/сервис;
+общие визуальные примитивы → отдельные компоненты. Новое поведение не добавляй в god-класс —
+сначала вынеси ответственность в отдельный класс по роли из таблицы имён (не плоди `*Helper`/
+`*Utils`/`*Manager`). Рефакторинг — отдельный логический шаг с сохранением поведения и зелёными
+тестами.
 
 ## 5. Внедрение зависимостей и состояние
 
@@ -251,7 +261,7 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 115 проверок: 23 доменная — включая `HighlightState`/
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 129 проверок: 24 доменных, 16 данных, 83 presentation, 6 ArchitectureGuard — включая `HighlightState`/
   `HighlightPolicy`/`PaletteHighlightPolicy`/`AssignmentHighlightPolicy`/`HighlightService`
   (`testHighlightPolicies`: валидация, `merge`, палитра/назначение, цепочка сервиса) и старт `MAIN(BACKLIGHT)`
   в `testServices`, `SpaceMouseSample`
@@ -270,7 +280,7 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
   выбор запомненного экрана главного окна, крупный план 3D `StandCamera.fillDistance` (габарит + кольцо свечения r=200 мм + дуга полутени r=280 мм ±36°, поля 4%/8% снизу, диск r=360 мм уже не вписывается, изотропия, кадры 490×466/792×847/490×900/1200×466 и HiDPI×2, постеры сохраняют аспектную подгонку), выделение палитры/назначения из VM (`testControllerInitial` со стартом `MAIN(BACKLIGHT)`, `testAssignmentWindowSelection` — рамки по цвету редактируемого, `testPaletteHighlight` — ICE 2 px + кант свотча, `testDialogCardSync` — выделение в окнах карточек, `testControllerFields` — no-op HSV), нативная подписка `WindowsResizeGuard` subclass-based на `WM_GETMINMAXINFO` (`SetWindowSubclass`/`DefSubclassProc`/`RemoveWindowSubclass`, сначала штатный обработчик → `ptMinTrackSize = ceil(logical × DPI/96)`, kill-switch `-Dcolorpicker.resizeGuard=false`) и минимум панели отдельного окна 490×466 (внешнее окно по декорациям), столбец кнопок fallback при ширине кнопки <116 px (порог 388/387 таблиц для 3 кнопок), многоразмерный Windows ICO из AppIconFactory и jpackage app-image,
-  6 ArchitectureGuard; PASS 115/115). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  6 ArchitectureGuard; актуально PASS 129/129 — добавлены проверки вертикального сжатия/оркестратора/карточек этапа B). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -315,7 +325,8 @@ God-классы (`*Frame` > 400 строк, `UiComponents`-сборники) р
 
 1. Класс лежит в правильном слое и назван по роли из таблицы.
 2. Нет запрещённых импортов (domain/data/presentation) — guard-тест зелёный.
-3. Нет новых god-классов, дублей в корне и статических сервис-локаторов.
+3. God-классов нет: новые не появляются, а встреченный в задаче god-класс отрефакторен сразу
+   (разбит по слоям/ролям с SOLID и паттернами); нет дублей в корне и статических сервис-локаторов.
 4. Ошибки обрабатываются на границе слоя, не молча.
 5. Тесты добавлены/обновлены; для изменённого поведения есть «красный → зелёный».
 6. `build.bat` (или аналог) проходит; `--test` возвращает PASS; GUI запускается.
@@ -719,10 +730,13 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   frame/диалогов, вызывает `standDockHost.applyThemeAndRefresh(scene)` и `updateResponsiveLayout(true)`
   (пересчёт раскладки как `contentChanged`), подписан на `ThemeController` и отписывается в
   `windowClosed`. `CardWindowHost` обновляет содержимое/иконку и сохраняет синхронизацию дубликатов.
-- **Иконка.** `AppIconFactory.createAppIcon(size)`/`createWindowIcons()` берут `UiTheme.iconResource()`
-  (`/assets/app_icon.png` dark, `/assets/app_icon_wb.png` WB), при отсутствии/ошибке ресурса —
-  векторная иконка из текущих токенов `pink/purple/cyan/ice/onAccent` без падения; `BrandMark`
-  перегенерирует кэш в `applyTheme`, окна/диалоги обновляют `setIconImages`.
+- **Иконки (две, 30.12.2026).** Окно/диалоги/шапка — растровый мастер «вид модели сбоку»
+  (`assets/app_icon_wb.png` = `assets/app_icon.png`, один и тот же для WB и dark через `UiTheme.iconResource()`);
+  системная/упаковочная иконка (Windows ICO, macOS ICNS, app-image) — отдельный прозрачный 3D-мастер
+  со стороны угла ∞/∯ `/assets/app_icon_app.png` (`AppIconFactory.createSystemIcon/scaleMaster`);
+  векторный fallback из токенов при отсутствии PNG; `BrandMark` перегенерирует кэш в `applyTheme`,
+  окна/диалоги обновляют `setIconImages`. Фабричная схема цветов — `assets/default_scheme.json`
+  (совпадает с иконками), подробности — раздел 15 и README/ARCHITECTURE.
 - **3D.** `SceneTheme.parse` валидирует тройки (`Locale.ROOT`, конечные неотрицательные);
   `StandShaders` использует uniforms (`uMetalBase…`, `uBgInner/uBgOuter/uBgGlow`), старых цветовых
   литералов нет; `StandSceneRenderer` выставляет uniforms каждый кадр; `SetTheme` на GL-потоке
@@ -741,7 +755,7 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   проверки и ручные пункты — `TESTING.md` раздел 7 и `tools/mac_check.md` (раздел «Проверка тем»,
   статус ручных пунктов «ждёт пользователя»), журнал — `docs/BUGS.md`.
 
-## 12. Несжимаемая вьюшка 490×466 и фиксированный масштаб 3D (29.12.2026)
+## 12. Несжимаемая вьюшка 490×466 и фиксированный масштаб 3D (29.12.2026; историческая запись — масштаб заменён адаптивным `fillDistance` и порогом `fillViewDistance`, см. раздел 15)
 
 - **Замер пользователя.** Пристыкованное окно на теме wildberries было 1332×620 (позиция 236,239);
   декорации FlatLaf на этой машине top=28, left/bottom/right=0 → контент 1332×592; статус 30,
@@ -784,7 +798,7 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
 ## 13. Windows-доработка 29.12.2026: минимум окна, столбец кнопок, адаптивный масштаб, иконка
 
 - **Минимум окна.** Ширина контента `CELL_INSET+VIEW_MIN_WIDTH+HALF_GAP+TABLES_MIN_WIDTH+CELL_INSET = 18+490+14+330+18 = 870` (+ декорации 14 = окно 884); высота — по минимальному контенту colorPicker с колонкой кнопок (`floorH/visibleH/requiredContentH/requiredFullContentH/minContentH`); на реальном `colors.json` (4 цвета, таблицы 330) floorH=701, minContentH=750, окно **884×788**. `ColorPickerFrame`: таймеры минимума удалены; минимум удерживает нативная MFC-подписка `WindowsResizeGuard` на `WM_GETMINMAXINFO` через JNA subclass-based: `comctl32` `SetWindowSubclass`/`DefSubclassProc`/`RemoveWindowSubclass` (имена с fallback на ординалы 410/413/412 при `UnsatisfiedLinkError`), порядок как в MFC — сначала `DefSubclassProc`, затем только для `WM_GETMINMAXINFO` — `ptMinTrackSize = ceil(logical × DPI/96)` (`GetDpiForWindow`), не уменьшая системный минимум; `WM_NCDESTROY` → `RemoveWindowSubclass` и `attached=false`; `detach()` вызывает `RemoveWindowSubclass` строго один раз; весь `attach()` в `try/catch Throwable` (сбой JNA → guard выключен, минимум остаётся на Swing `setMinimumSize` + holder); kill-switch `-Dcolorpicker.resizeGuard=false` читается в `private static final boolean ENABLED`. Объект один на окно, логический `setMinimumSize` остаётся для Swing-клампа; holder-обёртка contentPane держит `rootPanel` не меньше контентного минимума (вьюшка не ниже 490×466 даже транзиентно); декорации считаются по holder/contentPane (14×38), а не по rootPanel; `componentResized` с неизменившимся логическим размером игнорируется (`lastFrameWidth/lastFrameHeight`). `StandDockHost`: та же подписка на окно визуализации, внешний минимум по фактическому зазору окна/contentPane → панель ровно 490×466 (окно 504×504 логических), логический минимум обновляется в `windowOpened`. Подробности и замеры — `docs/BUGS.md` (BUG-V-04, BUG-V-09, BUG-H-01).
-- **Кнопки fallback.** `ColorPickerLayoutState.BUTTON_READABLE_MIN_WIDTH=116` px (самая длинная подпись «Назначение цветов» в шрифте 11 px 108 px + поля 8 px); при ширине кнопки ряда <116 — вертикальный столбец `GridLayout(n,1)` на всю внутреннюю ширину таблиц: 330/3 → 306×32, шрифт 10, `pagerHeight=16+3·32+2·8=128`, порог таблиц 388/387 (3 кнопки) и 264/263 (2 кнопки); ряд при полной ширине (792/3 → 250×26/9). `FallbackButtonsPanel` перестраивает ориентацию в `applyMetrics/rebuild`, `getPreferredSize/getMinimumSize` учитывают столбец, `isVertical()`. Высота окна и минимум учитывают столбец автоматически. Жалоба относилась к плашке fallback; `StandControlsBar` измерена — preferred 461≤490 px в обоих состояниях, кнопки и тултипы помещаются при вьюшке 490×466, адаптация полосы не требовалась.
+- **Кнопки fallback.** `ColorPickerLayoutState.BUTTON_READABLE_MIN_WIDTH=116` px (самая длинная подпись «Назначение цветов» в шрифте 11 px 108 px + поля 8 px); при ширине кнопки ряда <116 — вертикальный столбец на всю внутреннюю ширину таблиц (с этапа B раскладка `FallbackButtonsPanel` — MigLayout с динамическими ограничениями ряда/столбца и revalidate вместо `GridLayout(n,1)`): 330/3 → 306×32, шрифт 10, `pagerHeight=16+3·32+2·8=128`, порог таблиц 388/387 (3 кнопки) и 264/263 (2 кнопки); ряд при полной ширине (792/3 → 250×26/9). `FallbackButtonsPanel` перестраивает ориентацию в `applyMetrics/rebuild`, `getPreferredSize/getMinimumSize` учитывают столбец, `isVertical()`. Высота окна и минимум учитывают столбец автоматически. Жалоба относилась к плашке fallback; `StandControlsBar` измерена — preferred 461≤490 px в обоих состояниях, кнопки и тултипы помещаются при вьюшке 490×466, адаптация полосы не требовалась.
 - **Крупный план модели.** `StandCamera.fillDistance(min,max,fovDeg,aspect)` вписывает по фактическому аспекту 8 углов габарита, кольцо свечения r=200 мм на `TABLE_Y` (96 точек) и дугу полутени-стола r=280 мм ±36° вокруг +X (13 точек) с полем `VIEW_FILL_MARGIN=0.04` по бокам/сверху и `VIEW_FILL_MARGIN_BOTTOM=0.08` снизу под полосой кнопок; диск r=360 мм (`TABLE_RADIUS`, `TABLE_Y=-7.2`, общие со `StandOverlayMesh`) по бокам уже не помещается; перспектива изотропна по X/Y, `viewProj` для ID-кликов тот же; `StandSceneRenderer.setViewFillEnabled(true)` (GUI), постеры остаются на `fitDistance`. Замеры (`fillDistance`): 490×466 903,8; 792×847 912,8; 1200×466 903,8 (низ); 980×932/1584×1694 ×2; 490×900 1482,7 (бока кольца). Ожидания плана 968,5/1589 расходятся с фактическими >±1 при собственных пиксельных замерах плана (полу-тьма θ=0 на 0,92·h) — зафиксировано в BUG-H-03.
 - **Иконка Windows.** `tools/RenderIconIco.java` пишет `assets/app_icon.ico` из того же `AppIconFactory.createAppIcon(s)` (7 кадров 16,24,32,48,64,128 BMP DIB 32 bpp + 256 PNG; 256 попиксельно равен macOS `RenderIcon` icon_128x128@2x.png maxdiff=0). `windows/build-app.bat` собирает `jpackage --type app-image --icon assets\app_icon.ico` без консоли (модули java.base/java.desktop/java.prefs/java.logging/jdk.unsupported); `windows/build-dist.bat` копирует ICO и вызывает его; `run_colorPicker.bat --test` не изменён. Детали — BUG-V-07.
 - **Пустое серое окно FlatLaf.** `UiTheme` инициализировал семейства шрифтов через `GraphicsEnvironment` до `FlatLaf.setup()` на Windows HiDPI → окно оставалось серым #3C3F41 при исправном `printAll`; семейства вынесены в ленивый `UiTheme.Families` и определяются после setup. Детали — BUG-V-08.
@@ -810,7 +824,7 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   `StandDockHost` без `setOnPickId`/`onPickId`. Правило: рамка палитры — первый пресет с тем же RGB;
   плитки — все окна с тем же RGB, кроме правки роли ↓ (тогда пусто); фон 3D не меняет выбор и подсветку.
   Тесты: `testHighlightPolicies`, `testServices`, `testControllerInitial`, `testPaletteHighlight`,
-  `testAssignmentWindowSelection`, `testDialogCardSync`, `testControllerFields`; 115 тестов.
+  `testAssignmentWindowSelection`, `testDialogCardSync`, `testControllerFields`; на тот момент 115 тестов (после этапа A — 120, после этапа B — 129).
 - **Крупный план 3D (BUG-H-03).** `StandCamera`: константы `GLOW_MARGIN_MM=55`, `SHADOW_FRACTION=0.5`,
   `SHADOW_ARC_DEG=36`, `SHADOW_ARC_STEPS=12`, `GLOW_RING_SAMPLES=96`, `VIEW_FILL_MARGIN=0.04`,
   `VIEW_FILL_MARGIN_BOTTOM=0.08`; `glowRadius`=200, `shadowRadius`=280, `fillSamples` = 8 углов + 96 кольцо +
@@ -829,3 +843,14 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   списке → рамки всех окон цвета; клик по фону → выделение без изменений; HEX `#123456` → рамка палитры
   исчезла (цвет вне палитры); 20 Alt+Tab → процесс жив и отвечает, `--out` не изменился; закрытие WM_CLOSE —
   выход без зависаний.
+
+## 15. Этап B: адаптивное сжатие по вертикали, Compressible, MigLayout (30.12.2026)
+
+- **Протокол `Compressible`** (`presentation.view.component`): оси HORIZONTAL/VERTICAL; вьюха знает только свои шаги — `freeReserve`, `nextStepRelease`, `applyNextStep`/`restoreStep`/`reset` с возвратом px, `degradedLevel`, порог `unstretchedExtent`, замер `preferredHeightForWidth`. Соседей/политику/контейнер вьюхи не знают.
+- **Порог масштаба 3D по ширине** (`StandCamera`): `fillBaseDistance`, `fillUnscaledAspect` (≈0.947), `unscaledHeightForWidth(width)` (490→518, 792→837, 1200→1268; не константа 466), `fillScale(width,height)=min(1,h/u)` (кэш по ширине в панели/рендере), `fillViewDistance = base*max(1,h/u)`; `StandSceneRenderer.fillView` использует его, поэтому при высоте ≥ порога пиксельный масштаб модели постоянен, ниже порога масштабируется. `StandRenderPanel` реализует `Compressible`: вертикальный запас = `height − unscaledHeightForWidth(width)` (≥0), затем шаг масштабирования; минимум 490×466 сохранён.
+- **Шапка** (`HeaderPanel`, MigLayout): вертикальные состояния FULL=78 → NO_SUBTITLE (подзаголовок скрыт, высота динамическая по бренду/заголовку, сейчас 66) → COLLAPSED=0 (бренд/заголовок/подзаголовок/фон/линии не рисуются, paint при height 0 пуст). Горизонтальные ступени 720/450/260 и порог списка 430 вынесены в `ColorPickerLayoutState` (`headerHorizontalLevel`, константы `HEADER_*`, `SELECTED_HEADER_TWO_ROWS_BELOW`) и применяются оркестратором; `doLayout` шапки без побочных мутаций.
+- **Оркестратор слева** `AdaptiveColumnPanel` + `AdaptiveColumnLayout`: упорядоченные дети с приоритетами осей; docked левая колонка = шапка (fixed приоритет 0) + `standPane` (stretch приоритет 1, delegate `StandRenderPanel`), поля 10/18/8/0. Строгий порядок при сжатии высоты: свободный запас вьюшки → подзаголовок шапки (−12) → вся шапка (→0) → масштабирование модели; рост восстанавливает в обратном порядке; состояние детерминировано по высоте (без осцилляции). Фактические пороги при ширине ячейки 810 (вьюшка 792, порог 837, статус 31): FULL контент ≥964, NO_SUBTITLE ≥952, COLLAPSED ≥886, ниже 886 модель масштабируется; при 490-вьюшке порог 518.
+- **Политика** `ColorPickerLayoutState` учитывает эффективную высоту шапки (clamp 0..78): при COLLAPSED docked минимум = `status+18+max(floorH,466)` (малые карточки 514 вместо 592; реальные цвета floorH=701 → 749 доминирует); компактная высота падает на 78.
+- **Правая колонка**: `ColorPickerCard` (FULL→NO_DETAILS→HEX_ONLY шаги по обеим осям), `SelectedColorsCard` (узкий двухстрочный заголовок <430, скрытие заголовка), `PaletteCard` (колонки/скрытие заголовка), `AssignmentCard`, `FallbackButtonsPanel` реализуют `Compressible`; общая стратегия `PreferredHeightStrategy` заменила дублированный `layoutTree`/`preferredHeightForWidth` в трёх карточках, `ColorTablesPanel.measureHeights` идёт по протоколу без instanceof по типам. `ColorTablesOrchestrator` применяет режимы/видимость/детали/метрики и решает политику; `ColorPickerFrame.updateResponsiveLayout` оставляет только оконные колбэки/минимум/размер. `FallbackButtonsPanel` внутри на MigLayout (динамические ограничения ряда/столбца, revalidate). `DockedColumnsLayout` сохранён для ширин/ячейки.
+- **Зависимость:** `net.miginfocom:miglayout-swing:11.4.2` (+core) в `pom.xml`, в fat jar 40 классов `net/miginfocom/`; лицензий не добавлено.
+- **Проверки (30.12.2026):** `cmd /c build.bat` → Built; `--test` → `SELF-TEST RESULT: PASS (129/129 tests)` (24 Domain, 16 Data, 83 Presentation, 6 ArchitectureGuard); GUI-смоук Windows со скриншотами в `%TEMP%\kilo\stageb_gui2\` (01 полный 994, 02 запас 980, 03 порог 964, 04 без подзаголовка 960, 05 шапка исчезла 940, 06 масштаб 820, 07 глубокий масштаб 660, 08 восстановление масштаба 890, 09 возврат подзаголовка 952, 10 полный 964, 11 узкое окно 870×900 — HEX_ONLY/узкий заголовок/столбец кнопок); багхунт — `docs/BUGS.md` раздел «Багхунтинг адаптивного сжатия по вертикали (30.12.2026)», `BUG-VC-01..05`. Ручные пункты macOS — `tools/mac_check.md` (раздел «Сжатие по вертикали»). Остаток Stage C — декомпозиция `ColorPickerFrame` на `CardWindowsHost`/`WindowBoundsController` и Compose (не входили).
