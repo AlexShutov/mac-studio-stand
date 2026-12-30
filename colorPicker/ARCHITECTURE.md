@@ -793,6 +793,7 @@ NORTH с удалением из старого родителя (`buildDockedTr
   6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — 109/109 (66 Presentation); после Windows-доработки 29.12.2026 (раздел 13) — `PASS (113/113 tests)` (70 Presentation); после доработки иконки «вид модели сбоку» 30.12.2026 — `PASS (117/117 tests)` (23 Domain, 15 Data, 73 Presentation, 6 ArchitectureGuard); после доработки двух иконок и фабричных цветов 30.12.2026 — `PASS (120/120 tests)` (24 Domain, 16 Data, 74 Presentation, 6 ArchitectureGuard): добавлены `testDefaultColorSchemeSource`, `testDefaultColorScheme`, `testFreshDefaultsMatchIconScheme`, расширены `testAppIconIcoAsset`/`testSideViewIconMasterAndGenerators` (два мастера, прозрачность/цвета 3D-мастера, ICO попиксельно из системного мастера).
   Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`; прозрачный системный кадр (yaw 35/pitch 18): `Color check: 23/23 OK`.
   После этапа B (раздел 12): `SELF-TEST RESULT: PASS (129/129 tests)` (24 Domain, 16 Data, 83 Presentation, 6 ArchitectureGuard).
+  После этапов C/D (раздел 13): `SELF-TEST RESULT: PASS (134/134 tests)` (24 Domain, 16 Data, 88 Presentation, 6 ArchitectureGuard).
 
 ## 12. Вертикальное сжатие, `Compressible`, оркестратор и MigLayout (этап B, 30.12.2026)
 
@@ -840,8 +841,8 @@ NORTH с удалением из старого родителя (`buildDockedTr
   карточках; `ColorTablesPanel.measureHeights` вызывает протокол `preferredHeightForWidth` без
   instanceof по типам. `ColorTablesOrchestrator` синхронизирует горизонтальные ступени карточек по
   ширине таблиц, меряет высоты, решает политику и применяет видимость карточек, детали и метрики
-  плашки; `ColorPickerFrame.updateResponsiveLayout` оставляет оконные колбэки (окна карточек,
-  active кнопок), минимум и размер. `FallbackButtonsPanel` перестроена на MigLayout с динамическими
+  плашки; оконные колбэки/минимум/размер ведёт `WindowLayoutOrchestrator` (этап C, раздел 13).
+  `FallbackButtonsPanel` перестроена на MigLayout с динамическими
   ограничениями ряда/столбца (`wrap 1` для столбца, фиксированные высоты строк, revalidate на EDT).
   `DockedColumnsLayout` сохранён для ширин/ячейки/встроенного поведения.
 - **Зависимость и проверки.** `pom.xml`: `net.miginfocom:miglayout-swing:11.4.2` (+ `miglayout-core`
@@ -855,3 +856,85 @@ NORTH с удалением из старого родителя (`buildDockedTr
   `%TEMP%\kilo\stageb_gui2\`; багхунт — `docs/BUGS.md`, `BUG-VC-01..05`; ручные пункты macOS —
   `tools/mac_check.md`. Остаток Stage C (декомпозиция окна на `CardWindowsHost`/
   `WindowBoundsController`) и Compose не входили в этап.
+
+## 13. Декомпозиция главного окна, границы и окна карточек (этапы C/D, 30.12.2026)
+
+- **Цель и результат.** God-class `ColorPickerFrame` (868 строк) разделён по ролям этапа C: окно стало
+  255 строк и знает только жизненный цикл `JFrame`, корень/holder, порядок связывания хостов и
+  оркестраторов, подписку на тему, оконные события и минимум окна (`WindowsResizeGuard` + декорации),
+  `render`/`showStatus`/`beep`. Карточки, их режимы/видимость/метрики, окна карточек и политика границ
+  вынесены из окна; frame не импортирует карточки/палитру/назначение/список и не держит их поля.
+- **`WindowShell`** (`presentation.view`, Adapter/контракт окна): `getBounds/setBounds/getWidth/
+  getHeight/getX/getY/getGraphicsConfiguration`; реализуется `ColorPickerFrame` (JFrame уже
+  удовлетворяет контракту), позволяет тестировать хосты/оркестратор headless через фейковое окно без
+  `JFrame`.
+- **`WindowBoundsController`** (`presentation.controller`, чистая политика без Swing/таймеров):
+  `contentBoundsOnScreen` (рабочая область + insets, центрирование по ширине, прижатие к верху),
+  `restoreBoundsOnScreen` (не меньше минимума, прижатие к экрану), `screenIndex` (сохранённый экран
+  или экран по умолчанию), `startupBounds` (docked/compact старт: сохранённые границы с замером
+  контентного минимума по фактической ширине или полный контент по рабочей области),
+  `dockedBounds` (запомненные/стартовые docked-границы или текущая позиция + полный docked-контент,
+  минимум и прижатие), `compactBounds` (сжатие к компактному контенту на текущей позиции с прижатием),
+  `BoundsPlan(bounds,minWindowWidth,minWindowHeight)` и функциональный `LayoutMinimum`. `SAVE_DELAY_MS=350`.
+- **`WindowBoundsHost`** (`presentation.view`, тонкая координация и персистентность): выбирает стартовый
+  экран по `Preferences` (`screenId`) или экран по умолчанию, записывает выбранный экран, вычисляет
+  логические границы экрана (только `GraphicsConfiguration.getBounds()`, без деления на
+  `getDefaultTransform()` — BUG-F-01), `Toolkit.getScreenInsets`, хранит стартовые docked-границы и
+  запомненные docked-границы при отстыковке, даёт планы `planStartup/planDocked/planCompact`, ведёт
+  `javax.swing.Timer` debounce 350 мс (`scheduleSave(allowed)`, `stopDebounce`, `saveNow`), сохраняет
+  `WindowBounds` и `screenId` через `DockStateRepository` только при изменении экрана и при закрытии.
+- **`ColorTablesHost`** (`presentation.view`, Facade/Composite правой колонки): строит
+  `ColorTablesPanel` + `ColorPickerCard` + `SelectedColorsCard` + `PaletteCard` + `AssignmentCard`
+  (`SHOW_ASSIGNMENT=true` здесь) + `FallbackButtonsPanel` + `ColorTablesOrchestrator`; отдаёт
+  `render(vm)` (цвет/HSV, палитра, подсветка, список, назначение), `tablesHeightForWidth`,
+  `preferredWidth`, `apply(...)` к оркестратору и `setButtonActive`.
+- **`CardWindowsHost`** (`presentation.view`, роль `*Host`, владелец трёх диалоговых карточек): создаёт
+  дубликаты карточек и три `CardWindowHost` («Цвет», «Палитра проекта», «Назначение цветов окон 1–44»,
+  последний опционален), передаёт колбэки открытия наружу (`setOn*OpenChanged`), поддерживает
+  `toggle*/set*Open/is*Open`, `closeRequested` через владеемый `CardWindowHost` (скрытие без dispose),
+  закрытие недоступных окон `closeUnavailable(palette,assignment,details)`, синхронизацию дубликатов
+  `sync(vm)`/`syncCardWindows(...)` (цвет/HSV, палитра/подсветка, назначение), `applyThemeAndRefresh`
+  (дерево UI/иконки каждого окна и содержимое), `dispose` только при закрытии главного окна. Сам
+  `CardWindowHost` (одно окно) и `StandDockHost` не менялись по роли.
+- **`WindowLayoutOrchestrator`** (`presentation.view`, Mediator/оркестратор раскладки окна): владеет
+  панелями дерева (`centerPanel`, `leftColumn`, `compactColumn`, `standPane`, `tablesPane`,
+  `HeaderPanel`), строит docked/compact дерево через `AdaptiveColumnPanel` и `DockedColumnsLayout`,
+  готовит стартовые размеры (`prepareStartupLayout`, `computeContentSizes`), хранит
+  `dockedContentWidth/Height`, `compactContentWidth/Height`, `detailsRequested`, флаги
+  `startupPhase/adjustingLayout/switchingLayout`, `lastLayout`, декорации; обрабатывает оконные
+  колбэки: `onFrameSizeChanged` (игнор одинакового размера, `updateResponsiveLayout(false)`, перерисовка
+  шапки), `onContentRendered` (рост контента в рабочем режиме), `setVisible` через `updateResponsiveLayout(false)`,
+  смена стыковки `onDockChanged` → `applyDockLayout` (дерево + `WindowBoundsHost.planDocked/planCompact`
+  → минимум → `window.setBounds`), `updateResponsiveLayout(contentChanged)` (политика `ColorTablesHost.apply`,
+  `CardWindowsHost.closeUnavailable`, active кнопок плашки по открытым окнам, минимум окна, рост при
+  `contentChanged` и `!startupPhase`: `requiredFullContentH` для предыдущего полного режима и полной
+  ширины, иначе `requiredContentH`, `rootPanel.setSize`, revalidate/repaint), обратные колбэки окон
+  карточек `onDetailsWindowChanged`/`onCardWindowChanged`, сброс фонов `refreshThemeBackgrounds`.
+- **Поток данных/событий.** Старт: `ColorPickerFrame` создаёт `WindowBoundsHost`, `StandDockHost`,
+  `StatusBarPanel`, `CardWindowsHost`, `ColorTablesHost`, `WindowLayoutOrchestrator`;
+  `prepareStartupLayout` → `WindowBoundsHost.planStartup` (экран/сохранённые границы/минимум) →
+  `applyMinimumWindowSize`/`setBounds` → `finishStartup`. Отрисовка: `render(vm)` →
+  `ColorTablesHost.render` → `StandDockHost.update` → `CardWindowsHost.sync` → статус →
+  `WindowLayoutOrchestrator.onContentRendered`. Resize/move: `onFrameSizeChanged` +
+  `boundsHost.scheduleSave(canScheduleBoundsSave())`; `persistScreenId`. Закрытие: снять слушатель темы,
+  `persistScreenId`, `stopDebounce`, `resizeGuard.detach`, `saveNow`, `CardWindowsHost.dispose`,
+  `StandDockHost.dispose`, `onClosed`. Тема: `updateComponentTreeUI(this)`,
+  `layoutOrchestrator.refreshThemeBackgrounds`, `ThemeRefresh.apply(rootPanel)`,
+  `cardWindowsHost.applyThemeAndRefresh`, `standDockHost.applyThemeAndRefresh(scene)`, иконки frame,
+  `updateResponsiveLayout(true)`.
+- **Паттерны/принципы.** Facade/Composite (`ColorTablesHost`, `CardWindowsHost`), Mediator/оркестратор
+  (`WindowLayoutOrchestrator`), Adapter/порт окна (`WindowShell`), Strategy/чистая политика
+  (`WindowBoundsController`), Observer (колбэки открытия окон карточек и темы), Dependency Injection
+  через конструкторы, SRP по ролям без `*Helper/*Utils/*Manager`, один public-класс на файл; границы
+  слоёв сохранены: контроллер без Swing-виджетов, presentation без data/IO-импортов.
+- **BUG-F-01 и проверки.** `logicalScreenBounds` больше не делит логические `GraphicsConfiguration.
+  getBounds()` на масштаб (на Windows 150% это давало экран 1707×960 вместо 2560×1440, из-за чего
+  сохранённые `Y=120` прижимались к 0 и старт смещался влево). Новые headless-тесты: `CardWindowsHost`,
+  `WindowBoundsController` старт/планы, `WindowBoundsHost` жизненный цикл/debounce/dock и HiDPI,
+  `WindowLayoutOrchestrator` resize-диспетчеризация; итог PASS 134/134. GUI-смоук Windows: dock/undock/
+  возврат, компакт 700/430, вертикальный порядок сжатия/роста, пороги 1316/886, три окна карточек,
+  синхронизация/подсветка в обе стороны, WB/dark, bounds save/restore после рестарта, Alt+Tab,
+  кнопки управления — скриншоты `%TEMP%\kilo\stagec_gui\`, протокол в `TESTING.md` раздел 14, багхунт
+  в `docs/BUGS.md` раздел «Багхунтинг декомпозиции окна (30.12.2026)». Ручные пункты Apple Silicon —
+  `tools/mac_check.md` раздел «Этап C/D (30.12.2026)». Compose не входил в этап; новых зависимостей и
+  лицензий нет.
