@@ -1,28 +1,39 @@
 package ru.macstudio.colorpicker.presentation.view;
 
-import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Insets;
 import java.awt.RadialGradientPaint;
 import java.awt.geom.Point2D;
 import java.util.function.IntSupplier;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
+import net.miginfocom.swing.MigLayout;
+
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.component.Compressible;
 
-/** Шапка окна: градиентный фон с акцентной линией, логотип и заголовок приложения. */
-public final class HeaderPanel extends JPanel implements ThemeAware {
+/**
+ * Шапка окна: градиентный фон с акцентной линией, логотип и заголовок приложения.
+ * Вертикальные состояния FULL → NO_SUBTITLE → COLLAPSED и горизонтальные ступени
+ * (пороги — в {@link ColorPickerLayoutState}) применяет оркестратор через {@link Compressible};
+ * раскладка шапки внутри — MigLayout, без побочных мутаций в doLayout.
+ */
+public final class HeaderPanel extends JPanel implements ThemeAware, Compressible {
+
+    public enum State { FULL, NO_SUBTITLE, COLLAPSED }
 
     private final JPanel brand;
     private final BrandMark brandMark;
@@ -30,7 +41,8 @@ public final class HeaderPanel extends JPanel implements ThemeAware {
     private final JLabel title;
     private final JLabel subtitle;
     private final IntSupplier fillWidth;
-    private int appliedWidth = -1;
+    private State verticalState = State.FULL;
+    private int horizontalLevel;
 
     public HeaderPanel() {
         this(null);
@@ -38,49 +50,82 @@ public final class HeaderPanel extends JPanel implements ThemeAware {
 
     /** @param fillWidth ширина заливки шапки в пикселях (≤0 — fallback по ширине бренда) */
     public HeaderPanel(IntSupplier fillWidth) {
-        super(new BorderLayout());
+        super(new MigLayout("insets 0, fillx, filly, hidemode 3",
+                "[grow]", "[grow]"));
         this.fillWidth = fillWidth;
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(10, 22, 10, 20));
-        setPreferredSize(new Dimension(100, 78));
+        setPreferredSize(new Dimension(100, ColorPickerLayoutState.HEADER_FULL_HEIGHT));
 
-        brand = new JPanel(new BorderLayout(14, 0));
+        brand = new JPanel(new MigLayout("insets 0, fillx, filly, hidemode 3",
+                "[46!]14[grow]", "[center]"));
         brand.setOpaque(false);
         brandMark = new BrandMark();
-        brand.add(brandMark, BorderLayout.WEST);
+        brand.add(brandMark, "w 46!, h 46!, growy");
 
-        titles = new JPanel();
+        titles = new JPanel(new MigLayout("insets 0, fillx, hidemode 3, wrap 1", "[grow]", "[]2[]"));
         titles.setOpaque(false);
-        titles.setLayout(new BoxLayout(titles, BoxLayout.Y_AXIS));
         title = new JLabel(titleHtml(false));
         title.setFont(UiTheme.font(Font.BOLD, 22));
         title.setForeground(UiTheme.text());
-        title.setAlignmentX(Component.LEFT_ALIGNMENT);
         subtitle = new JLabel("Подбор цветов светодиодов WS2812B 5050 для 44 окон угловых панелей");
         subtitle.setFont(UiTheme.font(Font.PLAIN, 12));
         subtitle.setForeground(UiTheme.textMuted());
-        subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-        titles.add(Box.createVerticalGlue());
-        titles.add(title);
-        titles.add(Box.createVerticalStrut(2));
-        titles.add(subtitle);
-        titles.add(Box.createVerticalGlue());
-        brand.add(titles, BorderLayout.CENTER);
-        add(brand, BorderLayout.WEST);
+        titles.add(title, "growx");
+        titles.add(subtitle, "growx");
+        brand.add(titles, "grow");
+        add(brand, "grow");
+        applyState();
     }
 
-    private void applyResponsive(int width) {
-        int w = width <= 0 ? Integer.MAX_VALUE : width;
-        if (w == appliedWidth) {
-            return;
+    /** Вертикальное состояние шапки. */
+    public State verticalState() {
+        return verticalState;
+    }
+
+    /** Горизонтальная ступень деградации шапки (0 полная … 3 только знак). */
+    public int horizontalLevel() {
+        return horizontalLevel;
+    }
+
+    private boolean titleVisible() {
+        return verticalState != State.COLLAPSED && horizontalLevel < 3;
+    }
+
+    private boolean subtitleVisible() {
+        return verticalState == State.FULL && horizontalLevel == 0;
+    }
+
+    private boolean shortTitle() {
+        return horizontalLevel >= 2;
+    }
+
+    private void applyState() {
+        boolean collapsed = verticalState == State.COLLAPSED;
+        title.setText(titleHtml(shortTitle()));
+        title.setVisible(titleVisible());
+        subtitle.setVisible(subtitleVisible());
+        brand.setVisible(!collapsed);
+        setComponentConstraints(titles, title, title.isVisible() ? "growx" : "hidemode 3, h 0:0:0");
+        setComponentConstraints(titles, subtitle, subtitle.isVisible() ? "growx" : "hidemode 3, h 0:0:0");
+        setComponentConstraints(this, brand, collapsed ? "hidemode 3, h 0:0:0" : "grow");
+        revalidateHeader();
+        repaint();
+    }
+
+    private static void setComponentConstraints(Container parent, Component child, String constraints) {
+        if (parent.getLayout() instanceof MigLayout mig) {
+            mig.setComponentConstraints(child, constraints);
         }
-        appliedWidth = w;
-        boolean showTitle = w >= 260;
-        boolean showSubtitle = w >= 720;
-        boolean shortTitle = w < 450;
-        title.setText(titleHtml(shortTitle));
-        title.setVisible(showTitle);
-        subtitle.setVisible(showSubtitle && showTitle);
+    }
+
+    private void revalidateHeader() {
+        if (SwingUtilities.isEventDispatchThread()) {
+            revalidate();
+        } else {
+            revalidate();
+            SwingUtilities.invokeLater(this::revalidate);
+        }
     }
 
     private static String titleHtml(boolean shortTitle) {
@@ -90,24 +135,173 @@ public final class HeaderPanel extends JPanel implements ThemeAware {
                 : "<html><span style='color:" + brandColor + "'>MAC STUDIO</span> · COLOR PICKER</html>";
     }
 
+    /** Динамическая высота NO_SUBTITLE по фактическому контенту (бренд/заголовок) и полям. */
+    public int noSubtitleHeight() {
+        Insets in = getInsets();
+        int titleHeight = title.getPreferredSize().height;
+        int brandHeight = brandMark.getPreferredSize().height;
+        int content = Math.max(brandHeight, titleHeight);
+        int height = in.top + in.bottom + content;
+        return Math.max(0, Math.min(ColorPickerLayoutState.HEADER_FULL_HEIGHT, height));
+    }
+
+    /** Предпочтительная высота текущего вертикального состояния шапки. */
+    public int preferredHeight() {
+        if (verticalState == State.COLLAPSED) {
+            return 0;
+        }
+        if (verticalState == State.NO_SUBTITLE) {
+            return noSubtitleHeight();
+        }
+        return ColorPickerLayoutState.HEADER_FULL_HEIGHT;
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        Dimension base = super.getPreferredSize();
+        return new Dimension(base.width, preferredHeight());
+    }
+
+    @Override
+    public Dimension getMinimumSize() {
+        Dimension base = super.getMinimumSize();
+        return new Dimension(base.width, preferredHeight());
+    }
+
     /** Переустановка HTML-цвета бренда и цветов подписей после смены темы. */
     public void applyTheme() {
         title.setForeground(UiTheme.text());
         subtitle.setForeground(UiTheme.textMuted());
-        appliedWidth = -1;
-        applyResponsive(getWidth() > 0 ? getWidth() : Integer.MAX_VALUE);
         brandMark.applyTheme();
+        applyState();
         repaint();
     }
 
     @Override
-    public void doLayout() {
-        applyResponsive(getWidth());
-        super.doLayout();
+    public int freeReserve(Axis axis) {
+        return 0;
+    }
+
+    @Override
+    public int nextStepRelease(Axis axis) {
+        if (axis == Axis.VERTICAL) {
+            if (verticalState == State.FULL) {
+                return Math.max(0, ColorPickerLayoutState.HEADER_FULL_HEIGHT - noSubtitleHeight());
+            }
+            if (verticalState == State.NO_SUBTITLE) {
+                return noSubtitleHeight();
+            }
+            return 0;
+        }
+        if (horizontalLevel >= 3) {
+            return 0;
+        }
+        return horizontalStepRelease(horizontalLevel);
+    }
+
+    private int horizontalStepRelease(int fromLevel) {
+        if (fromLevel == 0) {
+            return Math.max(1, subtitle.getPreferredSize().width);
+        }
+        if (fromLevel == 1) {
+            int full = labelWidth(titleHtml(false));
+            int shortW = labelWidth(titleHtml(true));
+            return Math.max(1, full - shortW);
+        }
+        if (fromLevel == 2) {
+            return Math.max(1, labelWidth(titleHtml(true)));
+        }
+        return 0;
+    }
+
+    private int labelWidth(String html) {
+        JLabel probe = new JLabel(html);
+        probe.setFont(title.getFont());
+        return probe.getPreferredSize().width;
+    }
+
+    @Override
+    public int applyNextStep(Axis axis) {
+        if (axis == Axis.VERTICAL) {
+            if (verticalState == State.FULL) {
+                int released = nextStepRelease(Axis.VERTICAL);
+                verticalState = State.NO_SUBTITLE;
+                applyState();
+                return released;
+            }
+            if (verticalState == State.NO_SUBTITLE) {
+                int released = noSubtitleHeight();
+                verticalState = State.COLLAPSED;
+                applyState();
+                return released;
+            }
+            return 0;
+        }
+        if (horizontalLevel >= 3) {
+            return 0;
+        }
+        int released = horizontalStepRelease(horizontalLevel);
+        horizontalLevel++;
+        applyState();
+        return released;
+    }
+
+    @Override
+    public int restoreStep(Axis axis) {
+        if (axis == Axis.VERTICAL) {
+            if (verticalState == State.COLLAPSED) {
+                verticalState = State.NO_SUBTITLE;
+                int occupied = noSubtitleHeight();
+                applyState();
+                return occupied;
+            }
+            if (verticalState == State.NO_SUBTITLE) {
+                int occupied = Math.max(0, ColorPickerLayoutState.HEADER_FULL_HEIGHT - noSubtitleHeight());
+                verticalState = State.FULL;
+                applyState();
+                return occupied;
+            }
+            return 0;
+        }
+        if (horizontalLevel <= 0) {
+            return 0;
+        }
+        horizontalLevel--;
+        int occupied = horizontalStepRelease(horizontalLevel);
+        applyState();
+        return occupied;
+    }
+
+    @Override
+    public boolean isDegraded(Axis axis) {
+        if (axis == Axis.VERTICAL) {
+            return verticalState != State.FULL;
+        }
+        return horizontalLevel > 0;
+    }
+
+    @Override
+    public int degradedLevel(Axis axis) {
+        if (axis == Axis.VERTICAL) {
+            return switch (verticalState) {
+                case FULL -> 0;
+                case NO_SUBTITLE -> 1;
+                case COLLAPSED -> 2;
+            };
+        }
+        return horizontalLevel;
+    }
+
+    @Override
+    public int unstretchedExtent(Axis axis, int crossExtent) {
+        return axis == Axis.VERTICAL ? preferredHeight() : 0;
     }
 
     @Override
     protected void paintComponent(Graphics g) {
+        if (verticalState == State.COLLAPSED || getHeight() <= 0 || getWidth() <= 0) {
+            return;
+        }
         Graphics2D g2 = (Graphics2D) g.create();
         UiTheme.aa(g2);
         int w = getWidth();

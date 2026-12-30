@@ -18,6 +18,7 @@ import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
+import ru.macstudio.colorpicker.presentation.view.component.Compressible;
 import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
 
 /**
@@ -28,7 +29,7 @@ import ru.macstudio.colorpicker.presentation.view.component.PaletteSwatch;
  * ColorPicker, поэтому меняется тот же текущий редактируемый слот, что и у прямоугольного/hex-
  * пикеров; пресеты палитры неизменяемы.
  */
-public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAware {
+public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAware, Compressible {
 
     private static final int COLUMNS = 3;
     private static final int SWATCH_W = PaletteSwatch.WIDTH;
@@ -46,7 +47,7 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
     private final List<PaletteSwatch> swatches = new ArrayList<>();
     private final JLabel title;
     private final JPanel grid;
-    private int gridColumns = COLUMNS;
+    private int gridColumns = columnsFor(FALLBACK_WIDTH);
     private Listener onChange;
     private AppColor selectedColor;
     private HsvColor selectedHsv;
@@ -69,7 +70,7 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
         title.setForeground(UiTheme.text());
         inner.add(title, BorderLayout.NORTH);
 
-        grid = new JPanel(new GridLayout(0, COLUMNS, GAP, GAP));
+        grid = new JPanel(new GridLayout(0, gridColumns, GAP, GAP));
         grid.setOpaque(false);
         for (AppColor c : this.presets) {
             PaletteSwatch swatch = new PaletteSwatch(c, () -> pickPreset(c));
@@ -94,13 +95,94 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
     }
 
     /** Высота карточки при заданной ширине по числу рядов сетки (без побочных эффектов). */
+    @Override
     public int preferredHeightForWidth(int width) {
         int columns = columnsFor(Math.max(1, width));
         int count = Math.max(1, presets.size());
         int rows = (count + columns - 1) / columns;
         int gridHeight = rows * SWATCH_H + Math.max(0, rows - 1) * GAP;
-        int height = PADDING * 2 + title.getPreferredSize().height + TITLE_GAP + gridHeight;
+        int titleBlock = title.isVisible() ? title.getPreferredSize().height + TITLE_GAP : 0;
+        int height = PADDING * 2 + titleBlock + gridHeight;
         return Math.max(100, height);
+    }
+
+    @Override
+    public int freeReserve(Axis axis) {
+        return 0;
+    }
+
+    @Override
+    public int nextStepRelease(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            return gridColumns > COLUMNS ? SWATCH_W + GAP : 0;
+        }
+        return title.isVisible() ? Math.max(1, title.getPreferredSize().height + TITLE_GAP) : 0;
+    }
+
+    @Override
+    public int applyNextStep(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            if (gridColumns <= COLUMNS) {
+                return 0;
+            }
+            gridColumns--;
+            grid.setLayout(new GridLayout(0, gridColumns, GAP, GAP));
+            grid.revalidate();
+            revalidate();
+            repaint();
+            return SWATCH_W + GAP;
+        }
+        if (!title.isVisible()) {
+            return 0;
+        }
+        int released = Math.max(1, title.getPreferredSize().height + TITLE_GAP);
+        title.setVisible(false);
+        revalidate();
+        repaint();
+        return released;
+    }
+
+    @Override
+    public int restoreStep(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            int width = getWidth() > 0 ? getWidth() : FALLBACK_WIDTH;
+            int maxColumns = columnsFor(width);
+            if (gridColumns >= maxColumns) {
+                return 0;
+            }
+            gridColumns++;
+            grid.setLayout(new GridLayout(0, gridColumns, GAP, GAP));
+            grid.revalidate();
+            revalidate();
+            repaint();
+            return SWATCH_W + GAP;
+        }
+        if (title.isVisible()) {
+            return 0;
+        }
+        int occupied = Math.max(1, title.getPreferredSize().height + TITLE_GAP);
+        title.setVisible(true);
+        revalidate();
+        repaint();
+        return occupied;
+    }
+
+    @Override
+    public boolean isDegraded(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            int width = getWidth() > 0 ? getWidth() : FALLBACK_WIDTH;
+            return gridColumns < columnsFor(width);
+        }
+        return !title.isVisible();
+    }
+
+    @Override
+    public int degradedLevel(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            int width = getWidth() > 0 ? getWidth() : FALLBACK_WIDTH;
+            return Math.max(0, columnsFor(width) - gridColumns);
+        }
+        return title.isVisible() ? 0 : 1;
     }
 
     /** Ширина карточки фиксирована как ориентир, высота — по числу рядов сетки для текущей ширины. */

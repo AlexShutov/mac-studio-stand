@@ -2,7 +2,6 @@ package ru.macstudio.colorpicker.presentation.view;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.util.ArrayList;
@@ -21,11 +20,14 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.view.component.CapacityOrientationStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSlot;
+import ru.macstudio.colorpicker.presentation.view.component.Compressible;
 import ru.macstudio.colorpicker.presentation.view.component.MainColorsContainer;
+import ru.macstudio.colorpicker.presentation.view.component.PreferredHeightStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
 import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
 
@@ -38,7 +40,7 @@ import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
  * цветную (коммит) и правую серую (отмена) половины. Карточка растягивается по ширине
  * правой колонки и имеет высоту по содержимому (wrap_content).
  */
-public final class SelectedColorsCard extends CardPanel implements ThemeAware {
+public final class SelectedColorsCard extends CardPanel implements ThemeAware, Compressible {
 
     private final ColorPickerController controller;
     private final MainColorsContainer mainColors;
@@ -94,9 +96,11 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware {
         render(vm);
     }
 
-    /** При ширине < 430 заголовок и «Очистить список» переходят в две строки без перекрытия. */
-    private void applyHeaderLayout(int width) {
-        boolean narrow = width > 0 && width < 430;
+    /**
+     * Горизонтальная ступень заголовка (порог {@link ColorPickerLayoutState#SELECTED_HEADER_TWO_ROWS_BELOW}):
+     * true — заголовок и «Очистить список» в две строки без перекрытия; применяется оркестратором.
+     */
+    private void applyNarrowHeader(boolean narrow) {
         if (narrow == narrowHeader && header.getComponentCount() > 0) {
             return;
         }
@@ -117,33 +121,87 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware {
             header.add(clearButton, BorderLayout.EAST);
         }
         header.revalidate();
+        header.repaint();
+    }
+
+    /** Высота карточки при заданной ширине без смены видимости (общая стратегия замера). */
+    @Override
+    public int preferredHeightForWidth(int width) {
+        return PreferredHeightStrategy.measure(this, width);
+    }
+
+    private int headerRowWidth(boolean narrow) {
+        if (narrow) {
+            return Math.max(title.getPreferredSize().width, clearButton.getPreferredSize().width);
+        }
+        return title.getPreferredSize().width + 10 + clearButton.getPreferredSize().width;
     }
 
     @Override
-    public void doLayout() {
-        applyHeaderLayout(getWidth());
-        super.doLayout();
+    public int freeReserve(Axis axis) {
+        return 0;
     }
 
-    /** Высота карточки при заданной ширине: временный размер и раскладка самой карточки без смены видимости. */
-    public int preferredHeightForWidth(int width) {
-        Dimension old = getSize();
-        setSize(Math.max(1, width), Math.max(100, old.height > 0 ? old.height : 600));
-        try {
-            layoutTree(this);
-            return getPreferredSize().height;
-        } finally {
-            setSize(old);
+    @Override
+    public int nextStepRelease(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            return narrowHeader ? 0 : Math.max(1, headerRowWidth(false) - headerRowWidth(true));
         }
+        return header.isVisible() ? Math.max(1, header.getPreferredSize().height + 8) : 0;
     }
 
-    private static void layoutTree(Container container) {
-        container.doLayout();
-        for (Component child : container.getComponents()) {
-            if (child instanceof Container nested) {
-                layoutTree(nested);
+    @Override
+    public int applyNextStep(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            if (narrowHeader) {
+                return 0;
             }
+            int released = Math.max(1, headerRowWidth(false) - headerRowWidth(true));
+            applyNarrowHeader(true);
+            return released;
         }
+        if (!header.isVisible()) {
+            return 0;
+        }
+        int width = getWidth() > 0 ? getWidth() : 792;
+        int before = PreferredHeightStrategy.measure(this, width);
+        header.setVisible(false);
+        revalidate();
+        repaint();
+        int after = PreferredHeightStrategy.measure(this, width);
+        return Math.max(1, before - after);
+    }
+
+    @Override
+    public int restoreStep(Axis axis) {
+        if (axis == Axis.HORIZONTAL) {
+            if (!narrowHeader) {
+                return 0;
+            }
+            int occupied = Math.max(1, headerRowWidth(false) - headerRowWidth(true));
+            applyNarrowHeader(false);
+            return occupied;
+        }
+        if (header.isVisible()) {
+            return 0;
+        }
+        int width = getWidth() > 0 ? getWidth() : 792;
+        int before = PreferredHeightStrategy.measure(this, width);
+        header.setVisible(true);
+        revalidate();
+        repaint();
+        int after = PreferredHeightStrategy.measure(this, width);
+        return Math.max(1, after - before);
+    }
+
+    @Override
+    public boolean isDegraded(Axis axis) {
+        return axis == Axis.HORIZONTAL ? narrowHeader : !header.isVisible();
+    }
+
+    @Override
+    public int degradedLevel(Axis axis) {
+        return isDegraded(axis) ? 1 : 0;
     }
 
     /** Переустановка цвета заголовка карточки после смены темы. */

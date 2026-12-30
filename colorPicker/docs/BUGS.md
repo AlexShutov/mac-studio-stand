@@ -790,3 +790,112 @@
 Остаточные ручные пункты macOS (Apple Silicon): MAC-CHECK-T8 и MAC-CHECK-T9 в `tools/mac_check.md`,
 раздел «Две иконки, системная иконка macOS и фабричные цвета (30.12.2026)»; до их выполнения ручная часть
 BUG-I-08 остаётся открытой.
+
+## Багхунтинг адаптивного сжатия по вертикали (30.12.2026)
+
+Ветка `agent/2026-12-30-vertical-compression` от `main` 70568df; план
+`.kilo/plans/1798583465452-colorpicker-adaptive-miglayout-icon.md`, этап B. Итог:
+`cmd /c build.bat` → Built; `--test` → `SELF-TEST RESULT: PASS (129/129 tests)` (24 Domain, 16 Data,
+83 Presentation, 6 ArchitectureGuard); fat jar содержит 40 классов `net/miginfocom/`. Коммиты этапа:
+`5db2cf7` (интерфейс/порог масштаба), `f589990` (шапка/оркестратор/MigLayout), `94083aa` (политика высот
+и порогов), `4889507` (правая колонка/оркестратор таблиц, MigLayout-строки шапки), финальный
+docs/bughunt. Красные доказательства сняты пробами на прежнем jar/коде до правок и в первом GUI-прогоне.
+
+- **BUG-VC-01 (P1, при вертикальном сжатии модель меняла пиксельный масштаб до деградации шапки, а шапка вообще не имела вертикальных состояний).**
+  Причина: `StandSceneRenderer.fillView` считал дистанцию только по фактическому аспекту
+  `fillDistance(w/h)` (масштаб дрейфовал с высотой в высоком/широком кадре), у шапки было одно состояние
+  высоты 78 без шагов «подзаголовок → вся шапка», оркестратора порядка не было. **Красный (проба старого
+  jar):** для ширины 792 пиксельный масштаб `h/fillDistance` менялся при изменении высоты в запасе
+  (H=1000 → 0,98037, H=900 → 0,93995, H=847 → 0,92789 — рост ~5,7% вместо постоянного), у `HeaderPanel`
+  `getPreferredSize().height` оставался 78 при любом размере (810×64 → 78), вертикальных методов/состояний
+  нет, GUI-сжатие показывало масштабирование модели при неизменной шапке 78. **Фикс (`5db2cf7`, `f589990`):**
+  `Compressible` (оси, `freeReserve`, шаги с возвратом px, откат/reset, `unstretchedExtent`,
+  `preferredHeightForWidth`); `StandCamera.fillBaseDistance/fillUnscaledAspect/unscaledHeightForWidth`
+  (порог по ширине: 490→518, 792→837, 1200→1268, не константа 466) и `fillScale/fillViewDistance`,
+  кэш порога по ширине в панели и рендере; `StandRenderPanel` отдаёт вертикальный запас
+  `height−unscaledHeightForWidth(width)` и шаг масштаба (минимум 490×466 сохранён); `HeaderPanel`:
+  FULL 78 → NO_SUBTITLE (динамическая высота по бренду/заголовку, 66) → COLLAPSED 0 (бренд/заголовок/
+  подзаголовок скрыты, paint пуст); `AdaptiveColumnPanel`/`AdaptiveColumnLayout` ведут строгий порядок
+  запас вьюшки → подзаголовок → вся шапка → масштаб модели и обратный откат без осцилляции.
+  **Зелёный:** тесты `testStandVerticalScaleThreshold`, `testHeaderVerticalCompression`,
+  `testAdaptiveColumnOrchestratorFake`, `testAdaptiveColumnRealStandOrder` (границы ±1, постоянство
+  пиксельной ширины модели в запасе <0,1%, масштаб только после исчерпания шапки, пустой paint COLLAPSED,
+  откат 836→837→885→886→951→952→964→965 без осцилляции); GUI-скриншоты `%TEMP%\kilo\stageb_gui2\01..10`
+  (линии шапки FULL 161–162, NO_SUB 143–144, COLLAPSED нет линии; модель меньше только на 06/07).
+  Закрыт.
+
+- **BUG-VC-02 (P2, шапка мутировала видимость/текст внутри `doLayout`, а пороги 720/450/260 и 430 были зашиты в вьюхах).**
+  Причина: `HeaderPanel.doLayout` вызывал `applyResponsive(width)` (`setVisible`/`setText/html` во время
+  раскладки), `SelectedColorsCard.doLayout` вызывал `applyHeaderLayout(width)`; константы 720/450/260
+  жили в `HeaderPanel`, 430 — в `SelectedColorsCard`, оркестратор не управлял горизонтальными ступенями.
+  **Красный (проба старого jar / grep):** после `header.setSize(366,78); header.doLayout()` без какого-либо
+  оркестратора печать показала `subtitle.visible=false`, `title=short MAC STUDIO` (побочный эффект layout);
+  `header.doLayout(810)` возвращал подзаголовок; grep находил `720|450|260` в `HeaderPanel.java` и `430`
+  в `SelectedColorsCard.java`. **Фикс (`f589990`, `4889507`):** пороги и `headerHorizontalLevel(width)`
+  перенесены в политику (`HEADER_FULL_HEIGHT=78`, `HEADER_SUBTITLE_MIN_WIDTH=720`,
+  `HEADER_FULL_TITLE_MIN_WIDTH=450`, `HEADER_TITLE_MIN_WIDTH=260`, `SELECTED_HEADER_TWO_ROWS_BELOW=430`);
+  `HeaderPanel` реализует `Compressible` горизонтальные ступени 0..3 (полный → без подзаголовка → короткий
+  `MAC STUDIO` → только знак), синхронизирует их оркестратор по ширине контейнера; `doLayout` больше не
+  меняет видимость/текст; у карточки списка горизонтальный шаг узкого заголовка применяет
+  `ColorTablesOrchestrator` по политике. **Зелёный:** обновлённый `testResponsiveHeaderAndSelectedCard`
+  (после `doLayout(366)` состояние не меняется; ступени применяются явно), `testAdaptiveColumnHeaderHorizontalPolicy`
+  (810/720 полная, 719/450 без подзаголовка полный заголовок, 449/260 короткий, 259 только знак, возврат 810,
+  повтор без осцилляции), `testTablesOrchestrator` (330 → узкий заголовок списка, возврат 1634 → широкий);
+  GUI `11_narrow_870x900.png` (шапка без подзаголовка, узкий заголовок списка). Закрыт.
+
+- **BUG-VC-03 (P1, правой колонкой управлял `ColorPickerFrame.updateResponsiveLayout`, замер высот был с instanceof по типам карточек, три карточки дублировали `layoutTree`, плашка фолбэка жёстко сидела на `GridLayout`).**
+  Причина: god-класс окна сам вызывал `colorPickerCard.setMode`, `setVisible` карточек, `fallbackPanel.applyMetrics/setShowDetails`;
+  `ColorTablesPanel.measureHeights` перебирал `instanceof ColorPickerCard/SelectedColorsCard/PaletteCard/AssignmentCard`;
+  в трёх карточках копировался `preferredHeightForWidth` с временным размером и рекурсивным `layoutTree`;
+  `FallbackButtonsPanel` пересобирала `GridLayout(1,n)`/`GridLayout(n,1)` без MigLayout-протокола. **Красный
+  (аудит/grep до правки):** `Frame` содержал `setMode/applyMetrics/measureHeights` в `updateResponsiveLayout`;
+  `ColorTablesPanel.java` — четыре `instanceof` по конкретным типам; `ColorPickerCard/SelectedColorsCard/
+  AssignmentCard` — по собственной копии `layoutTree`; у карточек не было методов `Compressible`; плашка
+  использовала `GridLayout` (колонки/ряд только по метрикам, без шагов протокола). **Фикс (`4889507`):**
+  `ColorPickerCard` (шаги FULL→NO_DETAILS→HEX_ONLY по обеим осям), `SelectedColorsCard`, `PaletteCard`,
+  `AssignmentCard`, `FallbackButtonsPanel` реализуют `Compressible`; общая `PreferredHeightStrategy.measure`
+  заменила дублированный layoutTree; `ColorTablesPanel.measureHeights` идёт по протоколу
+  `preferredHeightForWidth` (0 у плашки — пропуск); `ColorTablesOrchestrator` синхронизирует режим/ступени,
+  меряет высоты, решает политику и применяет видимость/детали/метрики; `ColorPickerFrame` оставляет только
+  оконные колбэки (окна карточек/active кнопок), минимум и размер; `FallbackButtonsPanel` переведена на
+  MigLayout с динамическими ограничениями ряда/столбца (`wrap 1` для столбца, фиксированные высоты строк,
+  revalidate на EDT). **Зелёный:** `testRightCardsCompressibleProtocol` и `testTablesOrchestrator`
+  (FULL→NO_DETAILS→HEX_ONLY и откат, скрытие заголовка списка/палитры, шаги назначения, плашка
+  ряд→столбец/скрытие, столбец кнопок сверху вниз, видимость/детали/метрики через оркестратор на 1634/1300/870
+  и обратно без осцилляции); существующие тесты плашки/карточек/замеров зелёные; GUI 870×900 и 1634×994
+  показывают HEX_ONLY, узкий заголовок, столбец кнопок, фолбэк по высоте. Закрыт.
+
+- **BUG-VC-04 (P2, после перевода шапки на MigLayout заголовок на полной ширине 810 переносился на две строки и подзаголовок накладывался на строку заголовка).**
+  Причина: у `HeaderPanel` одновременно остались `EmptyBorder(10,22,10,20)` и `MigLayout insets 10 22 10 20`
+  (двойные поля), а панель заголовков `titles` без `wrap 1` положила title и subtitle в одну строку
+  (MigLayout не перенёс строки по `rows` без явного wrap): суммарная preferred-ширина стала 713, колонка
+  сжалась до 262 при preferred заголовка 309 → перенос «MAC STUDIO · COLOR / PICKER», подзаголовок с y=7
+  поверх строки заголовка. **Красный (первый GUI-прогон + headless-проба):** скриншот полной ширины
+  `01_full_1000.png` (первый проход) показывал заголовок в две строки; проба `HeaderPanel 810×78` печатала
+  label title bounds width=262 pref=309, subtitle bounds y=7 при title высоте30 (перекрытие). **Фикс
+  (`4889507`):** внешний MigLayout `insets 0` (поля остаются у border), `titles` получил `wrap 1`;
+  после смены видимости/ограничений вызывается revalidate на EDT. **Зелёный:** проба печатает title
+  bounds width=708 ≥ pref309 в одну строку, subtitle y=32 ниже title height30 (y0+30); добавлены проверки
+  в `testHeaderVerticalCompression` (ширина ≥ preferred, подзаголовок ниже заголовка, подпись в одну строку);
+  новый GUI-скриншот `01_full_1000.png` (повторный проход) показывает заголовок одной строкой и подзаголовок
+  под ним; `11_narrow_870x900.png` без переносов. Закрыт.
+
+- **BUG-VC-05 (P2, политика высот не клампила высоту шапки и не владела порогами; минимум при COLLAPSED и границы политики не были покрыты проверками).**
+  Причина: `ColorPickerLayoutState.solve` подставлял `in.headerH()` в docked/compact формулы без ограничения
+  0..78, константы порогов жили во вьюхах, тесты минимума проверяли только FULL (592 при фикстуре
+  30/78/544), поэтому состояние COLLAPSED (0) и реальный floorH=701 не проверялись. **Красный (аудит/ручной
+  расчёт до правки):** при отрицательной/завышенной `headerH` формулы компактного минимума уходили
+  линейно за пределы 0..78 (клампа не было), при COLLAPSED малых карточек ожидался минимум
+  `31+18+max(84,466)=514` против прежнего FULL-минимума `592`, реальный floorH=701 даёт 749; grep порогов
+  показывал их в `HeaderPanel`/`SelectedColorsCard` вместо политики. **Фикс (`94083aa`):**
+  `ColorPickerLayoutState` клампит эффективную высоту шапки `Math.max(0, Math.min(HEADER_FULL_HEIGHT, in.headerH()))`,
+  все высоты/minimum/compact используют её; константы порогов и `headerHorizontalLevel` — в политике;
+  docked минимум при COLLAPSED = `status+18+max(floorH, 466)`. **Зелёный:** `testLayoutStateCollapsedHeader`
+  (малые карточки FULL 592, NO_SUB 580, COLLAPSED 514; `requiredContentH`/`requiredFullContentH`=514;
+  реальный floorH=701 → minContentH=749 и равен FULL; компактная высота падает на 78; границы политики
+  720/719, 450/449, 260/259, 430/430); существующие минимум-тесты 592 осознанно сохранены для FULL и
+  дополнены COLLAPSED-кейсом; GUI минимум при 660/749 не опускается ниже контентного минимума. Закрыт.
+
+Остаточные ручные пункты macOS (Apple Silicon) — в `tools/mac_check.md`, раздел «Вертикальное сжатие этапа B
+(30.12.2026)» (статус «ждёт пользователя»). Остаток Stage C: декомпозиция `ColorPickerFrame` на
+`CardWindowsHost`/`WindowBoundsController` и Compose — не входили в этап.

@@ -36,6 +36,7 @@ import ru.macstudio.colorpicker.domain.model.ThemeModel;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
+import ru.macstudio.colorpicker.presentation.view.component.AdaptiveColumnPanel;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 
 /**
@@ -56,6 +57,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private FallbackButtonsPanel fallbackPanel;
     private StandDockHost standDockHost;
     private ColorTablesPanel tablesPanel;
+    private ColorTablesOrchestrator tablesOrchestrator;
     private final StatusBarPanel statusBar;
     private final DockStateRepository dockRepository;
     private final Timer boundsSaveTimer;
@@ -66,7 +68,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private JPanel rootPanel;
     private HeaderPanel headerPanel;
     private JPanel centerPanel;
-    private JPanel leftColumn;
+    private AdaptiveColumnPanel leftColumn;
+    private AdaptiveColumnPanel compactColumn;
     private JPanel standPane;
     private JPanel tablesPane;
     private ColorPickerCard dialogColorCard;
@@ -190,8 +193,10 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         centerPanel = new JPanel();
         centerPanel.setBackground(UiTheme.bgDeep());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
-        leftColumn = new JPanel(new BorderLayout());
+        leftColumn = new AdaptiveColumnPanel();
         leftColumn.setBackground(UiTheme.bgDeep());
+        compactColumn = new AdaptiveColumnPanel();
+        compactColumn.setBackground(UiTheme.bgDeep());
         standPane = new JPanel(new BorderLayout());
         standPane.setBackground(UiTheme.bgDeep());
         tablesPane = new JPanel(new BorderLayout());
@@ -554,35 +559,44 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         applyDockLayout(standDockHost.isDocked());
     }
 
-    /** Пристыкованная раскладка: ячейки из DockedColumnsLayout, шапка над левой визуализацией. */
+    /**
+     * Пристыкованная раскладка: ячейки из DockedColumnsLayout; левая колонка — оркестратор
+     * AdaptiveColumnPanel (шапка фиксирована сверху, запас вьюшки → подзаголовок → шапка → масштаб 3D).
+     */
     private void buildDockedTree() {
         if (headerPanel.getParent() != null) {
             headerPanel.getParent().remove(headerPanel);
         }
+        compactColumn.removeAllChildren();
         centerPanel.removeAll();
-        leftColumn.removeAll();
+        leftColumn.removeAllChildren();
         centerPanel.setLayout(new DockedColumnsLayout());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
         standPane.setBorder(BorderFactory.createEmptyBorder(10, ColorPickerLayoutState.CELL_INSET, 8, 0));
-        leftColumn.add(headerPanel, BorderLayout.NORTH);
-        leftColumn.add(standPane, BorderLayout.CENTER);
+        leftColumn.addFixed(headerPanel, headerPanel, 0);
+        leftColumn.addStretch(standPane, standDockHost == null ? null : standDockHost.renderPanel(), 1);
+        leftColumn.setHorizontalPolicy(headerPanel, ColorPickerLayoutState::headerHorizontalLevel);
         tablesPane.setBorder(BorderFactory.createEmptyBorder(10, 0, 8, ColorPickerLayoutState.CELL_INSET));
         centerPanel.add(leftColumn);
         centerPanel.add(tablesPane);
     }
 
-    /** Компактная раскладка: шапка сверху на всю ширину окна над таблицами. */
+    /** Компактная раскладка: шапка сверху на всю ширину окна над таблицами (оркестратор колонки). */
     private void buildCompactTree() {
         if (headerPanel.getParent() != null) {
             headerPanel.getParent().remove(headerPanel);
         }
+        leftColumn.removeAllChildren();
         centerPanel.removeAll();
+        compactColumn.removeAllChildren();
         centerPanel.setLayout(new BorderLayout());
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
-        centerPanel.add(headerPanel, BorderLayout.NORTH);
+        compactColumn.addFixed(headerPanel, headerPanel, 0);
+        compactColumn.addStretch(tablesPane, null, 1);
+        compactColumn.setHorizontalPolicy(headerPanel, ColorPickerLayoutState::headerHorizontalLevel);
         tablesPane.setBorder(BorderFactory.createEmptyBorder(10, ColorPickerLayoutState.CELL_INSET,
                 8, ColorPickerLayoutState.CELL_INSET));
-        centerPanel.add(tablesPane, BorderLayout.CENTER);
+        centerPanel.add(compactColumn, BorderLayout.CENTER);
     }
 
     private void applyDockLayout(boolean docked) {
@@ -666,16 +680,20 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         return -1;
     }
 
-    /** Полная высота колонки таблиц при заданной ширине: замеры карточек + зазоры 4 px. */
+    /** Полная высота колонки таблиц при заданной ширине: протокол Compressible + зазоры 4 px. */
     private int tablesHeightForWidth(int tablesWidth) {
         if (tablesPanel == null) {
             return 0;
         }
-        int width = Math.max(1, tablesWidth);
-        int[] heights = tablesPanel.measureHeights(width);
-        int cards = 3 + (assignmentCard == null ? 0 : 1);
-        int height = heights[0] + heights[1] + heights[2] + (assignmentCard == null ? 0 : heights[3]);
-        height += TABLES_GAP * Math.max(0, cards - 1);
+        if (tablesOrchestrator != null) {
+            return tablesOrchestrator.tablesHeightForWidth(tablesWidth);
+        }
+        int[] heights = tablesPanel.measureHeights(Math.max(1, tablesWidth));
+        int height = 0;
+        for (int h : heights) {
+            height += h;
+        }
+        height += TABLES_GAP * Math.max(0, heights.length - 1);
         return height;
     }
 
@@ -684,17 +702,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     }
 
     private ColorPickerLayoutState.Result measureLayout(boolean docked, int contentW, int contentH) {
-        int width = Math.max(1, contentW);
-        int height = Math.max(1, contentH);
-        ColorPickerLayoutState.Widths widths = ColorPickerLayoutState.widths(docked, width);
-        ColorPickerLayoutState.Mode mode = ColorPickerLayoutState.modeForTablesWidth(widths.tablesWidth());
-        colorPickerCard.setMode(mode);
-        int[] heights = tablesPanel.measureHeights(widths.tablesWidth());
-        boolean allowAssignment = SHOW_ASSIGNMENT && assignmentCard != null;
-        ColorPickerLayoutState.Input input = new ColorPickerLayoutState.Input(docked, width, height,
-                statusHeight(), headerHeight(), heights[0], heights[1], heights[2], heights[3],
-                allowAssignment, detailsRequested);
-        return ColorPickerLayoutState.solve(input);
+        return tablesOrchestrator.apply(docked, contentW, contentH, statusHeight(), headerHeight(),
+                detailsRequested);
     }
 
     private void updateResponsiveLayout(boolean contentChanged) {
@@ -708,17 +717,6 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             int contentH = Math.max(1, getHeight() - decorationHeight);
             ColorPickerLayoutState.Result res = measureLayout(docked, contentW, contentH);
             boolean previousFull = lastLayout != null && !lastLayout.fallback();
-
-            colorPickerCard.setVisible(res.showColor());
-            selectedColorsCard.setVisible(res.showSelected());
-            paletteCard.setVisible(res.showPalette());
-            if (assignmentCard != null) {
-                assignmentCard.setVisible(res.showAssignment());
-            }
-            fallbackPanel.setVisible(res.showFallback());
-            fallbackPanel.setShowDetails(res.showDetailsButton());
-            fallbackPanel.applyMetrics(res.showFallback() ? res.buttons()
-                    : ColorPickerLayoutState.ButtonMetrics.none());
 
             if (!res.showPaletteButton() && paletteWindowHost.isOpen()) {
                 paletteWindowHost.setOpen(false);
@@ -827,6 +825,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         fallbackPanel.setVisible(false);
         col.add(fallbackPanel);
         tablesPanel = col;
+        tablesOrchestrator = new ColorTablesOrchestrator(col, colorPickerCard, selectedColorsCard,
+                paletteCard, assignmentCard, fallbackPanel);
         return col;
     }
 
