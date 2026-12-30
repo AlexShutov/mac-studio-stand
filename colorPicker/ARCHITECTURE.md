@@ -662,8 +662,11 @@ NORTH с удалением из старого родителя (`buildDockedTr
 ## 10. Адаптивная раскладка, плашка фолбэка и окна карточек (28.12.2026)
 
 - `presentation.controller.ColorPickerLayoutState` — чистая политика без Swing: ширины ячеек/таблиц
-  (`widths(docked, contentW)`, пороги 1634/1332/870 и compact 366, вьюшка не ниже 490×466:
-  `VIEW_MIN_WIDTH=490`, `VIEW_MIN_HEIGHT=466`, `DOCKED_MIN_WIDTH=870`), режимы карточки «Цвет»
+  (`widths(docked, contentW)`, пороги 1634/1172/870 и compact 366, вьюшка не ниже 490×466:
+  `VIEW_MIN_WIDTH=490`, `VIEW_MIN_HEIGHT=466`, `DOCKED_MIN_WIDTH=870`; при `1172≤W<1634` правая колонка
+  поглощает сжатие первой — левая ячейка/вьюшка 810/792 неподвижны, правая 810→348/таблицы 792→330; ниже
+  1172 правая на минимуме 348/330, левая сжимается 810→508/вьюшка 792→490; см. раздел 14 и BUG-R-01),
+  режимы карточки «Цвет»
   (`FULL ≥ 792`, `NO_DETAILS 570..791`, `HEX_ONLY < 570`), `solve(Input)` → `Result` с видимостью карточек,
   фолбэком (`tablesWidth < 792 || availableH < fullH`), кнопками плашки и метриками
   (`buttonW=floor((tablesWidth−24−8·(n−1))/n)`, высота 24..40, шрифт 9..13, `pagerH=16+H`), высотами
@@ -794,6 +797,7 @@ NORTH с удалением из старого родителя (`buildDockedTr
   Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`; прозрачный системный кадр (yaw 35/pitch 18): `Color check: 23/23 OK`.
   После этапа B (раздел 12): `SELF-TEST RESULT: PASS (129/129 tests)` (24 Domain, 16 Data, 83 Presentation, 6 ArchitectureGuard).
   После этапов C/D (раздел 13): `SELF-TEST RESULT: PASS (134/134 tests)` (24 Domain, 16 Data, 88 Presentation, 6 ArchitectureGuard).
+  После исправления порядка деградации при ресайзе по ширине (раздел 14, BUG-R-01): `SELF-TEST RESULT: PASS (137/137 tests)` (24 Domain, 16 Data, 91 Presentation, 6 ArchitectureGuard).
 
 ## 12. Вертикальное сжатие, `Compressible`, оркестратор и MigLayout (этап B, 30.12.2026)
 
@@ -938,3 +942,31 @@ NORTH с удалением из старого родителя (`buildDockedTr
   в `docs/BUGS.md` раздел «Багхунтинг декомпозиции окна (30.12.2026)». Ручные пункты Apple Silicon —
   `tools/mac_check.md` раздел «Этап C/D (30.12.2026)». Compose не входил в этап; новых зависимостей и
   лицензий нет.
+
+## 14. Порядок деградации при ресайзе по ширине (30.12.2026)
+
+- **BUG-R-01.** Старое ветвление `ColorPickerLayoutState.widths` при `1332≤W<1634` держало правую колонку
+  810 (таблицы 792 FULL) и сжимало левую вьюшку 792→490; при высоком кадре пиксельный масштаб модели
+  пропорционален ширине вьюшки (`StandCamera.unscaledHeightForWidth`, `fillScale=min(1,h/threshold)`,
+  масштаб ∝ `threshold·fillScale`), поэтому модель уменьшалась раньше деградации правых панелей в кнопки.
+  Исправленная политика: `W≥1634` обе колонки растут поровну; `1172≤W<1634` левая ячейка 810/вьюшка 792
+  неподвижны, правая ячейка `W−824` (810→348), таблицы `W−842` (792→330), режимы FULL→NO_DETAILS→HEX_ONLY и
+  плашка ряд→столбец на 388/387 (окна 1230/1229); `870≤W<1172` правая 348/330 зафиксирована, левая
+  `W−362` (810→508), вьюшка `W−380` (792→490) — масштаб модели меняется только здесь; ниже 870 минимум.
+  Константы `LEFT_FULL_CELL_WIDTH=810`, `RIGHT_MIN_CELL_WIDTH=348`, `DOCKED_FULL_WIDTH=1634`,
+  `DOCKED_RIGHT_ABSORB_MIN_WIDTH=1172`.
+- **Вертикаль подтверждена (BUG-R-02 — гипотеза опровергнута).** Комбинированный тест и живой пробник
+  показывают прежний правильный порядок: height-fallback правой колонки наступает раньше сворачивания
+  шапки и масштаба модели (порог `fullH+status+18` выше порога масштаба `threshold+status+18`, так как
+  `fullH > threshold` при полной ширине). Шапочная цепочка FULL→NO_SUBTITLE→COLLAPSED→масштаб сохранена.
+- **Поток событий.** `WindowLayoutOrchestrator.updateResponsiveLayout` вызывает `ColorTablesHost.apply`
+  (режимы/видимость/плашка правой колонки) до раскладки дерева; правая деградация применяется синхронно в
+  resize-событии, левая вьюшка меняет ширину при раскладке только для `W<1172`. Обратный рост восстанавливает
+  вьюшку до 792 при ещё деградированной правой колонке, затем FULL на 1634; без осцилляции.
+- **Проверки.** `PresentationSelfTest` +3: `testResizeWidthOrderRegression`, `testResizeVerticalOrderCombined`,
+  `testResizeOrderEventFlowOrchestrator`; обновлены старые ожидания ширин (1300/1332/1110/928 и т.п. — новые
+  границы 1633/1412/1411/1230/1229/1172/1171). Итог `--test` → PASS 137/137. GUI-смоук Windows: реальный jar,
+  временный `--out`, скриншоты `%TEMP%\kilo\resizeorder\r_*.png` (горизонталь 1634..870, вертикаль 1000..870,
+  рост, окно палитры, dock/undock, dark); живой пробник — `probe_before.txt`/`probe_after.txt`. Багхунт —
+  `docs/BUGS.md` раздел «Багхунтинг порядка деградации при ресайзе (30.12.2026)», `BUG-R-01..02`;
+  ручные пункты macOS — `tools/mac_check.md`.

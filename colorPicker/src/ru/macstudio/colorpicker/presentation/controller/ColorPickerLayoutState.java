@@ -14,6 +14,14 @@ public final class ColorPickerLayoutState {
     public static final int TABLES_MIN_WIDTH = 330;
     public static final int VIEW_MIN_WIDTH = 490;
     public static final int VIEW_MIN_HEIGHT = 466;
+    /** Полная ячейка колонки: полная ширина таблиц (или вьюшки) + боковое поле 18. */
+    public static final int LEFT_FULL_CELL_WIDTH = TABLES_FULL_WIDTH + CELL_INSET;
+    /** Минимальная ячейка правой колонки: минимальные таблицы 330 + боковое поле 18. */
+    public static final int RIGHT_MIN_CELL_WIDTH = TABLES_MIN_WIDTH + CELL_INSET;
+    /** Полная контентная ширина пристыкованного окна: две полные ячейки через зазор 14. */
+    public static final int DOCKED_FULL_WIDTH = 2 * LEFT_FULL_CELL_WIDTH + HALF_GAP;
+    /** Ниже этой ширины правая колонка уже на минимуме и начинает сжиматься левая/вьюшка. */
+    public static final int DOCKED_RIGHT_ABSORB_MIN_WIDTH = LEFT_FULL_CELL_WIDTH + HALF_GAP + RIGHT_MIN_CELL_WIDTH;
     public static final int DOCKED_MIN_WIDTH = CELL_INSET + VIEW_MIN_WIDTH + HALF_GAP
             + TABLES_MIN_WIDTH + CELL_INSET;
     public static final int COMPACT_MIN_WIDTH = 366;
@@ -72,7 +80,14 @@ public final class ColorPickerLayoutState {
                          int requiredContentH, int requiredFullContentH, int minContentH, int minContentW) {
     }
 
-    /** Ширины ячеек левой/правой колонки и таблиц для фактической ширины контента. */
+    /**
+     * Ширины ячеек левой/правой колонки и таблиц для фактической ширины контента.
+     * Пристыкованный режим сжимает сначала правую колонку (карточки превращаются в кнопки):
+     * при 1172 ≤ W < 1634 левая ячейка/вьюшка держат полную ширину 810/792, правая ячейка
+     * уменьшается 810→348, таблицы 792→330; только ниже 1172 правая зафиксирована на минимуме
+     * 348 (таблицы 330), а левая ячейка/вьюшка сжимаются 810→508 / 792→490. Рост W ≥ 1634
+     * делит ширину поровну (обе колонки растут вместе); ниже 870 прижимается к минимуму.
+     */
     public static Widths widths(boolean docked, int contentW) {
         if (!docked) {
             int w = Math.max(COMPACT_MIN_WIDTH, contentW);
@@ -80,19 +95,17 @@ public final class ColorPickerLayoutState {
             return new Widths(0, tables, tables, 0);
         }
         int w = Math.max(DOCKED_MIN_WIDTH, contentW);
-        int tablesFullCell = TABLES_FULL_WIDTH + CELL_INSET;
-        int viewCellMin = CELL_INSET + VIEW_MIN_WIDTH;
         int leftCell;
         int rightCell;
-        if (w >= 2 * tablesFullCell + HALF_GAP) {
+        if (w >= DOCKED_FULL_WIDTH) {
             leftCell = (w - HALF_GAP) / 2;
             rightCell = w - HALF_GAP - leftCell;
-        } else if (w >= viewCellMin + HALF_GAP + tablesFullCell) {
-            leftCell = w - HALF_GAP - tablesFullCell;
-            rightCell = tablesFullCell;
-        } else {
-            leftCell = viewCellMin;
+        } else if (w >= DOCKED_RIGHT_ABSORB_MIN_WIDTH) {
+            leftCell = LEFT_FULL_CELL_WIDTH;
             rightCell = w - HALF_GAP - leftCell;
+        } else {
+            rightCell = RIGHT_MIN_CELL_WIDTH;
+            leftCell = w - HALF_GAP - rightCell;
         }
         int tables = Math.max(TABLES_MIN_WIDTH, rightCell - CELL_INSET);
         int view = Math.max(VIEW_MIN_WIDTH, leftCell - CELL_INSET);
