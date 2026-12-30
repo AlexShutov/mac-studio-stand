@@ -75,9 +75,10 @@ Maven Central в `~/.m2`, затем работает офлайн — подр�
 компоненты Java2D поверх `FlatPropertiesLaf`; 3D-токены идут в uniforms шейдеров через `SceneTheme`.
 Стартовый приоритет: `--theme` → сохранённый Preferences → `wildberries` → первая валидная тема →
 встроенный fallback. Смена темы в рантайме (`ThemeController.switchTheme`) обновляет UI, иконки
-всех окон и 3D без перезапуска; иконка окна берётся из ресурса темы `MacStudio.iconResource`
-(`/assets/app_icon_wb.png` для WB, `/assets/app_icon.png` для dark), при отсутствии/ошибке ресурса
-рисуется векторный fallback из текущих токенов; `BrandMark` и окна обновляют её вместе с темой.
+всех окон и 3D без перезапуска; иконка окна — один растровый мастер «вид модели сбоку» из ресурса
+темы `MacStudio.iconResource` (`/assets/app_icon_wb.png` для WB и тот же рисунок в `/assets/app_icon.png`
+для dark), при отсутствии/ошибке ресурса рисуется векторный fallback — упрощённый силуэт подставки
+сбоку из текущих токенов; `BrandMark` и окна обновляют её вместе с темой.
 Подробности формата, таблицы токенов и инструкция «Как добавить тему» — в разделе 11.
 
 ### Визуализация подставки — левая половина окна (вкладок нет)
@@ -693,8 +694,13 @@ colorPicker\
   assets\themes\catalog.txt   список id встроенных тем (строки; пустые и # игнорируются)
   assets\themes\wildberries.properties  тема по умолчанию (UI-токены, 3D-токены, iconResource WB)
   assets\themes\dark.properties         прежняя тёмная схема 1:1
-  assets\app_icon.png         растровая иконка темы dark (старый вид 1:1)
-  assets\app_icon_wb.png      растровая иконка темы wildberries
+  assets\app_icon.png         растровая иконка «вид модели сбоку» (тот же рисунок для темы dark)
+  assets\app_icon_wb.png      растровая иконка «вид модели сбоку» (мастер, 1024×1024, тема wildberries)
+  assets\app_icon.ico         многоразмерный Windows-иконка из того же мастера (7 кадров 16..256)
+Мастер иконки: кадр постера 1024×1024 (`--stand-poster ... --size 1024x1024 --yaw 0 --pitch 7 --zoom 0.55
+--theme wildberries`) → `tools/RenderIconMaster.java` (скругление углов 0.22, прозрачные углы) →
+`assets/app_icon_wb.png` и копия `assets/app_icon.png`; `tools/RenderIconIco.java` → `assets/app_icon.ico`;
+`mac/tools/RenderIcon.java` → 10 PNG iconset для `iconutil`.
   README.md                   этот файл (доменные правила, UI, формат)
   AGENTS.md                   домен-независимые правила для агентов (слои, SOLID, тесты, сборка)
   ARCHITECTURE.md             архитектура слоёв, порты/адаптеры, схема зависимостей
