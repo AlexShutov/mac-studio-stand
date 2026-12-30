@@ -1,13 +1,13 @@
 {
   "format": "MCS1",
   "version": 2,
-  "created": "2026-12-28",
+  "created": "2026-12-30",
   "source_scene": "вырезы на боковой поверхности/рассчет/скрипты/video_render.py",
   "crease_degrees": 38.0,
-  "parts": 95,
-  "vertices": 537142,
-  "triangles": 898836,
-  "bytes": 25836833,
+  "parts": 96,
+  "vertices": 559340,
+  "triangles": 946540,
+  "bytes": 27030858,
   "bounds_min": [
     -145.0,
     -7.0,
@@ -421,7 +421,7 @@
     "height_from_bottom_mm": 20.0,
     "mount_tilt_deg": 45.0,
     "wall_min_gap_mm": 5.0,
-    "base_min_gap_mm": 8.915,
+    "base_min_gap_mm": 8.925,
     "columns_min_gap_mm": 21.789,
     "spacers_min_gap_mm": 11.334,
     "wall_bottom_y_mm": 10.0,
@@ -587,18 +587,36 @@
       "name": "base",
       "id": 50,
       "source": "thingiverse\\.stl\\bottom_base.stl",
-      "sha256": "7fcc2052b3043f3f0f30e2e27fd7b6ce8bbc3f0068f542172808ee401b3501c5",
-      "vertices": 11227,
-      "triangles": 17224,
+      "sha256": "a478f6c649f0d612a7718f6b2189ffdf72e7d05efe373680b725a968e4c4c8ff",
+      "vertices": 17231,
+      "triangles": 29280,
       "min": [
-        -145.0,
+        -144.95,
         -7.0,
-        -145.0
+        -144.95
       ],
       "max": [
-        145.0,
+        144.95,
         20.0,
-        145.0
+        144.95
+      ]
+    },
+    {
+      "name": "base_insert",
+      "id": 50,
+      "source": "thingiverse\\.stl\\base_insert.stl",
+      "sha256": "eb737ab1c23b7ea5681791701c2bbc1ee2df5dcb04809a1df2e4922f2fb893bc",
+      "vertices": 1800,
+      "triangles": 2156,
+      "min": [
+        -84.8,
+        -7.0,
+        -84.8
+      ],
+      "max": [
+        84.8,
+        0.0,
+        84.8
       ]
     },
     {
@@ -1019,52 +1037,52 @@
       "name": "housing_base_part_1",
       "id": 50,
       "source": "thingiverse\\.stl\\боковая поверхность без вырезов\\housing_base_part_1.stl",
-      "sha256": "3089da375056096b245531103a1465649b2a48fcbd85c77e6ec5efcd2bdb3ac0",
-      "vertices": 8265,
-      "triangles": 9818,
+      "sha256": "a4804358330803f07ecd5e3ad893c9e58f267c6fa02da263e2f9c9662a6e8e1e",
+      "vertices": 13243,
+      "triangles": 19980,
       "min": [
-        -144.161,
+        -144.11,
         120.0,
         40.033
       ],
       "max": [
         75.936,
         147.0,
-        145.0
+        144.95
       ]
     },
     {
       "name": "housing_base_part_2",
       "id": 50,
       "source": "thingiverse\\.stl\\боковая поверхность без вырезов\\housing_base_part_2.stl",
-      "sha256": "a7587a568b9217f95d21f5674a41400bc578e843323f602a84dbea09b5b3b71b",
-      "vertices": 8709,
-      "triangles": 8770,
+      "sha256": "a62d0ba45369b0767af7ee08d5c1ed70f14fbc241c44abaf1165afcfb370b49e",
+      "vertices": 12833,
+      "triangles": 19344,
       "min": [
         40.033,
         120.0,
         -75.936
       ],
       "max": [
-        145.0,
+        144.95,
         147.0,
-        144.161
+        144.11
       ]
     },
     {
       "name": "housing_base_part_3",
       "id": 50,
       "source": "thingiverse\\.stl\\боковая поверхность без вырезов\\housing_base_part_3.stl",
-      "sha256": "f68aaba2b764d2498db926213eeacd512c5998acee6c6b8d29ba66307cd63989",
-      "vertices": 8645,
-      "triangles": 8718,
+      "sha256": "843b7d8c173edde6de3c38ebf1c1c0bec0a5054699839ac0c6abe10c3ab775df",
+      "vertices": 13080,
+      "triangles": 19654,
       "min": [
         -75.936,
         120.0,
-        -145.0
+        -144.95
       ],
       "max": [
-        144.161,
+        144.11,
         147.0,
         -40.033
       ]
@@ -1073,13 +1091,13 @@
       "name": "housing_base_part_4",
       "id": 50,
       "source": "thingiverse\\.stl\\боковая поверхность без вырезов\\housing_base_part_4.stl",
-      "sha256": "a576cd1250bd602f319a7ae6756071e492275903e9ef3c4f1abaa77f02be9085",
-      "vertices": 7889,
-      "triangles": 9280,
+      "sha256": "4cc951e438bd1a9f3e0de2c9dc259d9a64efe79bb00c0cd8b00732cc2f5b84dc",
+      "vertices": 8746,
+      "triangles": 11100,
       "min": [
         -145.0,
         120.0,
-        -144.161
+        -144.11
       ],
       "max": [
         -40.033,
