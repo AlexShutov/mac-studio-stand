@@ -109,6 +109,7 @@ import ru.macstudio.colorpicker.presentation.view.DockedColumnsLayout;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 import ru.macstudio.colorpicker.presentation.view.StatusBarPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorTablesPanel;
+import ru.macstudio.colorpicker.presentation.view.ColorTablesOrchestrator;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.FallbackButtonsPanel;
 import ru.macstudio.colorpicker.presentation.view.StandRenderPanel;
@@ -201,6 +202,10 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testLayoutStateCollapsedHeader);
         test("adaptive column real: StandRenderPanel reserve first, header subtitle/collapse before model scaling, restore",
                 this::testAdaptiveColumnRealStandOrder);
+        test("right cards Compressible: color modes, selected header rows/hide, palette columns/title, assignment, fallback row/column",
+                this::testRightCardsCompressibleProtocol);
+        test("tables orchestrator: policy modes/visibility/fallback metrics/details applied outside Frame, round-trip",
+                this::testTablesOrchestrator);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
         test("stand sign hit area: nearby sign within radius including glyph holes/around, windows/center sign priority", this::testStandSignHitArea);
@@ -1315,6 +1320,210 @@ public final class PresentationSelfTest extends TestSuite {
         eq(2, ColorPickerLayoutState.headerHorizontalLevel(260), "policy level 2 at 260");
         eq(3, ColorPickerLayoutState.headerHorizontalLevel(259), "policy level 3 at 259");
         eq(0, ColorPickerLayoutState.headerHorizontalLevel(0), "policy unknown width 0 keeps full");
+    }
+
+    private void testRightCardsCompressibleProtocol() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerCard color = new ColorPickerCard(h.controller);
+            color.setSize(792, 272);
+            layoutTree(color);
+            eq(ColorPickerLayoutState.Mode.FULL, color.mode(), "color card FULL initially");
+            eq(222, color.nextStepRelease(Compressible.Axis.HORIZONTAL), "FULL->NO_DETAILS width release 222");
+            eq(222, color.applyNextStep(Compressible.Axis.HORIZONTAL), "apply color horizontal step 1");
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, color.mode(), "color card NO_DETAILS after step 1");
+            eq(240, color.nextStepRelease(Compressible.Axis.HORIZONTAL), "NO_DETAILS->HEX_ONLY width release 240");
+            eq(240, color.applyNextStep(Compressible.Axis.HORIZONTAL), "apply color horizontal step 2");
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, color.mode(), "color card HEX_ONLY after step 2");
+            eq(2, color.degradedLevel(Compressible.Axis.HORIZONTAL), "color horizontal level 2");
+            eq(0, color.nextStepRelease(Compressible.Axis.HORIZONTAL), "no third color horizontal step");
+            eq(240, color.restoreStep(Compressible.Axis.HORIZONTAL), "restore color step 2 occupied 240");
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, color.mode(), "color card back to NO_DETAILS");
+            eq(222, color.restoreStep(Compressible.Axis.HORIZONTAL), "restore color step 1 occupied 222");
+            eq(ColorPickerLayoutState.Mode.FULL, color.mode(), "color card restored FULL");
+            check(!color.isDegraded(Compressible.Axis.VERTICAL), "color vertical full");
+            int v1 = color.applyNextStep(Compressible.Axis.VERTICAL);
+            check(v1 > 0, "color vertical step 1 releases height: " + v1);
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, color.mode(), "color vertical step moves to NO_DETAILS");
+            int v2 = color.applyNextStep(Compressible.Axis.VERTICAL);
+            check(v2 > 0, "color vertical step 2 releases height: " + v2);
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, color.mode(), "color vertical step moves to HEX_ONLY");
+            check(color.reset(Compressible.Axis.VERTICAL) > 0, "color vertical reset restores occupied px");
+            eq(ColorPickerLayoutState.Mode.FULL, color.mode(), "color vertical reset FULL");
+
+            SelectedColorsCard selected = new SelectedColorsCard(h.controller);
+            selected.setSize(810, 500);
+            layoutTree(selected);
+            java.util.List<javax.swing.JLabel> selLabels = new ArrayList<>();
+            collectComponents(selected, javax.swing.JLabel.class, selLabels);
+            javax.swing.JLabel selTitle = null;
+            for (javax.swing.JLabel label : selLabels) {
+                if ("Список выбранных цветов".equals(label.getText())) {
+                    selTitle = label;
+                }
+            }
+            check(selTitle != null, "selected title found");
+            check(selected.nextStepRelease(Compressible.Axis.VERTICAL) > 0,
+                    "selected vertical hide-header step available");
+            int sh = selected.applyNextStep(Compressible.Axis.HORIZONTAL);
+            check(sh > 0, "selected horizontal narrow step releases width px: " + sh);
+            eq(1, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "selected horizontal level 1");
+            check(sh == selected.restoreStep(Compressible.Axis.HORIZONTAL), "selected horizontal restore occupied");
+            eq(0, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "selected horizontal restored");
+            int sv = selected.applyNextStep(Compressible.Axis.VERTICAL);
+            check(sv > 0, "selected vertical hide header releases height: " + sv);
+            eq(1, selected.degradedLevel(Compressible.Axis.VERTICAL), "selected vertical level 1");
+            check(!isVisibleInTree(selTitle, selected), "selected vertical step hides header");
+            check(selected.restoreStep(Compressible.Axis.VERTICAL) > 0, "selected vertical restore shows header");
+            check(isVisibleInTree(selTitle, selected), "selected header restored");
+
+            PaletteCard palette = new PaletteCard(PALETTE_SERVICE.all());
+            palette.setSize(792, 100);
+            layoutTree(palette);
+            eq(0, palette.degradedLevel(Compressible.Axis.HORIZONTAL), "palette horizontal normal at 792");
+            eq(70, palette.applyNextStep(Compressible.Axis.HORIZONTAL), "palette horizontal step releases one column width");
+            eq(1, palette.degradedLevel(Compressible.Axis.HORIZONTAL), "palette horizontal level 1");
+            eq(70, palette.restoreStep(Compressible.Axis.HORIZONTAL), "palette horizontal restore column");
+            eq(0, palette.degradedLevel(Compressible.Axis.HORIZONTAL), "palette horizontal restored");
+            javax.swing.JLabel palTitle = null;
+            java.util.List<javax.swing.JLabel> palLabels = new ArrayList<>();
+            collectComponents(palette, javax.swing.JLabel.class, palLabels);
+            for (javax.swing.JLabel label : palLabels) {
+                if ("Палитра проекта".equals(label.getText())) {
+                    palTitle = label;
+                }
+            }
+            check(palTitle != null, "palette title found");
+            int palHBefore = palette.preferredHeightForWidth(792);
+            int pv = palette.applyNextStep(Compressible.Axis.VERTICAL);
+            check(pv > 0, "palette vertical hide title releases height: " + pv);
+            check(!isVisibleInTree(palTitle, palette), "palette title hidden by vertical step");
+            check(palette.preferredHeightForWidth(792) < palHBefore, "palette height drops after title hidden");
+            check(palette.restoreStep(Compressible.Axis.VERTICAL) > 0, "palette vertical restore title");
+            check(isVisibleInTree(palTitle, palette), "palette title restored");
+            eq(palHBefore, palette.preferredHeightForWidth(792), "palette height restored");
+
+            AssignmentCard assignment = new AssignmentCard(h.controller.viewModel());
+            assignment.setSize(792, 500);
+            layoutTree(assignment);
+            int ah1 = assignment.applyNextStep(Compressible.Axis.HORIZONTAL);
+            int ah2 = assignment.applyNextStep(Compressible.Axis.HORIZONTAL);
+            check(ah1 > 0 && ah2 > 0, "assignment horizontal steps release width px: " + ah1 + "," + ah2);
+            eq(2, assignment.degradedLevel(Compressible.Axis.HORIZONTAL), "assignment horizontal level 2");
+            eq(0, assignment.nextStepRelease(Compressible.Axis.HORIZONTAL), "assignment no third horizontal step");
+            check(assignment.reset(Compressible.Axis.HORIZONTAL) > 0, "assignment horizontal reset occupied px");
+            eq(0, assignment.degradedLevel(Compressible.Axis.HORIZONTAL), "assignment horizontal restored");
+            int av1 = assignment.applyNextStep(Compressible.Axis.VERTICAL);
+            int av2 = assignment.applyNextStep(Compressible.Axis.VERTICAL);
+            check(av1 > 0 && av2 > 0, "assignment vertical steps release height px: " + av1 + "," + av2);
+            eq(2, assignment.degradedLevel(Compressible.Axis.VERTICAL), "assignment vertical level 2");
+            eq(0, assignment.nextStepRelease(Compressible.Axis.VERTICAL), "assignment no third vertical step");
+            check(assignment.reset(Compressible.Axis.VERTICAL) > 0, "assignment vertical reset occupied px");
+            eq(0, assignment.degradedLevel(Compressible.Axis.VERTICAL), "assignment vertical restored");
+
+            FallbackButtonsPanel fallback = new FallbackButtonsPanel(true, true, () -> { }, () -> { }, () -> { });
+            ColorPickerLayoutState.ButtonMetrics rowMetrics = ColorPickerLayoutState.buttons(792, true, true);
+            fallback.applyMetrics(rowMetrics);
+            fallback.setSize(792, rowMetrics.pagerHeight());
+            layoutTree(fallback);
+            check(!fallback.isVertical(), "fallback starts row from row metrics");
+            int fh = fallback.nextStepRelease(Compressible.Axis.HORIZONTAL);
+            check(fh > 0, "fallback row->column horizontal release positive: " + fh);
+            eq(fh, fallback.applyNextStep(Compressible.Axis.HORIZONTAL), "fallback horizontal step applies");
+            check(fallback.isVertical(), "fallback horizontal step makes column");
+            eq(1, fallback.degradedLevel(Compressible.Axis.HORIZONTAL), "fallback horizontal level 1");
+            check(fallback.restoreStep(Compressible.Axis.HORIZONTAL) > 0, "fallback horizontal restore occupied");
+            check(!fallback.isVertical(), "fallback horizontal restored row");
+            int fv = fallback.applyNextStep(Compressible.Axis.VERTICAL);
+            eq(rowMetrics.pagerHeight(), fv, "fallback vertical hide releases pager height");
+            check(!fallback.isVisible(), "fallback vertical step hides panel");
+            eq(rowMetrics.pagerHeight(), fallback.restoreStep(Compressible.Axis.VERTICAL), "fallback vertical restore shows");
+            check(fallback.isVisible(), "fallback restored visible");
+            ColorPickerLayoutState.ButtonMetrics colMetrics = ColorPickerLayoutState.buttons(330, true, true);
+            fallback.applyMetrics(colMetrics);
+            fallback.setSize(330, colMetrics.pagerHeight());
+            layoutTree(fallback);
+            check(fallback.isVertical(), "fallback metrics column orientation applied");
+            java.util.List<TranslucentButton> fbButtons = new ArrayList<>();
+            collectComponents(fallback, TranslucentButton.class, fbButtons);
+            check(fbButtons.get(0).getY() < fbButtons.get(1).getY()
+                    && fbButtons.get(1).getY() < fbButtons.get(2).getY(),
+                    "fallback MigLayout column keeps button order top-to-bottom");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testTablesOrchestrator() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorTablesPanel col = new ColorTablesPanel(new VerticalColumnLayout(4));
+            ColorPickerCard color = new ColorPickerCard(h.controller);
+            SelectedColorsCard selected = new SelectedColorsCard(h.controller);
+            PaletteCard palette = new PaletteCard(PALETTE_SERVICE.all());
+            AssignmentCard assignment = new AssignmentCard(h.controller.viewModel());
+            FallbackButtonsPanel fallback = new FallbackButtonsPanel(true, false, () -> { }, () -> { }, () -> { });
+            fallback.setVisible(false);
+            col.add(color);
+            col.add(selected);
+            col.add(palette);
+            col.add(assignment);
+            col.add(fallback);
+            ColorTablesOrchestrator orchestrator = new ColorTablesOrchestrator(col, color, selected,
+                    palette, assignment, fallback);
+
+            ColorPickerLayoutState.Result wide = orchestrator.apply(true, 1634, 1200, 30, 78, false);
+            eq(ColorPickerLayoutState.Mode.FULL, wide.mode(), "orchestrator 1634 mode FULL");
+            eq(ColorPickerLayoutState.Mode.FULL, color.mode(), "orchestrator applies FULL mode to card");
+            check(color.isVisible() && selected.isVisible() && palette.isVisible() && assignment.isVisible(),
+                    "orchestrator shows all cards at full width");
+            check(!fallback.isVisible(), "orchestrator hides fallback at full width");
+            eq(0, fallback.getPreferredSize().width, "orchestrator clears fallback metrics at full width");
+            eq(0, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "selected wide at 792 tables");
+
+            ColorPickerLayoutState.Result narrow = orchestrator.apply(true, 1300, 1200, 30, 78, false);
+            eq(760, narrow.widths().tablesWidth(), "1300 tables width 760");
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, narrow.mode(), "1300 policy NO_DETAILS");
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, color.mode(), "orchestrator sets color NO_DETAILS");
+            check(narrow.showColor() && narrow.showSelected(), "width fallback keeps color and selected");
+            check(!palette.isVisible() && !assignment.isVisible(), "width fallback hides palette and assignment");
+            check(fallback.isVisible(), "width fallback shows plaque");
+            check(fallback.buttons().size() == 3, "width fallback plaque has 3 buttons");
+            check(fallback.isActive(FallbackButtonsPanel.Kind.PALETTE) == false, "orchestrator does not alter active state");
+            eq(0, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "760 tables selected header wide");
+
+            ColorPickerLayoutState.Result details = orchestrator.apply(true, 1300, 1200, 30, 78, true);
+            check(details.detailsOpen(), "details open in width fallback non-FULL");
+            check(!color.isVisible() && !selected.isVisible(), "details open hides color/selected cards");
+            check(fallback.isVisible(), "details open keeps fallback plaque");
+
+            ColorPickerLayoutState.Result tiny = orchestrator.apply(true, 870, 1200, 30, 0, false);
+            eq(330, tiny.widths().tablesWidth(), "870 tables width 330");
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, tiny.mode(), "870 policy HEX_ONLY");
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, color.mode(), "orchestrator sets color HEX_ONLY");
+            eq(1, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "330 tables selected header narrow");
+            check(fallback.isVisible() && fallback.isVertical(), "330 fallback vertical column metrics applied");
+            eq(128, fallback.getPreferredSize().height, "330 fallback column pager height 128");
+            check(color.isVisible() && selected.isVisible(), "fallback keeps color/selected visible");
+            check(!palette.isVisible() && !assignment.isVisible(), "fallback hides palette/assignment");
+
+            orchestrator.apply(true, 870, 1200, 30, 0, false);
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, color.mode(), "orchestrator idempotent HEX_ONLY");
+            eq(1, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "orchestrator idempotent selected narrow");
+            check(fallback.isVertical(), "orchestrator idempotent fallback column");
+
+            ColorPickerLayoutState.Result back = orchestrator.apply(true, 1634, 1200, 30, 78, false);
+            eq(ColorPickerLayoutState.Mode.FULL, back.mode(), "round-trip back FULL");
+            eq(ColorPickerLayoutState.Mode.FULL, color.mode(), "round-trip restores card FULL mode");
+            eq(0, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "round-trip restores selected wide header");
+            check(color.isVisible() && selected.isVisible() && palette.isVisible() && assignment.isVisible(),
+                    "round-trip restores all cards visible");
+            check(!fallback.isVisible(), "round-trip hides fallback");
+            check(!fallback.isVertical(), "round-trip clears fallback column orientation");
+            eq(0, fallback.getPreferredSize().width, "round-trip clears fallback metrics");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
     }
 
     private void testAdaptiveColumnRealStandOrder() {
@@ -3756,6 +3965,7 @@ public final class PresentationSelfTest extends TestSuite {
             check(title != null && clear != null, "selected card title and clear button found");
 
             card.setSize(810, 500);
+            applySelectedWidth(card, 810);
             layoutTree(card);
             java.awt.Rectangle wideTitle = new java.awt.Rectangle(absX(title), absY(title),
                     title.getWidth(), title.getHeight());
@@ -3766,6 +3976,7 @@ public final class PresentationSelfTest extends TestSuite {
             int wideHeaderHeight = title.getParent().getHeight();
 
             card.setSize(330, 500);
+            applySelectedWidth(card, 330);
             layoutTree(card);
             java.awt.Rectangle narrowTitle = new java.awt.Rectangle(absX(title), absY(title),
                     title.getWidth(), title.getHeight());
@@ -6071,6 +6282,16 @@ public final class PresentationSelfTest extends TestSuite {
         }
     }
 
+    private static void applySelectedWidth(SelectedColorsCard card, int width) {
+        int target = width < ColorPickerLayoutState.SELECTED_HEADER_TWO_ROWS_BELOW ? 1 : 0;
+        while (card.degradedLevel(Compressible.Axis.HORIZONTAL) < target) {
+            card.applyNextStep(Compressible.Axis.HORIZONTAL);
+        }
+        while (card.degradedLevel(Compressible.Axis.HORIZONTAL) > target) {
+            card.restoreStep(Compressible.Axis.HORIZONTAL);
+        }
+    }
+
     private void testHeaderVerticalCompression() throws IOException {
         HeaderPanel header = new HeaderPanel();
         java.util.List<javax.swing.JLabel> labels = new java.util.ArrayList<>();
@@ -6088,6 +6309,16 @@ public final class PresentationSelfTest extends TestSuite {
         check(title != null && subtitle != null && mark != null, "header parts found");
         eq(HeaderPanel.State.FULL, header.verticalState(), "header starts FULL");
         eq(78, header.getPreferredSize().height, "FULL height 78");
+        header.setSize(810, 78);
+        layoutTree(header);
+        check(title.getWidth() >= title.getPreferredSize().width,
+                "full width 810 title fits one line without wrap: width=" + title.getWidth()
+                        + " pref=" + title.getPreferredSize().width);
+        check(subtitle.getY() >= title.getY() + title.getHeight(),
+                "MigLayout stacks title and subtitle rows: title bottom=" + (title.getY() + title.getHeight())
+                        + " subtitle y=" + subtitle.getY());
+        check(subtitle.getWidth() >= subtitle.getPreferredSize().width,
+                "subtitle fits one line at full width: width=" + subtitle.getWidth());
         int dynamic = header.noSubtitleHeight();
         check(dynamic > 40 && dynamic < 78, "NO_SUBTITLE dynamic height based on content: " + dynamic);
         int step1 = header.nextStepRelease(Compressible.Axis.VERTICAL);

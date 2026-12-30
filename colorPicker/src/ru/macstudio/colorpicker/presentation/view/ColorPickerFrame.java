@@ -57,6 +57,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     private FallbackButtonsPanel fallbackPanel;
     private StandDockHost standDockHost;
     private ColorTablesPanel tablesPanel;
+    private ColorTablesOrchestrator tablesOrchestrator;
     private final StatusBarPanel statusBar;
     private final DockStateRepository dockRepository;
     private final Timer boundsSaveTimer;
@@ -679,16 +680,20 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         return -1;
     }
 
-    /** Полная высота колонки таблиц при заданной ширине: замеры карточек + зазоры 4 px. */
+    /** Полная высота колонки таблиц при заданной ширине: протокол Compressible + зазоры 4 px. */
     private int tablesHeightForWidth(int tablesWidth) {
         if (tablesPanel == null) {
             return 0;
         }
-        int width = Math.max(1, tablesWidth);
-        int[] heights = tablesPanel.measureHeights(width);
-        int cards = 3 + (assignmentCard == null ? 0 : 1);
-        int height = heights[0] + heights[1] + heights[2] + (assignmentCard == null ? 0 : heights[3]);
-        height += TABLES_GAP * Math.max(0, cards - 1);
+        if (tablesOrchestrator != null) {
+            return tablesOrchestrator.tablesHeightForWidth(tablesWidth);
+        }
+        int[] heights = tablesPanel.measureHeights(Math.max(1, tablesWidth));
+        int height = 0;
+        for (int h : heights) {
+            height += h;
+        }
+        height += TABLES_GAP * Math.max(0, heights.length - 1);
         return height;
     }
 
@@ -697,17 +702,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
     }
 
     private ColorPickerLayoutState.Result measureLayout(boolean docked, int contentW, int contentH) {
-        int width = Math.max(1, contentW);
-        int height = Math.max(1, contentH);
-        ColorPickerLayoutState.Widths widths = ColorPickerLayoutState.widths(docked, width);
-        ColorPickerLayoutState.Mode mode = ColorPickerLayoutState.modeForTablesWidth(widths.tablesWidth());
-        colorPickerCard.setMode(mode);
-        int[] heights = tablesPanel.measureHeights(widths.tablesWidth());
-        boolean allowAssignment = SHOW_ASSIGNMENT && assignmentCard != null;
-        ColorPickerLayoutState.Input input = new ColorPickerLayoutState.Input(docked, width, height,
-                statusHeight(), headerHeight(), heights[0], heights[1], heights[2], heights[3],
-                allowAssignment, detailsRequested);
-        return ColorPickerLayoutState.solve(input);
+        return tablesOrchestrator.apply(docked, contentW, contentH, statusHeight(), headerHeight(),
+                detailsRequested);
     }
 
     private void updateResponsiveLayout(boolean contentChanged) {
@@ -721,17 +717,6 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
             int contentH = Math.max(1, getHeight() - decorationHeight);
             ColorPickerLayoutState.Result res = measureLayout(docked, contentW, contentH);
             boolean previousFull = lastLayout != null && !lastLayout.fallback();
-
-            colorPickerCard.setVisible(res.showColor());
-            selectedColorsCard.setVisible(res.showSelected());
-            paletteCard.setVisible(res.showPalette());
-            if (assignmentCard != null) {
-                assignmentCard.setVisible(res.showAssignment());
-            }
-            fallbackPanel.setVisible(res.showFallback());
-            fallbackPanel.setShowDetails(res.showDetailsButton());
-            fallbackPanel.applyMetrics(res.showFallback() ? res.buttons()
-                    : ColorPickerLayoutState.ButtonMetrics.none());
 
             if (!res.showPaletteButton() && paletteWindowHost.isOpen()) {
                 paletteWindowHost.setOpen(false);
@@ -840,6 +825,8 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView {
         fallbackPanel.setVisible(false);
         col.add(fallbackPanel);
         tablesPanel = col;
+        tablesOrchestrator = new ColorTablesOrchestrator(col, colorPickerCard, selectedColorsCard,
+                paletteCard, assignmentCard, fallbackPanel);
         return col;
     }
 

@@ -50,7 +50,7 @@ public final class HeaderPanel extends JPanel implements ThemeAware, Compressibl
 
     /** @param fillWidth ширина заливки шапки в пикселях (≤0 — fallback по ширине бренда) */
     public HeaderPanel(IntSupplier fillWidth) {
-        super(new MigLayout("insets 10 22 10 20, fillx, filly, hidemode 3",
+        super(new MigLayout("insets 0, fillx, filly, hidemode 3",
                 "[grow]", "[grow]"));
         this.fillWidth = fillWidth;
         setOpaque(false);
@@ -63,7 +63,7 @@ public final class HeaderPanel extends JPanel implements ThemeAware, Compressibl
         brandMark = new BrandMark();
         brand.add(brandMark, "w 46!, h 46!, growy");
 
-        titles = new JPanel(new MigLayout("insets 0, fillx, hidemode 3", "[grow]", "[]2[]"));
+        titles = new JPanel(new MigLayout("insets 0, fillx, hidemode 3, wrap 1", "[grow]", "[]2[]"));
         titles.setOpaque(false);
         title = new JLabel(titleHtml(false));
         title.setFont(UiTheme.font(Font.BOLD, 22));

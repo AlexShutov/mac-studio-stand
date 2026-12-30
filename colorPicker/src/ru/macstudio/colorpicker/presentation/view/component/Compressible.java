@@ -48,4 +48,12 @@ public interface Compressible {
     default int unstretchedExtent(Axis axis, int crossExtent) {
         return 0;
     }
+
+    /**
+     * Предпочтительная высота вьюхи при заданной ширине без смены видимости (px);
+     * 0 — вьюха не участвует в замере высот колонки таблиц.
+     */
+    default int preferredHeightForWidth(int width) {
+        return 0;
+    }
 }
