@@ -20,7 +20,11 @@ import javax.swing.SwingUtilities;
 import ru.macstudio.colorpicker.data.asset.StandGeometryBinarySource;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
 import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
+import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.Assignment;
+import ru.macstudio.colorpicker.domain.model.ColorState;
+import ru.macstudio.colorpicker.domain.model.DefaultColorScheme;
+import ru.macstudio.colorpicker.domain.model.MainColorRole;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
@@ -89,8 +93,7 @@ public final class StandPosterRunner {
                 return 1;
             }
             PosterFrame first = frames.get(0);
-            BufferedImage image = new BufferedImage(first.width, first.height, BufferedImage.TYPE_INT_RGB);
-            image.setRGB(0, 0, first.width, first.height, first.argb, 0, first.width);
+            BufferedImage image = posterImage(first, options.posterTransparent());
             File file = new File(options.posterPath());
             ImageIO.write(image, "png", file);
             out.println("Poster written: " + file.getAbsolutePath() + " (" + first.width + "x" + first.height + ")");
@@ -111,6 +114,27 @@ public final class StandPosterRunner {
             err.println("Не удалось построить постер: " + ex);
             return 1;
         }
+    }
+
+    /**
+     * Кадр постера: обычный непрозрачный RGB или ARGB с прозрачным фоном (id 0) и без
+     * синтетического стола (id 63) для иконок приложения.
+     */
+    private static BufferedImage posterImage(PosterFrame frame, boolean transparent) {
+        if (!transparent) {
+            BufferedImage image = new BufferedImage(frame.width, frame.height, BufferedImage.TYPE_INT_RGB);
+            image.setRGB(0, 0, frame.width, frame.height, frame.argb, 0, frame.width);
+            return image;
+        }
+        BufferedImage image = new BufferedImage(frame.width, frame.height, BufferedImage.TYPE_INT_ARGB);
+        int[] pixels = new int[frame.argb.length];
+        for (int i = 0; i < pixels.length; i++) {
+            int id = frame.ids[i] & 0xFF;
+            int alpha = (id == 0 || id == StandGeometry.ID_TABLE) ? 0 : 255;
+            pixels[i] = (alpha << 24) | (frame.argb[i] & 0x00FFFFFF);
+        }
+        image.setRGB(0, 0, frame.width, frame.height, pixels, 0, frame.width);
+        return image;
     }
 
     /** Нет пикселя внутри окна или знака со всеми тремя каналами ≥ 250 (белый клиппинг). */
@@ -272,17 +296,11 @@ public final class StandPosterRunner {
 
     private int[] loadPalette(CliOptions options) {
         if (options.posterColors() == null) {
-            int[] palette = new int[StandGeometry.ID_COUNT];
-            int[] cycle = {0x00F0FF, 0xCB11AB, 0xFCEE0A};
-            for (int window = 1; window <= Assignment.WINDOW_COUNT; window++) {
-                palette[StandGeometry.ID_WINDOW_FIRST + window - 1] = 0xFF000000 | cycle[(window - 1) % cycle.length];
+            DefaultColorScheme scheme = paletteService.defaultScheme();
+            if (scheme != null) {
+                return schemePalette(scheme.createState());
             }
-            palette[46] = 0xFF00F0FF;
-            palette[47] = 0xFF007FFF;
-            palette[48] = 0xFF7ED957;
-            palette[49] = 0xFFFF6B00;
-            palette[StandGeometry.ID_BACKLIGHT] = 0xFF00F0FF;
-            return palette;
+            return schemePalette(new ColorState(paletteService.defaultColor()));
         }
         Path path = OutputPathResolver.resolve(options.posterColors());
         ColorStateRepository repository = new JsonColorStateRepository(path, paletteService);
@@ -290,6 +308,27 @@ public final class StandPosterRunner {
         ColorPickerController controller = new ColorPickerController(selection, paletteService,
                 new AssignmentService(), selection.loadOrDefault());
         return StandRenderViewState.palette(controller.viewModel());
+    }
+
+    private static int[] schemePalette(ColorState state) {
+        int[] palette = new int[StandGeometry.ID_COUNT];
+        AppColor backlight = state.getMainColor(MainColorRole.BACKLIGHT);
+        List<Assignment.Entry> entries = state.assignment();
+        for (int window = 1; window <= Assignment.WINDOW_COUNT && window <= entries.size(); window++) {
+            palette[StandGeometry.ID_WINDOW_FIRST + window - 1] = argb(entries.get(window - 1).color());
+        }
+        for (MainColorRole role : MainColorRole.values()) {
+            int id = StandGeometry.signId(role);
+            if (id > 0) {
+                palette[id] = argb(state.getMainColor(role));
+            }
+        }
+        palette[StandGeometry.ID_BACKLIGHT] = argb(backlight);
+        return palette;
+    }
+
+    private static int argb(AppColor color) {
+        return color == null ? 0 : 0xFF000000 | (color.r << 16) | (color.g << 8) | color.b;
     }
 
     private static float parseFloat(String text, float fallback, String option) {

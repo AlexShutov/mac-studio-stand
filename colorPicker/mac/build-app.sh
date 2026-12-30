@@ -92,4 +92,31 @@ if ! grep -q 'colorpicker.app=true' "$APP/Contents/app/Mac Studio Color Picker.c
   exit 1
 fi
 
+ICON_KEY="$(printf '%s\n' "$PLIST_DUMP" | sed -n 's/.*"CFBundleIconFile" => "\([^"]*\)".*/\1/p' | head -n 1)"
+if [ -z "$ICON_KEY" ]; then
+  echo "build-app.sh: в Info.plist нет CFBundleIconFile (иконка .app не подключена)" >&2
+  exit 1
+fi
+ICON_REL="$ICON_KEY"
+case "$ICON_REL" in
+  *.icns) ;;
+  *) ICON_REL="$ICON_REL.icns" ;;
+esac
+BUNDLE_ICON="$APP/Contents/Resources/$ICON_REL"
+if [ ! -s "$BUNDLE_ICON" ]; then
+  echo "build-app.sh: в бандле нет иконки $BUNDLE_ICON (CFBundleIconFile=$ICON_KEY)" >&2
+  exit 1
+fi
+BUNDLE_MAGIC="$(od -An -tx1 -N4 "$BUNDLE_ICON" | tr -d ' \n')"
+if [ "$BUNDLE_MAGIC" != "69636e73" ]; then
+  echo "build-app.sh: $BUNDLE_ICON не ICNS (magic $BUNDLE_MAGIC)" >&2
+  exit 1
+fi
+if ! cmp -s "$BUILD_DIR/AppIcon.icns" "$BUNDLE_ICON"; then
+  echo "build-app.sh: иконка бандла устарела/не совпадает с $BUILD_DIR/AppIcon.icns" >&2
+  exit 1
+fi
+echo "Bundle icon: $BUNDLE_ICON (valid ICNS, matches $BUILD_DIR/AppIcon.icns)"
+echo "Launch with system icon: open \"$APP\""
+
 echo "$APP"

@@ -53,6 +53,7 @@ import ru.macstudio.colorpicker.domain.model.ThemeModel;
 import ru.macstudio.colorpicker.domain.port.ThemeRepository;
 import ru.macstudio.colorpicker.domain.port.ThemeSource;
 import ru.macstudio.colorpicker.data.json.JsonColorStateRepository;
+import ru.macstudio.colorpicker.data.defaults.JsonDefaultColorSchemeSource;
 import ru.macstudio.colorpicker.data.palette.BuiltInPaletteSource;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
@@ -140,7 +141,8 @@ import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /** Проверки слоя представления без Swing-окна: контроллер+фейковая view, парсеры, отрисовка, раскладка. */
 public final class PresentationSelfTest extends TestSuite {
-    private static final PaletteService PALETTE_SERVICE = new PaletteService(new BuiltInPaletteSource());
+    private static final PaletteService PALETTE_SERVICE = new PaletteService(new BuiltInPaletteSource(),
+            new JsonDefaultColorSchemeSource());
 
     public PresentationSelfTest(TestRecorder recorder) {
         super(recorder);
@@ -214,11 +216,14 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testWindowMinimumSize);
         test("minimum window: literal width formula, native min track and dock panel minimum",
                 this::testMinimumWindowPolicy);
-        test("Windows icon: multi-size ICO asset is generated from side-view master", this::testAppIconIcoAsset);
-        test("side-view icon: master independent of theme, generators use raster master, new vector silhouette",
+        test("icons: two masters, transparent 3D system master, ICO frames pixel-exact from system master",
+                this::testAppIconIcoAsset);
+        test("side-view icon: master independent of theme, window/generator side-view, system 3D generator differs",
                 this::testSideViewIconMasterAndGenerators);
         test("side-view icon: BrandMark header paints same new icon in WB and dark themes",
                 this::testHeaderBrandMarkSideViewThemes);
+        test("fresh defaults match icon scheme: roles/cycle, palette, icon pixels and default scheme render",
+                this::testFreshDefaultsMatchIconScheme);
         test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
         test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
@@ -913,7 +918,7 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testAssignmentCard() throws IOException {
-        Harness h = fresh();
+        Harness h = freshLegacy();
         try {
             AssignmentCard card = new AssignmentCard(h.controller.viewModel());
             List<WindowTile> tiles = new ArrayList<>();
@@ -1382,6 +1387,36 @@ public final class PresentationSelfTest extends TestSuite {
         check(darkPixelShare(masterFull, 256) > 0.35,
                 "side-view master has dark tile/body background: " + darkPixelShare(masterFull, 256));
 
+        byte[] systemBytes = resourceBytes("assets/app_icon_app.png");
+        BufferedImage systemMaster = ImageIO.read(new ByteArrayInputStream(systemBytes));
+        eq(1024, systemMaster.getWidth(), "system 3D master width 1024");
+        eq(1024, systemMaster.getHeight(), "system 3D master height 1024");
+        check(systemMaster.getColorModel().hasAlpha(), "system 3D master ARGB transparent format");
+        eq(0, alphaAt(systemMaster, 0, 0), "system master top-left transparent");
+        eq(0, alphaAt(systemMaster, 1023, 0), "system master top-right transparent");
+        eq(0, alphaAt(systemMaster, 0, 1023), "system master bottom-left transparent");
+        eq(0, alphaAt(systemMaster, 1023, 1023), "system master bottom-right transparent");
+        eq(0, alphaAt(systemMaster, 512, 0), "system master top edge transparent outside model");
+        eq(0, alphaAt(systemMaster, 0, 512), "system master left edge transparent outside model");
+        eq(255, alphaAt(systemMaster, 512, 512), "system master model center opaque");
+        check(opaquePixelCount(systemMaster) > 250_000,
+                "system master has substantial opaque model pixels: " + opaquePixelCount(systemMaster));
+        check(transparentPixelCount(systemMaster) > 250_000,
+                "system master has transparent background outside model: " + transparentPixelCount(systemMaster));
+        ru.macstudio.colorpicker.domain.model.DefaultColorScheme scheme = PALETTE_SERVICE.defaultScheme();
+        check(scheme != null, "default scheme available for icon color checks");
+        check(hasColorNear(systemMaster, rgbOf(scheme.mainColors().get(MainColorRole.INFINITY)), 95, 500),
+                "system master shows infinity sign in default scheme color");
+        check(hasColorNear(systemMaster, rgbOf(scheme.mainColors().get(MainColorRole.CLOSED_DOUBLE_INTEGRAL)), 95, 500),
+                "system master shows closed double integral sign in default scheme color");
+        List<AppColor> cycle = scheme.selectedColors().isEmpty()
+                ? List.of(scheme.mainColors().get(MainColorRole.BACKLIGHT)) : scheme.selectedColors();
+        check(anyColorNear(systemMaster, cycle, 95, 200), "system master shows windows in default cycle colors");
+        check(pixelDiff(AppIconFactory.createMasterIcon(256), AppIconFactory.createSystemIcon(256)) > 30,
+                "side-view header master differs from 3D system master");
+        eq(BufferedImage.TYPE_INT_ARGB, AppIconFactory.createSystemIcon(64).getType(),
+                "system icon render keeps ARGB transparency");
+
         Object savedIconResource = UIManager.get("MacStudio.iconResource");
         try {
             UIManager.put("MacStudio.iconResource", "/assets/app_icon_wb.png");
@@ -1416,7 +1451,7 @@ public final class PresentationSelfTest extends TestSuite {
             int offset = le32(bytes, entry + 12);
             check(size > 0 && offset >= 6 + 16 * 7 && offset + size <= bytes.length,
                     "ICO frame " + sizes[i] + " offsets in bounds");
-            BufferedImage expected = AppIconFactory.createMasterIcon(sizes[i]);
+            BufferedImage expected = AppIconFactory.createSystemIcon(sizes[i]);
             BufferedImage actual;
             if (sizes[i] == 256) {
                 check(bytes[offset] == (byte) 0x89 && bytes[offset + 1] == 0x50 && bytes[offset + 2] == 0x4E
@@ -1430,7 +1465,7 @@ public final class PresentationSelfTest extends TestSuite {
             }
             eq(0, alphaAt(actual, 0, 0), "ICO frame " + sizes[i] + " corner transparent");
             eq(0, pixelDiff(expected, actual),
-                    "ICO frame " + sizes[i] + " pixel-exact matches side-view master");
+                    "ICO frame " + sizes[i] + " pixel-exact matches 3D system master");
         }
     }
 
@@ -1462,6 +1497,10 @@ public final class PresentationSelfTest extends TestSuite {
                     "generator master 1024 differs in size from 64");
             eq(1024, AppIconFactory.createMasterIcon(1024).getWidth(), "generator master 1024 width");
             eq(0, alphaAt(AppIconFactory.createMasterIcon(1024), 0, 0), "master 1024 corner transparent");
+            BufferedImage system = AppIconFactory.createSystemIcon(64);
+            eq(0, alphaAt(system, 0, 0), "system generator corner transparent");
+            check(alphaAt(system, 32, 32) > 0, "system generator model center opaque");
+            check(pixelDiff(system, master) > 30, "system generator is 3D view, not side view");
         } finally {
             UIManager.put("MacStudio.iconResource", savedIconResource);
         }
@@ -1503,6 +1542,144 @@ public final class PresentationSelfTest extends TestSuite {
         } finally {
             UiTheme.apply(wb);
         }
+    }
+
+    private static int opaquePixelCount(BufferedImage img) {
+        int count = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                if (alphaAt(img, x, y) >= 128) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static int transparentPixelCount(BufferedImage img) {
+        int count = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                if (alphaAt(img, x, y) == 0) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static int rgbOf(AppColor color) {
+        return (color.r << 16) | (color.g << 8) | color.b;
+    }
+
+    private static boolean anyColorNear(BufferedImage img, List<AppColor> colors, int tolerance, int minCount) {
+        for (AppColor color : colors) {
+            if (hasColorNear(img, rgbOf(color), tolerance, minCount)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasColorNear(BufferedImage img, int rgb, int tolerance, int minCount) {
+        int tr = (rgb >> 16) & 0xFF;
+        int tg = (rgb >> 8) & 0xFF;
+        int tb = rgb & 0xFF;
+        int count = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int p = img.getRGB(x, y);
+                if (((p >>> 24) & 0xFF) < 128) {
+                    continue;
+                }
+                if (Math.abs(((p >> 16) & 0xFF) - tr) <= tolerance
+                        && Math.abs(((p >> 8) & 0xFF) - tg) <= tolerance
+                        && Math.abs((p & 0xFF) - tb) <= tolerance) {
+                    count++;
+                    if (count >= minCount) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private void testFreshDefaultsMatchIconScheme() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-defaults-");
+        try {
+            Path file = dir.resolve("colors.json");
+            ColorSelectionService selection = new ColorSelectionService(repo(file), PALETTE_SERVICE);
+            ColorSelectionService.LoadResult load = selection.loadOrDefault();
+            check(!load.loadedExisting(), "fresh install uses defaults without file");
+            check(!Files.exists(file), "fresh install does not write colors.json before first edit");
+            ru.macstudio.colorpicker.domain.model.DefaultColorScheme scheme = PALETTE_SERVICE.defaultScheme();
+            check(scheme != null, "default scheme is loaded");
+            for (MainColorRole role : MainColorRole.values()) {
+                eq(scheme.mainColors().get(role), selection.state().getMainColor(role),
+                        "fresh role matches icon scheme " + role.code());
+            }
+            eq(scheme.selectedColors(), selection.state().getSelectedColors(),
+                    "fresh selected cycle matches icon scheme");
+            List<AppColor> effectiveCycle = scheme.selectedColors().isEmpty()
+                    ? List.of(scheme.mainColors().get(MainColorRole.BACKLIGHT)) : scheme.selectedColors();
+            for (int w = 1; w <= Assignment.WINDOW_COUNT; w++) {
+                AppColor expected = effectiveCycle.get((w - 1) % effectiveCycle.size());
+                eq(expected, selection.state().assignment().get(w - 1).color(),
+                        "fresh window " + w + " cycles icon scheme colors");
+            }
+
+            ColorPickerController controller = new ColorPickerController(selection, PALETTE_SERVICE,
+                    new AssignmentService(), load);
+            ColorPickerViewModel vm = controller.viewModel();
+            eq(scheme.mainColors().get(MainColorRole.BACKLIGHT), vm.mainColor(),
+                    "fresh vm main color BACKLIGHT equals icon scheme");
+            eq(scheme.selectedColors().size(), vm.selectedColors().size(), "fresh vm cycle size equals scheme");
+            eq(scheme.selectedColors().isEmpty(), vm.fallbackCycle(), "fresh vm fallback flag reflects scheme cycle");
+            eq(Math.max(1, scheme.selectedColors().size()), vm.cycleLength(), "fresh vm cycle length equals scheme");
+            int backlightPresetIndex = -1;
+            List<AppColor> all = PALETTE_SERVICE.all();
+            for (int i = 0; i < all.size(); i++) {
+                if (all.get(i).sameRgb(scheme.mainColors().get(MainColorRole.BACKLIGHT))) {
+                    backlightPresetIndex = i;
+                    break;
+                }
+            }
+            eq(backlightPresetIndex, vm.highlight().paletteIndex(),
+                    "fresh highlight matches BACKLIGHT preset from icon scheme");
+            check(vm.highlight().isPaletteHighlighted() == (backlightPresetIndex >= 0),
+                    "fresh highlight palette flag follows preset presence");
+            int[] palette = StandRenderViewState.palette(vm);
+            for (int w = 1; w <= Assignment.WINDOW_COUNT; w++) {
+                int expected = argb(effectiveCycle.get((w - 1) % effectiveCycle.size()));
+                eq(expected, palette[StandGeometry.ID_WINDOW_FIRST + w - 1],
+                        "fresh render palette window " + w + " equals icon cycle");
+            }
+            for (MainColorRole role : MainColorRole.values()) {
+                int id = StandGeometry.signId(role);
+                if (id > 0) {
+                    eq(argb(scheme.mainColors().get(role)), palette[id],
+                            "fresh render palette sign " + role.code() + " equals icon scheme");
+                }
+            }
+            eq(argb(scheme.mainColors().get(MainColorRole.BACKLIGHT)),
+                    palette[StandGeometry.ID_BACKLIGHT], "fresh render palette backlight equals icon scheme");
+
+            CliOptions poster = CliOptions.parse(new String[]{"--stand-poster", "x.png", "--transparent"});
+            check(poster.posterTransparent(), "--transparent parsed for poster ARGB icons");
+            CliOptions normal = CliOptions.parse(new String[]{"--stand-poster", "x.png"});
+            check(!normal.posterTransparent(), "poster opaque by default");
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    private static int argb(AppColor color) {
+        return 0xFF000000 | (color.r << 16) | (color.g << 8) | color.b;
+    }
+
+    private static ColorStateRepository repo(Path file) {
+        return new JsonColorStateRepository(file, PALETTE_SERVICE);
     }
 
     private static double opaqueDarkShare(BufferedImage img) {
@@ -1660,7 +1837,7 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testAssignmentWindowSelection() throws IOException {
-        Harness h = fresh();
+        Harness h = freshLegacy();
         try {
             ColorPickerViewModel vm = h.controller.viewModel();
             AssignmentCard card = new AssignmentCard(vm);
@@ -3438,7 +3615,7 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testDialogCardSync() throws IOException {
-        Harness h = fresh();
+        Harness h = freshLegacy();
         try {
             ColorPickerController c = h.controller;
             ColorPickerCard dialogColor = new ColorPickerCard(c);
@@ -3938,7 +4115,7 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testPickerCardUnifiedState() throws IOException {
-        Harness h = fresh();
+        Harness h = freshLegacy();
         try {
             ColorPickerCard card = new ColorPickerCard(h.controller);
             CardView view = new CardView(card);
@@ -4381,10 +4558,22 @@ public final class PresentationSelfTest extends TestSuite {
         final FakeView view = new FakeView();
 
         Harness(Path file) {
+            this(file, false);
+        }
+
+        Harness(Path file, boolean legacyBaseline) {
             this.file = file;
             this.repo = new CountingRepository(file);
             this.selection = new ColorSelectionService(repo, PALETTE_SERVICE);
             ColorSelectionService.LoadResult load = selection.loadOrDefault();
+            if (legacyBaseline) {
+                AppColor a1 = PALETTE_SERVICE.all().get(0);
+                selection.state().clearSelected();
+                for (MainColorRole role : MainColorRole.values()) {
+                    selection.setMainColor(role, a1);
+                }
+                selection.selectMain();
+            }
             this.controller = new ColorPickerController(selection, PALETTE_SERVICE, new AssignmentService(), load);
             controller.attachView(view);
         }
@@ -4393,6 +4582,11 @@ public final class PresentationSelfTest extends TestSuite {
     private Harness fresh() throws IOException {
         Path dir = Files.createTempDirectory("cp-selftest-ctl-");
         return new Harness(dir.resolve("colors.json"));
+    }
+
+    private Harness freshLegacy() throws IOException {
+        Path dir = Files.createTempDirectory("cp-selftest-ctl-");
+        return new Harness(dir.resolve("colors.json"), true);
     }
 
     private static void writeState(Path file, ColorState st) {
@@ -4428,12 +4622,14 @@ public final class PresentationSelfTest extends TestSuite {
         Harness h = fresh();
         try {
             ColorPickerViewModel vm = h.controller.viewModel();
-            eq(PALETTE_SERVICE.all().get(0), vm.mainColor(), "default main A1");
+            eq(PALETTE_SERVICE.defaultColor(), vm.mainColor(), "default main BACKLIGHT from icon scheme");
             eq(5, vm.mainColors().size(), "vm has 5 main role views");
             eq(List.of(MainColorRole.values()), vm.mainColors().stream().map(ColorPickerViewModel.MainColorView::role).toList(),
                     "main role views ordered");
+            ru.macstudio.colorpicker.domain.model.DefaultColorScheme scheme = PALETTE_SERVICE.defaultScheme();
             for (ColorPickerViewModel.MainColorView view : vm.mainColors()) {
-                eq(PALETTE_SERVICE.all().get(0), view.color(), "default role color A1 " + view.role().code());
+                eq(scheme.mainColors().get(view.role()), view.color(),
+                        "default role color from icon scheme " + view.role().code());
                 eq(view.role().glyph(), view.glyph(), "role view glyph " + view.role().code());
                 eq(view.role().title(), view.title(), "role view title " + view.role().code());
                 eq(view.role() == MainColorRole.BACKLIGHT, view.selected(),
@@ -4441,19 +4637,29 @@ public final class PresentationSelfTest extends TestSuite {
             }
             eq(MainColorRole.BACKLIGHT, vm.activeMainRole(), "active main role BACKLIGHT at start");
             check(vm.editingMain(), "initial edit target is active main role");
-            check(vm.selectedColors().isEmpty(), "selected empty");
+            eq(scheme.selectedColors().size(), vm.selectedColors().size(), "selected cycle from icon scheme");
+            eq(scheme.selectedColors(), vm.selectedColors(), "vm selected cycle equals icon scheme");
             check(vm.mainSelected(), "BACKLIGHT MAIN selected at start");
             check(vm.mainRoleSelected(MainColorRole.BACKLIGHT), "vm BACKLIGHT role flag true at start");
             check(!vm.mainRoleSelected(MainColorRole.INFINITY), "vm INFINITY role flag false at start");
             eq(-1, vm.selectedSmallIndex(), "small index none at start");
             eq(24, vm.paletteColors().size(), "vm has 24 palette presets");
-            eq(0, vm.highlight().paletteIndex(), "fresh highlight palette preset A1 index 0");
-            check(vm.highlight().isPaletteHighlighted(), "fresh palette frame set");
+            int backlightPresetIndex = -1;
+            List<AppColor> allPresets = PALETTE_SERVICE.all();
+            for (int i = 0; i < allPresets.size(); i++) {
+                if (allPresets.get(i).sameRgb(scheme.mainColors().get(MainColorRole.BACKLIGHT))) {
+                    backlightPresetIndex = i;
+                    break;
+                }
+            }
+            eq(backlightPresetIndex, vm.highlight().paletteIndex(),
+                    "fresh highlight palette preset equals BACKLIGHT scheme color");
+            check(vm.highlight().isPaletteHighlighted() == (backlightPresetIndex >= 0), "fresh palette frame flag");
             check(vm.highlight().highlightedWindows().isEmpty(), "fresh BACKLIGHT edits main -> no window frames");
             eq(44, vm.assignment().size(), "vm has hidden assignment 44 windows");
-            check(vm.fallbackCycle(), "fallback cycle at start");
-            eq(1, vm.cycleLength(), "cycle length 1");
-            check(!vm.canClearSelected(), "clear disabled when empty");
+            eq(scheme.selectedColors().isEmpty(), vm.fallbackCycle(), "cycle fallback flag follows scheme");
+            eq(Math.max(1, scheme.selectedColors().size()), vm.cycleLength(), "cycle length follows scheme");
+            check(vm.canClearSelected() == !scheme.selectedColors().isEmpty(), "clear enabled with explicit cycle");
             check(h.view.renders >= 1, "attachView renders initial VM");
             eq(StatusMessage.Level.INFO, h.view.lastStatus.level(), "initial status info");
             check(h.view.lastStatus.text().contains("Файл будет создан при первом изменении: " + h.repo.locationDescription()),
@@ -4502,7 +4708,10 @@ public final class PresentationSelfTest extends TestSuite {
             eq(StatusMessage.Level.WARN, v.lastStatus.level(), "load error -> WARN status");
             check(v.lastStatus.text().contains("Не удалось прочитать") && v.lastStatus.text().contains("цвет по умолчанию"),
                     "load error status text: " + v.lastStatus.text());
-            eq(PALETTE_SERVICE.all().get(0), ctl.viewModel().mainColor(), "load error -> default main A1");
+            eq(PALETTE_SERVICE.defaultColor(), ctl.viewModel().mainColor(),
+                    "load error -> default main BACKLIGHT from icon scheme");
+            eq(PALETTE_SERVICE.defaultScheme().selectedColors(), ctl.viewModel().selectedColors(),
+                    "load error -> default cycle from icon scheme");
         } finally {
             deleteTree(dir);
         }
@@ -4678,7 +4887,7 @@ public final class PresentationSelfTest extends TestSuite {
 
     @SuppressWarnings("unchecked")
     private void testControllerFields() throws IOException {
-        Harness h = fresh();
+        Harness h = freshLegacy();
         try {
             int saves = h.repo.saves;
             h.controller.onHexSubmitted("112233");
@@ -4848,7 +5057,7 @@ public final class PresentationSelfTest extends TestSuite {
 
     @SuppressWarnings("unchecked")
     private void testControllerEmptySlot() throws IOException {
-        Harness h = fresh();
+        Harness h = freshLegacy();
         try {
             AppColor a1 = PALETTE_SERVICE.all().get(0);
             AppColor b2 = PALETTE_SERVICE.all().get(7);
