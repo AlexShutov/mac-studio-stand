@@ -772,6 +772,13 @@ public final class DataSelfTest extends TestSuite {
         eq(64, StandGeometry.ID_COUNT, "id space for materials and synthetic parts");
         check(geometry.hasPartId(StandGeometry.ID_BODY), "asset has walls id 1");
         check(geometry.hasPartId(StandGeometry.ID_METAL), "asset has metal body id 50");
+        int footParts = 0;
+        for (StandGeometry.Part part : geometry.parts) {
+            if (part.id() == StandGeometry.ID_FOOT && part.name().startsWith("foot_")) {
+                footParts++;
+            }
+        }
+        eq(4, footParts, "asset has 4 feet id 51 named foot_1..4");
         for (int id = StandGeometry.ID_WINDOW_FIRST; id <= StandGeometry.ID_SIGN_LAST; id++) {
             check(geometry.hasPartId(id), "asset has part id " + id);
         }
@@ -1008,7 +1015,7 @@ public final class DataSelfTest extends TestSuite {
                 "slotNeutral", "onColorDark", "onColorLight", "onAccent");
         List<String> render = List.of("metalBase", "graphiteAlbedo", "graphiteF0", "tableAlbedo", "tableF0",
                 "keyLight", "fillLight", "rimLight", "envLow", "envMid", "envHigh", "softboxKey", "softboxFill",
-                "softboxRim", "bgInner", "bgOuter", "bgGlow");
+                "softboxRim", "bgInner", "bgOuter", "bgGlow", "footAlbedo");
         for (ThemeModel theme : List.of(wb, dark)) {
             for (String key : standard) {
                 check(theme.property(key) != null && !theme.property(key).isBlank(),

@@ -15,12 +15,13 @@ import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 
 /**
  * Синтетический меш визуализации вне ассета: лента нижней подсветки (id 62, по 96 станциям
- * StandLighting) и стол (id 63, диск r=360 мм на y=−7,2 с плавным краем). Тот же формат вершин
+ * StandLighting) и стол (id 63, диск r=360 мм на y=−12,2 с плавным краем — под ножками Ø80×5 мм,
+ * которые опускают наружную сторону основания с y=−7 до y=−12). Тот же формат вершин
  * (pos xyz, normal xyz, id), что у основного меша; в тень не входит, в ID-проходе участвует
  * для кликов (лента id 62, стол id 63).
  */
 public final class StandOverlayMesh {
-    public static final float TABLE_Y = StandCamera.TABLE_Y;
+    public static final float TABLE_Y = -12.2f;
     public static final float TABLE_RADIUS = StandCamera.TABLE_RADIUS;
     public static final float RIBBON_WIDTH = 2f;
     private static final int TABLE_SEGMENTS = 96;

@@ -6956,7 +6956,7 @@ public final class PresentationSelfTest extends TestSuite {
         eq(360f, StandCamera.TABLE_RADIUS, "table disk radius 360 mm");
         eq(-7.2f, StandCamera.TABLE_Y, "table disk y -7.2 mm");
         eq(StandCamera.TABLE_RADIUS, StandOverlayMesh.TABLE_RADIUS, "overlay uses camera table radius");
-        eq(StandCamera.TABLE_Y, StandOverlayMesh.TABLE_Y, "overlay uses camera table y");
+        eq(-12.2f, StandOverlayMesh.TABLE_Y, "overlay table lowered under 5 mm feet");
         eq(55f, StandCamera.GLOW_MARGIN_MM, "glow margin 55 mm");
         eq(0.5f, StandCamera.SHADOW_FRACTION, "half-shadow fraction 0.5");
         eq(36f, StandCamera.SHADOW_ARC_DEG, "half-shadow arc ±36 deg");

@@ -63,8 +63,8 @@ public final class StandRenderViewState {
 
     /**
      * Что править после клика по части id: окна 2..45 — SMALL (или MAIN BACKLIGHT в резервном цикле),
-     * знаки 46..49 — MAIN(роль знака), свечение/щель/корпус/металл/подложки/лента/стол
-     * (1, 50, 52..55, 60, 62, 63) — MAIN BACKLIGHT; фон 0 и неизвестные id — NONE (фон не меняет
+     * знаки 46..49 — MAIN(роль знака), свечение/щель/корпус/металл/ножки/подложки/лента/стол
+     * (1, 50, 51, 52..55, 60, 62, 63) — MAIN BACKLIGHT; фон 0 и неизвестные id — NONE (фон не меняет
      * выбор и подсветку).
      */
     public static ClickTarget clickTarget(int id, ColorPickerViewModel vm) {
@@ -85,7 +85,7 @@ public final class StandRenderViewState {
         if (id >= StandGeometry.ID_SIGN_FIRST && id <= StandGeometry.ID_SIGN_LAST) {
             return new ClickTarget(Kind.MAIN, StandGeometry.signRole(id), -1);
         }
-        if (id == StandGeometry.ID_BODY || id == StandGeometry.ID_METAL
+        if (id == StandGeometry.ID_BODY || id == StandGeometry.ID_METAL || id == StandGeometry.ID_FOOT
                 || (id >= StandGeometry.ID_BACKING_FIRST && id <= StandGeometry.ID_BACKING_LAST)
                 || id == StandGeometry.ID_BACKLIGHT || id == StandGeometry.ID_RIBBON
                 || id == StandGeometry.ID_TABLE) {
