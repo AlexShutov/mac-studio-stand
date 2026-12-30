@@ -273,3 +273,64 @@ GUI-смоук запуска (`--out /tmp/kilo/rt/a_gui.json`): окно отк
 - [ ] На Apple Silicon: `sh mac/make-icon.sh` (+ `mac/build-app.sh` или `iconutil -c icns` вручную) —
   `iconutil` недоступен на Windows, поэтому `.icns` не собирался; проверить Dock/Finder и иконки диалогов
   macOS на новой иконке «вид модели сбоку».
+
+---
+
+## Две иконки, системная иконка macOS и фабричные цвета (30.12.2026)
+
+Автоматические проверки на Windows: `cmd /c build.bat` → Built; `--test` → `SELF-TEST RESULT: PASS (120/120 tests)`
+(24 Domain, 16 Data, 74 Presentation, 6 ArchitectureGuard); WB/dark постеры — `Color check: 48/48 OK`,
+прозрачный кадр `--yaw 35 --pitch 18 --zoom 0.58 --transparent` — `Color check: 23/23 OK`; оба мастера и
+ICO перегенерированы скриптом `tools\apply-scheme.ps1` (повторный прогон дал те же SHA256).
+
+Проверка на Apple Silicon (выполнить в Terminal в папке `colorPicker`):
+
+1. `./build.sh` → `Built: .../color-picker.jar`; `./run_colorPicker.sh --test` → ожидание
+   `SELF-TEST RESULT: PASS (120/120 tests)`, код 0.
+2. Прозрачный системный кадр (без GUI):
+   `./run_colorPicker.sh --stand-poster /tmp/system.png --size 1024x1024 --yaw 35 --pitch 18 --zoom 0.58 --theme wildberries --transparent --report /tmp/system.txt`
+   — ожидание `Color check: 23/23 OK`; углы `/tmp/system.png` прозрачны (`alpha=0`), видны ∞ на правой
+   грани и ∯ на левой, фон не квадрат (стол исключён).
+3. Иконка `.icns`: `sh mac/make-icon.sh` → ожидание:
+   - скрипт сверил мастер в jar с `assets/app_icon_app.png` (иначе «jar содержит устаревший 3D-мастер» —
+     пересобрать `./build.sh`);
+   - все 10 PNG iconset (`icon_16x16` … `icon_512x512@2x`) с PNG-magic;
+   - строка `ICNS SHA256: ...` и `Icon: mac/build/AppIcon.icns`; файл начинается с magic `icns`, ≥4096 байт.
+4. Бандл и системная иконка: `sh mac/build-app.sh` → ожидание в конце вывода:
+   - `codesign --verify --deep --strict` без ошибок;
+   - `plutil -p Info.plist`: `CFBundleIdentifier = ru.macstudio.colorpicker`,
+     `LSApplicationCategoryType = public.app-category.utilities`, `NSHighResolutionCapable` = `"true"`;
+   - строка `Bundle icon: .../Contents/Resources/<имя>.icns (valid ICNS, matches .../mac/build/AppIcon.icns)`;
+     если нет — скрипт падает с сообщением про отсутствие `CFBundleIconFile`, отсутствующий файл в
+     `Resources`, не-ICNS magic или несовпадение с `build/AppIcon.icns`;
+   - строка `Launch with system icon: open "..."`.
+   Ручной дубль: `defaults read "$PWD/mac/dist/Mac Studio Color Picker.app/Contents/Info.plist" CFBundleIconFile`
+   и `ls -l "mac/dist/Mac Studio Color Picker.app/Contents/Resources/"*.icns`.
+5. **Запуск только через бандл для системной иконки:**
+   ```sh
+   open "mac/dist/Mac Studio Color Picker.app"
+   ```
+   В Dock/Finder должна быть системная 3D-иконка со стороны угла с ∞ и ∯ на прозрачном фоне.
+   `./run_colorPicker.sh` и `java -jar color-picker.jar` запускают процесс Java вне бандла: окно и шапка
+   (`BrandMark`) покажут иконку «вид сбоку» из ресурса, но Dock покажет стандартную иконку Java — это не
+   дефект сборки. Проверить, что процесс действительно из бандла:
+   `ps -ax -o pid,command | grep "Mac Studio Color Picker"` — путь должен содержать `.app/Contents/`.
+6. Фабричные цвета на свежем запуске (не трогая реальный `colors.json`):
+   - в `.app` временно задать `COLOR_PICKER_OUT=/tmp/kilo/fresh/app.json` не получится для Finder-запуска;
+     проще проверить без GUI: `./run_colorPicker.sh --out /tmp/kilo/fresh/colors.json` без файла — окно
+     открывается с ролями ↓ `#00F0FF`, ∞ `#00F0FF`, ∯ `#007FFF`, ∇² `#7ED957`, ∂ `#FF6B00`, цикл из трёх
+     слотов `#00F0FF`/`#CB11AB`/`#FCEE0A`, назначение окон циклит эти три цвета; файл появляется только
+     после первого изменения;
+   - заголовок окна/шапка и иконки диалогов остаются «вид модели сбоку»; системная иконка Dock — новый
+     3D-мастер.
+7. Смена схемы на macOS (если пользователь выбрал свои цвета в `.app`):
+   ```sh
+   sh tools/apply-scheme.sh "$HOME/Library/Application Support/Mac Studio Color Picker/colors.json" "моя-схема"
+   sh mac/build-app.sh
+   open "mac/dist/Mac Studio Color Picker.app"
+   ```
+   Скрипт детерминированно перепишет `assets/default_scheme.json`, оба мастера, ICO и пройдёт `--test`.
+
+Результаты записать в `docs/BUGS.md` строками «MAC-CHECK-T8: ...» (две иконки/системная иконка) и
+«MAC-CHECK-T9: ...» (фабричные цвета/смена схемы). Непроверенные ручные пункты — BUG-I-08 в разделе
+«Багхунтинг иконок и дефолтных цветов (30.12.2026)».

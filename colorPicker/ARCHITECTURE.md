@@ -59,6 +59,7 @@ src/ru/macstudio/colorpicker/
       PaletteGroup.java                  # группа палитры: код и цвета
       Palette.java                       # неизменяемый каталог палитры (группы, all, findByRgb)
       MainColorRole.java                 # 5 основных ролей-цветов: BACKLIGHT/INFINITY/CLOSED_DOUBLE_INTEGRAL/LAPLACIAN/PARTIAL_DERIVATIVE (код/название/глиф)
+      DefaultColorScheme.java            # фабричная схема: 5 ролей + цикл выбранных цветов; createState() для свежего запуска/иконок
       ColorState.java                    # агрегат: EnumMap 5 основных цветов по ролям + активная роль + selected + выделение (NONE/MAIN(role)/SMALL/NEW) + pending
       SwatchSelection.java               # role-aware взаимоисключающее выделение свотчей (MAIN(role)/SMALL/NEW/NONE)
       Assignment.java                    # нумерация 44 окон и циклическое назначение
@@ -68,7 +69,7 @@ src/ru/macstudio/colorpicker/
       ThemeModel.java                    # неизменяемая тема: id, displayName, упорядоченная Map свойств
       ThemeCatalogModel.java             # темы из каталога + предупреждения загрузки (неизменяемо)
     service/
-      PaletteService.java                # распознавание RGB/HEX с учётом палитры (через порт)
+      PaletteService.java                # распознавание RGB/HEX с учётом палитры (через порт); defaultScheme()/defaultColor() из схемы по умолчанию
       AssignmentService.java             # расчёт назначения по состоянию (делегат Assignment)
       HighlightPolicy.java               # Strategy подсветки: HighlightState highlight(Context editedColor/state/palette/assignment), editsMainRole(role)
       PaletteHighlightPolicy.java        # рамка палитры: первый пресет с RGB редактируемого цвета, иначе -1
@@ -80,6 +81,7 @@ src/ru/macstudio/colorpicker/
     port/
       ColorStateRepository.java          # загрузка/сохранение состояния
       PaletteSource.java                 # источник данных палитры
+      DefaultColorSchemeSource.java      # Optional<DefaultColorScheme> load() — источник фабричной схемы цветов
       ThemeSource.java                   # ThemeCatalogModel loadCatalog() — источник встроенных тем
       ThemeRepository.java               # Optional<String> loadThemeId(), void saveThemeId(String)
     exception/
@@ -91,6 +93,8 @@ src/ru/macstudio/colorpicker/
       Json.java                          # миниатюрный JSON-сериализатор/парсер
       ColorJsonMapper.java               # домен -> JSON и обратно: main_colors[5 ролей] + зеркало main_color=BACKLIGHT, миграция legacy main_color
       JsonColorStateRepository.java      # реализация ColorStateRepository (файл, UTF-8)
+    defaults/
+      JsonDefaultColorSchemeSource.java # classpath assets/default_scheme.json -> DefaultColorScheme (роли/цикл), битый/нет -> empty
     palette/
       BuiltInPaletteSource.java         # реализация PaletteSource: встроенные 24 цвета 4 тем
                                         # (Киберпанк 2077, Wildberries, Лазурные оттенки, Весенние свежие)
@@ -120,7 +124,7 @@ src/ru/macstudio/colorpicker/
       PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
       AssignmentCard.java                # карточка назначения окон 1–44 (4×11 плиток)
       StatusBarPanel.java                # нижняя строка статуса и цикла
-      AppIconFactory.java                # иконка «вид модели сбоку» из мастера/ресурса темы или новый векторный силуэт из токенов
+      AppIconFactory.java                # окно/шапка — «вид модели сбоку» из ресурса темы или векторный fallback; система (ICO/ICNS) — прозрачный 3D-мастер ∞/∯
       BrandMark.java                     # кэш иконки шапки с перегенерацией в applyTheme
       CardWindowHost.java                # немодальный диалог карточки 792 px с обновлением темы и иконки
       ColorTablesPanel.java, FallbackButtonsPanel.java, HeaderPanel.java, DockedColumnsLayout.java
@@ -193,7 +197,11 @@ public interface PaletteSource {
 `PaletteColor(group, code, name, r, g, b)` — неизменяемый доменный факт. Адаптер
 `data.palette.BuiltInPaletteSource` хранит 24 встроенных цвета четырёх тем (A — Киберпанк 2077,
 B — Wildberries, C — Лазурные оттенки, D — Весенние свежие); `PaletteService` строит из порта
-неизменяемый `Palette` и даёт операции `resolve(r,g,b)`, `findByRgb`, `fromHex`.
+неизменяемый `Palette` и даёт операции `resolve(r,g,b)`, `findByRgb`, `fromHex`. Второй порт
+`DefaultColorSchemeSource` (`data.defaults.JsonDefaultColorSchemeSource` читает
+`/assets/default_scheme.json`) даёт фабричную схему ролей и цикла; `PaletteService` приводит её к
+пресетам палитры и отдаёт `defaultScheme()`/`defaultColor()` (роль `BACKLIGHT` схемы; при отсутствии
+ресурса — совместимый резерв A1/пустой цикл).
 
 ### 3.3 Контракт ошибок
 
@@ -224,7 +232,10 @@ B — Wildberries, C — Лазурные оттенки, D — Весенние
   ни выделение. Класс `SwatchSelection` по умолчанию — `NONE`; при загрузке `loadOrDefault()` после
   присвоения состояния во всех исходах (загружено/нет файла/ошибка) вызывает `selectMain(activeMainRole())`,
   поэтому на старте выделена активная основная роль (`MAIN(BACKLIGHT)`, слот ↓), активная роль — `BACKLIGHT`;
-  файл при этом не пишется.
+  файл при этом не пишется. При отсутствии/ошибке файла состояние строится из схемы по умолчанию
+  (`DefaultColorScheme.createState()` — 5 ролей и цикл выбранных цветов, совпадающие с иконкой),
+  с резервом одного цвета A1/пустого цикла, если ресурс схемы недоступен; загруженный файл и его
+  legacy-миграция не меняются.
   `beginNewSlot()` выбирает `NEW` и берёт начальный pending-цвет от предыдущего элемента
   последовательности: последний выбранный цвет, а если список пуст — цвет активной основной роли
   (по умолчанию `BACKLIGHT`); правка pending меняет только его; `commitPending()` добавляет
@@ -390,7 +401,8 @@ ColorPickerFrame ◀────────────── render(viewModel)
 CliOptions options = CliOptions.parse(args);
 ColorPickerApp  // app.CliRunner обрабатывает --help/--test/--example до Swing
 Path target = OutputPathResolver.resolve(options.out());
-PaletteService paletteService = new PaletteService(new BuiltInPaletteSource());
+PaletteService paletteService = new PaletteService(new BuiltInPaletteSource(),
+        new JsonDefaultColorSchemeSource());
 ColorStateRepository repository = new JsonColorStateRepository(target, paletteService);
 ColorSelectionService selection = new ColorSelectionService(repository, paletteService);
 ColorSelectionService.LoadResult load = selection.loadOrDefault();
@@ -757,14 +769,20 @@ NORTH с удалением из старого родителя (`buildDockedTr
   и отписывается в `windowClosed`. `HeaderPanel` обновляет HTML-цвет бренда/подписи, `ColorSlot` —
   тултипы с `textMuted`/`slotNeutral`, `AssignmentCard` хранит последний view-model и переустанавливает
   подписи/пилюлю, `CardWindowHost` обновляет контент/иконку и сохраняет синхронизацию дубликатов.
-- **Иконка.** `AppIconFactory.createAppIcon(size)` читает `UiTheme.iconResource()` (`/assets/app_icon_wb.png`
-  и `/assets/app_icon.png` — один и тот же растровый мастер «вид модели сбоку» для WB и dark),
-  при отсутствии/ошибке PNG строит новый векторный силуэт подставки сбоку из текущих токенов
-  (тёмная плитка, корпус, свечение cyan/pink, знак ∞); `createMasterIcon(size)` явно грузит мастер
-  `MASTER_RESOURCE` независимо от темы для headless-генераторов PNG/ICO; `createWindowIcons()` даёт
-  набор 64/256/1024 для `setIconImages` окон и диалогов. `BrandMark.applyTheme()` перегенерирует
-  кэшированный `BufferedImage` (46×46, прозрачные углы плитки); `ColorPickerFrame` и хосты
-  окон/диалогов обновляют иконки вместе с темой.
+- **Иконки (две).** Иконка окна/диалогов/шапки — `AppIconFactory.createAppIcon(size)` читает
+  `UiTheme.iconResource()` (`/assets/app_icon_wb.png` и `/assets/app_icon.png` — один и тот же растровый
+  мастер «вид модели сбоку» для WB и dark), при отсутствии/ошибке PNG строит новый векторный силуэт
+  подставки сбоку из текущих токенов (тёмная плитка, корпус, свечение cyan/pink, знак ∞);
+  `createMasterIcon(size)` явно грузит `MASTER_RESOURCE` независимо от темы; `createWindowIcons()`
+  даёт набор 64/256/1024 для `setIconImages` окон и диалогов. Системная/упаковочная иконка
+  (Windows ICO, macOS ICNS, app-image) — отдельный прозрачный 3D-мастер со стороны угла со знаками
+  ∞ и ∯ `SYSTEM_MASTER_RESOURCE = "/assets/app_icon_app.png"`: `createSystemIcon(size)` и
+  `scaleMaster(master,size)` (общий `renderScaled`), им пользуются `tools/RenderIconIco.java` и
+  `mac/tools/RenderIcon.java`; мастер рендерится постером с `--transparent` (alpha 0 вне модели).
+  Цвета схемы ролей/цикла едины для дефолтного состояния, постера без `--colors` и мастеров иконок
+  (`assets/default_scheme.json`; смена схемы — навык `.kilo/skills/colorpicker-default-colors`).
+  `BrandMark.applyTheme()` перегенерирует кэшированный `BufferedImage` (46×46, прозрачные углы
+  плитки); `ColorPickerFrame` и хосты окон/диалогов обновляют иконки вместе с темой.
 - **Проверки.** `PresentationSelfTest`: `UiTheme` fallback/синтетическая тема/FlatLaf-функции/валидация/
   пиксели/HTML; `SceneTheme` parse/WB/dark/невалидные токены и uniforms шейдеров; `ThemeController`
   приоритет/отказы/откат LAF/Preferences/постер/CLI `--theme`/пустые stdout-stderr; `ThemeRefresh`
@@ -772,5 +790,5 @@ NORTH с удалением из старого родителя (`buildDockedTr
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизации после смены темы. `DataSelfTest` — каталог,
   обе темы, обязательные ключи/формат чисел, битый/отсутствующий файл, Preferences round-trip.
   Итог на момент блока B: `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data, 65 Presentation,
-  6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — 109/109 (66 Presentation); после Windows-доработки 29.12.2026 (раздел 13) — `PASS (113/113 tests)` (70 Presentation); после доработки иконки «вид модели сбоку» 30.12.2026 — `PASS (117/117 tests)` (23 Domain, 15 Data, 73 Presentation, 6 ArchitectureGuard).
-  Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`.
+  6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — 109/109 (66 Presentation); после Windows-доработки 29.12.2026 (раздел 13) — `PASS (113/113 tests)` (70 Presentation); после доработки иконки «вид модели сбоку» 30.12.2026 — `PASS (117/117 tests)` (23 Domain, 15 Data, 73 Presentation, 6 ArchitectureGuard); после доработки двух иконок и фабричных цветов 30.12.2026 — `PASS (120/120 tests)` (24 Domain, 16 Data, 74 Presentation, 6 ArchitectureGuard): добавлены `testDefaultColorSchemeSource`, `testDefaultColorScheme`, `testFreshDefaultsMatchIconScheme`, расширены `testAppIconIcoAsset`/`testSideViewIconMasterAndGenerators` (два мастера, прозрачность/цвета 3D-мастера, ICO попиксельно из системного мастера).
+  Постеры WB и dark: `Color check: 48/48 OK`, `White clip check: OK`; прозрачный системный кадр (yaw 35/pitch 18): `Color check: 23/23 OK`.
