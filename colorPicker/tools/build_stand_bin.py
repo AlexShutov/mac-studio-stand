@@ -260,6 +260,7 @@ def parts_list():
         items.append((name, source, matrix, part_id))
 
     add("base", os.path.join(STL, "bottom_base.stl"), BASE, ID_METAL)
+    add("base_insert", os.path.join(STL, "base_insert.stl"), BASE, ID_METAL)
     for i, matrix in enumerate(SPACERS):
         add("spacer_%d" % (i + 1), os.path.join(STL, "stepped_spacer.stl"), matrix, ID_METAL)
     for i, matrix in enumerate(COLUMNS):
