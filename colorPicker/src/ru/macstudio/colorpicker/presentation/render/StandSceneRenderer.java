@@ -57,7 +57,10 @@ public final class StandSceneRenderer {
     private boolean bloomEnabled = true;
     private SceneTheme theme;
     private boolean fillView;
-    private float fillAspect = -1f;
+    private int fillCacheWidth = -1;
+    private int fillCacheHeight = -1;
+    private int fillThresholdHeight;
+    private float fillBaseDistanceCache;
     private float fillDistanceCache;
 
     public StandSceneRenderer(StandGeometry geometry) {
@@ -95,22 +98,40 @@ public final class StandSceneRenderer {
         this.theme = theme == null ? SceneTheme.defaults() : theme;
     }
 
-    private float fillDistanceForAspect(float aspect) {
-        if (Math.abs(aspect - fillAspect) > 1e-6f) {
-            fillAspect = aspect;
-            fillDistanceCache = StandCamera.fillDistance(boundsMin, boundsMax, FOV_DEG, aspect);
+    /** Дистанция крупного плана для кадра width×height; порог ищется по ширине и кэшируется. */
+    private float fillDistanceForFrame(int width, int height) {
+        if (width != fillCacheWidth) {
+            fillCacheWidth = width;
+            fillThresholdHeight = StandCamera.unscaledHeightForWidth(boundsMin, boundsMax, FOV_DEG, width);
+            fillBaseDistanceCache = StandCamera.fillBaseDistance(boundsMin, boundsMax, FOV_DEG);
+            fillCacheHeight = -1;
+        }
+        if (height != fillCacheHeight) {
+            fillCacheHeight = height;
+            float scale = fillThresholdHeight <= 0 || height <= 0
+                    ? 0f : Math.min(1f, height / (float) fillThresholdHeight);
+            fillDistanceCache = fillThresholdHeight <= 0 || height <= 0
+                    ? fillBaseDistanceCache
+                    : fillBaseDistanceCache * height / (fillThresholdHeight * scale);
         }
         return fillDistanceCache;
     }
 
     /**
-     * Интерактивный режим вьюшки: модель с диском всегда занимает максимальный доступный размер
-     * кадра (адаптивная дистанция по фактическому аспекту). Постеры оставляют false —
+     * Интерактивный режим вьюшки: крупный план с порогом масштабирования по ширине
+     * ({@link StandCamera#fillViewDistance}) — свободный вертикальный запас кадра не меняет
+     * пиксельный масштаб модели, ниже порога модель масштабируется. Постеры оставляют false —
      * прежняя аспектная подгонка по сфере габарита.
      */
     public void setViewFillEnabled(boolean enabled) {
         fillView = enabled;
-        fillAspect = -1f;
+        fillCacheWidth = -1;
+        fillCacheHeight = -1;
+    }
+
+    /** Дистанция крупного плана, которую рендер применит к кадру width×height (для проверок). */
+    public float viewFillDistance(int width, int height) {
+        return fillDistanceForFrame(width, height);
     }
 
     private static void setVec3(StandProgram program, String name, float[] v) {
@@ -181,7 +202,7 @@ public final class StandSceneRenderer {
         float aspect = (float) w / (float) h;
         float sphere = StandCamera.radius(boundsMin, boundsMax);
         float baseDistance = fillView
-                ? fillDistanceForAspect(aspect)
+                ? fillDistanceForFrame(w, h)
                 : StandCamera.fitDistance(boundsMin, boundsMax, FOV_DEG, aspect);
         float distance = Math.max(baseDistance * pose.zoomFactor(), sphere * 1.05f);
         float[] eye = StandCamera.eye(pose, center, distance);
