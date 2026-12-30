@@ -45,6 +45,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
 import ru.macstudio.colorpicker.app.CliOptions;
+import ru.macstudio.colorpicker.app.StandTestGeometry;
 import ru.macstudio.colorpicker.data.json.Json;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.exception.ThemeException;
@@ -121,6 +122,7 @@ import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.PillLabel;
 import ru.macstudio.colorpicker.presentation.view.component.CapacityOrientationStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.ClickGesture;
+import ru.macstudio.colorpicker.presentation.view.component.Compressible;
 import ru.macstudio.colorpicker.presentation.view.component.ColorGridContainer;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
@@ -185,6 +187,9 @@ public final class PresentationSelfTest extends TestSuite {
         test("stand: camera fit distance is positive, aspect-aware, center maps to screen center", this::testStandCameraFit);
         test("stand: close-up fill keeps model corners, glow ring and half-shadow arc inside frame, disk no longer fits, isotropic",
                 this::testStandAdaptiveFillScale);
+        test("compressible: vertical scale threshold by width (490/792/1200), constant pixel scale reserve, view panel protocol",
+                this::testStandVerticalScaleThreshold);
+        test("compressible: interface defaults reset/restore/degradedLevel on fake view", this::testCompressibleProtocolFake);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
         test("stand sign hit area: nearby sign within radius including glyph holes/around, windows/center sign priority", this::testStandSignHitArea);
@@ -5757,6 +5762,138 @@ public final class PresentationSelfTest extends TestSuite {
         float widePoster = StandCamera.fitDistance(min, max, 30f, 1210f / 900f);
         check(Math.abs(posterDistance - widePoster) < 0.01f,
                 "poster aspect-fit distance remains aspect-independent for 1210-wide frames");
+    }
+
+    private void testStandVerticalScaleThreshold() {
+        float[] min = {-145f, -7f, -145f};
+        float[] max = {145f, 147f, 145f};
+        float base = StandCamera.fillBaseDistance(min, max, 30f);
+        check(Math.abs(base - 903.76f) <= 0.5f, "base fill distance 903.76: " + base);
+        float aspect = StandCamera.fillUnscaledAspect(min, max, 30f);
+        check(aspect > 0.90f && aspect < 1.00f, "unscaled threshold aspect around 0.947: " + aspect);
+        int u490 = StandCamera.unscaledHeightForWidth(min, max, 30f, 490);
+        int u792 = StandCamera.unscaledHeightForWidth(min, max, 30f, 792);
+        int u1200 = StandCamera.unscaledHeightForWidth(min, max, 30f, 1200);
+        eq((int) Math.ceil(490 / aspect), u490, "490 threshold follows width/aspect");
+        eq((int) Math.ceil(792 / aspect), u792, "792 threshold follows width/aspect");
+        eq((int) Math.ceil(1200 / aspect), u1200, "1200 threshold follows width/aspect");
+        check(u490 >= 516 && u490 <= 520, "490 unscaled height ~518: " + u490);
+        check(u792 >= 835 && u792 <= 839, "792 unscaled height ~837: " + u792);
+        check(u1200 >= 1266 && u1200 <= 1270, "1200 unscaled height ~1268: " + u1200);
+        check(u490 < u792 && u792 < u1200, "threshold grows with width");
+        check(u490 != 466, "threshold is not hardcoded 466");
+        float scaleAt = StandCamera.fillScale(min, max, 30f, 792, u792);
+        eq(1f, scaleAt, "scale 1 at unscaled height");
+        eq(1f, StandCamera.fillScale(min, max, 30f, 792, u792 + 120), "scale stays 1 in free reserve");
+        check(Math.abs(StandCamera.fillScale(min, max, 30f, 792, u792 - 1) - (u792 - 1f) / u792) < 1e-4f,
+                "scale drops proportionally 1 px below threshold");
+        check(Math.abs(StandCamera.fillScale(min, max, 30f, 490, 466) - 466f / u490) < 1e-4f,
+                "minimum 490x466 scales by 466/threshold");
+
+        StandOrbitPose pose = StandOrbitPose.canonical();
+        float[] center = StandCamera.center(min, max);
+        float sphere = StandCamera.radius(min, max);
+        float[][] heights = {{u792, 0}, {u792 + 100, 1}, {u792 + 300, 2}};
+        double thresholdWidthPx = -1;
+        for (float[] pair : heights) {
+            int h = (int) pair[0];
+            float distance = StandCamera.fillViewDistance(min, max, 30f, 792, h);
+            check(Math.abs(distance - base * Math.max(1f, h / (float) u792)) < 0.01f,
+                    "view distance formula at 792x" + h + ": " + distance);
+            float[] vp = StandCamera.viewProj(pose, center, distance, 30f, 792f / h);
+            float[] a = projectPixel(vp, offsetPoint(center, pose.right(), sphere), 792, h);
+            float[] b = projectPixel(vp, offsetPoint(center, pose.right(), -sphere), 792, h);
+            double widthPx = Math.hypot(a[0] - b[0], a[1] - b[1]);
+            if (thresholdWidthPx < 0) {
+                thresholdWidthPx = widthPx;
+            } else {
+                check(Math.abs(widthPx - thresholdWidthPx) / thresholdWidthPx < 1e-3,
+                        "pixel scale constant in vertical reserve at 792x" + h + ": "
+                                + widthPx + " vs " + thresholdWidthPx);
+            }
+        }
+        int below = u792 - 100;
+        float belowDistance = StandCamera.fillViewDistance(min, max, 30f, 792, below);
+        check(Math.abs(belowDistance - base) < 0.01f, "below threshold distance stays base");
+        float[] belowVp = StandCamera.viewProj(pose, center, belowDistance, 30f, 792f / below);
+        float[] ba = projectPixel(belowVp, offsetPoint(center, pose.right(), sphere), 792, below);
+        float[] bb = projectPixel(belowVp, offsetPoint(center, pose.right(), -sphere), 792, below);
+        double belowPx = Math.hypot(ba[0] - bb[0], ba[1] - bb[1]);
+        check(Math.abs(belowPx / thresholdWidthPx - below / (double) u792) < 1e-3,
+                "below threshold pixel scale follows height/threshold: " + belowPx / thresholdWidthPx);
+
+        StandRenderPanel panel = new StandRenderPanel(StandTestGeometry.create(), "нет модели", null);
+        int panelThreshold = panel.unscaledHeightForWidth(792);
+        check(panelThreshold > 0, "panel threshold available with geometry: " + panelThreshold);
+        panel.setSize(792, panelThreshold + 25);
+        eq(25, panel.freeReserve(Compressible.Axis.VERTICAL), "panel reserve = height - unscaled threshold");
+        eq(0, panel.freeReserve(Compressible.Axis.HORIZONTAL), "panel has no horizontal reserve");
+        int capacity = panel.nextStepRelease(Compressible.Axis.VERTICAL);
+        check(capacity > 0, "model scaling step capacity positive: " + capacity);
+        eq(capacity, panel.applyNextStep(Compressible.Axis.VERTICAL), "apply scaling returns released px");
+        check(panel.isDegraded(Compressible.Axis.VERTICAL), "panel scaling step is degraded");
+        eq(1, panel.degradedLevel(Compressible.Axis.VERTICAL), "scaling degraded level 1");
+        eq(0, panel.nextStepRelease(Compressible.Axis.VERTICAL), "no second scaling step");
+        eq(capacity, panel.restoreStep(Compressible.Axis.VERTICAL), "restore returns occupied px");
+        check(!panel.isDegraded(Compressible.Axis.VERTICAL), "panel restored to unscaled state");
+        panel.setSize(792, panelThreshold - 10);
+        eq(0, panel.freeReserve(Compressible.Axis.VERTICAL), "reserve clamps to 0 below threshold");
+        eq(466, StandRenderPanel.MIN_HEIGHT, "minimum height 466 preserved");
+        eq(490, StandRenderPanel.MIN_WIDTH, "minimum width 490 preserved");
+    }
+
+    private void testCompressibleProtocolFake() {
+        int[] reserve = {40};
+        int[] steps = {2};
+        int[] release = {10};
+        int[] restore = {10};
+        boolean[] degraded = {false};
+        Compressible fake = new Compressible() {
+            @Override
+            public int freeReserve(Axis axis) {
+                return axis == Axis.VERTICAL ? reserve[0] : 0;
+            }
+
+            @Override
+            public int nextStepRelease(Axis axis) {
+                return axis == Axis.VERTICAL && steps[0] > 0 ? release[0] : 0;
+            }
+
+            @Override
+            public int applyNextStep(Axis axis) {
+                if (axis != Axis.VERTICAL || steps[0] <= 0) {
+                    return 0;
+                }
+                steps[0]--;
+                degraded[0] = true;
+                return release[0];
+            }
+
+            @Override
+            public int restoreStep(Axis axis) {
+                if (axis != Axis.VERTICAL || !degraded[0]) {
+                    return 0;
+                }
+                degraded[0] = false;
+                steps[0]++;
+                return restore[0];
+            }
+
+            @Override
+            public boolean isDegraded(Axis axis) {
+                return axis == Axis.VERTICAL && degraded[0];
+            }
+        };
+        eq(40, fake.freeReserve(Compressible.Axis.VERTICAL), "fake free reserve");
+        eq(10, fake.nextStepRelease(Compressible.Axis.VERTICAL), "fake next step");
+        eq(10, fake.applyNextStep(Compressible.Axis.VERTICAL), "fake applies step");
+        check(fake.isDegraded(Compressible.Axis.VERTICAL), "fake degraded");
+        eq(1, fake.degradedLevel(Compressible.Axis.VERTICAL), "fake level 1");
+        eq(10, fake.reset(Compressible.Axis.VERTICAL), "reset returns restored px");
+        check(!fake.isDegraded(Compressible.Axis.VERTICAL), "reset returns full state");
+        eq(10, fake.nextStepRelease(Compressible.Axis.VERTICAL), "step available again after reset");
+        eq(0, fake.reset(Compressible.Axis.HORIZONTAL), "horizontal reset no-op");
+        eq(0, fake.unstretchedExtent(Compressible.Axis.VERTICAL, 100), "default unstretched extent 0");
     }
 
     private static float[] offsetPoint(float[] base, float[] direction, float k) {

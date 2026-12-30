@@ -156,6 +156,79 @@ public final class StandCamera {
      * горизонтали и вертикали; на узких кадрах нижняя граница полутени задаёт дистанцию,
      * на высоком кадре — бока кольца.
      */
+    /** Аспект, при котором горизонтальные ограничения уже пренебрежимо малы (базовая дистанция кадра). */
+    private static final float WIDE_FILL_ASPECT = 64f;
+    /** Допуск совпадения дистанции с базовой при поиске порога аспекта, мм. */
+    private static final float FILL_ASPECT_TOLERANCE = 1e-3f;
+
+    /**
+     * Базовая дистанция крупного плана без горизонтального ограничения: её задаёт нижнее поле
+     * кадра (и вертикальные ограничения). При высоте выше порога ширина ограничивает сильнее,
+     * и пиксельный масштаб модели фиксируется.
+     */
+    public static float fillBaseDistance(float[] min, float[] max, float fovYDeg) {
+        return fillDistance(min, max, fovYDeg, WIDE_FILL_ASPECT);
+    }
+
+    /**
+     * Порог отношения width/height, выше которого кадр ограничен по горизонтали: дистанция
+     * равна базовой и пиксельный масштаб модели постоянен при изменении высоты.
+     */
+    public static float fillUnscaledAspect(float[] min, float[] max, float fovYDeg) {
+        float base = fillBaseDistance(min, max, fovYDeg);
+        float low = 0.05f;
+        float high = WIDE_FILL_ASPECT;
+        for (int i = 0; i < 40; i++) {
+            float mid = (low + high) * 0.5f;
+            float distance = fillDistance(min, max, fovYDeg, mid);
+            if (distance <= base + FILL_ASPECT_TOLERANCE) {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        return high;
+    }
+
+    /**
+     * Высота начала масштабирования модели при заданной ширине кадра (px, вверх):
+     * при высоте не меньше порога пиксельный масштаб модели постоянен и равен масштабу,
+     * ограниченному шириной; ниже порога модель масштабируется пропорционально высоте.
+     */
+    public static int unscaledHeightForWidth(float[] min, float[] max, float fovYDeg, int width) {
+        if (width <= 0) {
+            return 0;
+        }
+        float aspect = fillUnscaledAspect(min, max, fovYDeg);
+        return (int) Math.ceil(width / aspect);
+    }
+
+    /**
+     * Нормированный масштаб модели по кадру width×height: 1 при высоте не меньше порога
+     * (масштаб постоянен), ниже порога — height / порог (пропорциональное уменьшение).
+     */
+    public static float fillScale(float[] min, float[] max, float fovYDeg, int width, int height) {
+        int threshold = unscaledHeightForWidth(min, max, fovYDeg, width);
+        if (threshold <= 0 || height <= 0) {
+            return 0f;
+        }
+        return Math.min(1f, height / (float) threshold);
+    }
+
+    /**
+     * Дистанция камеры крупного плана для кадра width×height по тому же порогу: при высоте
+     * не меньше порога растёт линейно с высотой (постоянный пиксельный масштаб модели),
+     * ниже порога равна базовой дистанции (модель масштабируется с высотой кадра).
+     */
+    public static float fillViewDistance(float[] min, float[] max, float fovYDeg, int width, int height) {
+        float base = fillBaseDistance(min, max, fovYDeg);
+        int threshold = unscaledHeightForWidth(min, max, fovYDeg, width);
+        if (threshold <= 0 || height <= threshold) {
+            return base;
+        }
+        return base * height / (float) threshold;
+    }
+
     public static float fillDistance(float[] min, float[] max, float fovYDeg, float aspect) {
         float[] center = center(min, max);
         StandOrbitPose pose = StandOrbitPose.canonical();
