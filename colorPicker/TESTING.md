@@ -152,8 +152,9 @@ closeRequested идемпотентны с колбэком, dispose); `DockedCo
   выбор, постер игнорирует Preferences, CLI `--theme id`/`--theme=id`/ошибки пустого и пропущенного
   id, stdout/stderr пусты; `ThemeRefresh` — рекурсивный обход (вложенные компоненты, `null`),
   пиксели `HeaderPanel/Panel/CardPanel/AccentButton/RoundButton/PillLabel/AssignmentCard/ColorSlot`
-  после synthetic-темы, HTML шапки/тултипы `ColorSlot` с новым hex, `BrandMark` и иконка WB↔dark,
-  отсутствующий ресурс → векторный fallback из токенов без падения; совместимость плашки WB
+  после synthetic-темы, HTML шапки/тултипы `ColorSlot` с новым hex, `BrandMark` и одинаковая новая
+  иконка WB/dark (та же «вид модели сбоку»), отсутствующий ресурс → новый векторный силуэт из токенов
+  без падения; совместимость плашки WB
   (`FallbackButtonsPanel`/`TranslucentButton` — полупрозрачность и смена пикселей), фолбэк-карточек
   `ColorPickerCard` NO_DETAILS/HEX_ONLY и `PaletteCard`, `CardWindowHost.applyThemeAndRefresh`
   (пиксели, ширина 792, сохранение HEX и синхронизация дубликатов после смены темы).
@@ -222,7 +223,7 @@ PASS 109/109): `StandCamera.fixedScaleDistance(min,max,30,466,490,466)` равн
 ## 9. Windows-доработка 29.12.2026 (окно, кнопки, масштаб, иконка)
 
 - `--test` → `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard), код 0.
-- Новые/обновлённые тесты: `testStandAdaptiveFillScale` (заменил `testStandFixedPixelScale`: вписывание углов модели и 96 точек диска r=360 мм в поле 4% на 490×466/792×847/490×900/1200×466/HiDPI×2, диск ≥90% ширины на минимуме, изотропия <1e-3, рост с кадром, удвоение HiDPI, zoom×0,5, неизменность постерной аспектной дистанции); `testWindowMinimumPolicy` (формула ширины 18+490+14+330+18=870, физический минимум окна 884×631 при 150% →1326×947 и дока 504×504→756×756, внешний минимум отдельного окна по декорациям 14×38→504×504 и по FlatLaf-insets 28→490×494) и `testWindowMinimumSize` (WindowsResizeGuard: physicalMinimum 100/125/150/200%/0 DPI, applyMinimumTrackSize пишет минимум в ptMinTrackSize и не уменьшает больший системный минимум, клампит оси независимо); `testAppIconIcoAsset` (7 кадров ICO 16/24/32/48/64/128/256, 32 bpp, 256 PNG, BMP DIB центры совпадают с AppIconFactory WB-вектором, прозрачный угол); `testStandControlsBarFitsMinimumView` (preferred ширина ≤490 в docked/undocked, все 4 кнопки внутри 490 с тултипами); обновлены ожидания `testLayoutState`/`testFallbackButtons` (330/3 столбец 306×32/10 pager128, высоты floorH701/minContentH750 в фикстуре 664, порог 388/387 и 264/263, порядок/клики/равные размеры) и добавлены проверки `testMinimumWindowSize` для формулы 870 и панели дока.
+- Новые/обновлённые тесты: `testStandAdaptiveFillScale` (заменил `testStandFixedPixelScale`: вписывание углов модели и 96 точек диска r=360 мм в поле 4% на 490×466/792×847/490×900/1200×466/HiDPI×2, диск ≥90% ширины на минимуме, изотропия <1e-3, рост с кадром, удвоение HiDPI, zoom×0,5, неизменность постерной аспектной дистанции); `testWindowMinimumPolicy` (формула ширины 18+490+14+330+18=870, физический минимум окна 884×631 при 150% →1326×947 и дока 504×504→756×756, внешний минимум отдельного окна по декорациям 14×38→504×504 и по FlatLaf-insets 28→490×494) и `testWindowMinimumSize` (WindowsResizeGuard: physicalMinimum 100/125/150/200%/0 DPI, applyMinimumTrackSize пишет минимум в ptMinTrackSize и не уменьшает больший системный минимум, клампит оси независимо); `testAppIconIcoAsset` (7 кадров ICO 16/24/32/48/64/128/256, 32 bpp, 256 PNG, BMP DIB попиксельно совпадают с мастером «вид модели сбоку», прозрачный угол; с 30.12.2026 — раздел 11); `testStandControlsBarFitsMinimumView` (preferred ширина ≤490 в docked/undocked, все 4 кнопки внутри 490 с тултипами); обновлены ожидания `testLayoutState`/`testFallbackButtons` (330/3 столбец 306×32/10 pager128, высоты floorH701/minContentH750 в фикстуре 664, порог 388/387 и 264/263, порядок/клики/равные размеры) и добавлены проверки `testMinimumWindowSize` для формулы 870 и панели дока.
 - Реальные проверки на Windows 150% (финальный нативный MFC-хук `WM_GETMINMAXINFO`, таймеры минимума удалены): старт из сохранённых Preferences 665×813 → окно 884×788/884×813 без обрезки; перетаскивание границ мышью/Robot останавливается ровно на нативном физическом минимуме без возвратов и скачков (полное окно 1648×1017 → левая граница до упора даёт 884×1017; нижняя — минимальную высоту контента 884×680 при таблицах 330 и колонке кнопок; вьюшка 490×466; одного `WM_GETMINMAXINFO` достаточно, система применяет лимит до ресайза, WM_SIZING/WM_WINDOWPOSCHANGING не нужны); `componentResized` с прежним логическим размером не запускает relayout; отдельное окно визуализации после отстыковки получает минимум 504×504 логических (панель 490×466); векторная модель с диском занимает доступную ширину (490×624 на минимуме, 792×847 на полном окне), постеры WB/dark `Color check: 48/48 OK`, `White clip check: OK`; `windows/build-app.bat` код 0, ICO и exe несут WB-иконку; скриншоты в `C:\Users\HOME_PC\AppData\Local\Temp\kilo\fixcheck\` (01_startup_screen.png, 03_startup_small_saved_screen.png, 04_after_drag_884x788_screen.png, 05_large_full_screen.png).
 
 ## 10. Доработка 29.12.2026: выделение, крупный план, Alt+Tab (115 тестов)
@@ -263,3 +264,35 @@ PASS 109/109): `StandCamera.fixedScaleDistance(min,max,30,466,490,466)` равн
   -jar color-picker.jar --test` → `SELF-TEST RESULT: PASS (115/115 tests)`, код 0; WB/dark постеры —
   `Color check: 48/48 OK`, `White clip check: OK`; ручной GUI-смоук — см. `docs/BUGS.md` (BUG-H-01..04)
   и `tools/mac_check.md`.
+
+## 11. Иконка «вид модели сбоку» (30.12.2026)
+
+Ветка `agent/2026-12-30-icon-sideview`; итог `SELF-TEST RESULT: PASS (117/117 tests)` (23 Domain,
+15 Data, 73 Presentation, 6 ArchitectureGuard; было 115, добавлены два презентационных теста).
+- **Мастер.** Кадр постера 1024×1024 (`--stand-poster ... --size 1024x1024 --yaw 0 --pitch 7 --zoom 0.55
+  --theme wildberries`) — вид модели сбоку с ∞, окнами и свечением; `tools/RenderIconMaster.java`
+  скругляет углы (0.22, суперсэмплинг 4×4, прозрачные углы) → `assets/app_icon_wb.png`; `assets/app_icon.png`
+  — тот же рисунок байт-в-байт (одна иконка для обеих тем и шапки).
+- **Генераторы.** `AppIconFactory.createMasterIcon(size)` явно читает `MASTER_RESOURCE`
+  (`/assets/app_icon_wb.png`) независимо от `UiTheme.iconResource()`; `tools/RenderIconIco.java` и
+  `mac/tools/RenderIcon.java` используют его — в headless больше не уходят в векторный fallback.
+  `mac/make-icon.sh` даёт 10 PNG 16..1024 в iconset; `.icns` собирается только на macOS (`iconutil`).
+- **Обновлённые тесты:** `testAppIconIcoAsset` (7 кадров ICO попиксельно равны `createMasterIcon(size)`,
+  прозрачный угол, 256 PNG, WB/dark PNG байт-в-байт и оба рендерят мастер, старый розовый центр отсутствует,
+  доля тёмной плитки/корпуса >35%); `testThemeRefreshRuntimeAndIcon` (иконка WB/dark одинакова и равна
+  мастеру, `BrandMark` тот же после refresh, прозрачный угол, cyan-пиксели ∞/свечения, тёмная плитка,
+  заголовок «MAC STUDIO · COLOR PICKER», synthetic-тема без ресурса даёт новый fallback из токенов);
+  добавлены `testSideViewIconMasterAndGenerators` (мастер независим от темы, `createMasterIcon` в headless
+  даёт растровый мастер, 3 размера `createWindowIcons` попиксельно равны мастеру для окон/диалогов,
+  прозрачный угол/тёмная плитка/свечение/старый розовый центр) и `testHeaderBrandMarkSideViewThemes`
+  (`BrandMark` 46×46 в WB и dark одинаков, прозрачные углы, cyan ∞/свечение, тёмная плитка, центр не старый
+  розовый квадрат).
+- **Багхунт:** `docs/BUGS.md` раздел «Багхунтинг иконки (30.12.2026)», BUG-I-01..05 (генераторы headless →
+  старый векторный fallback; старый WB-квадрат/разные темы; устаревшие кадры ICO в jar дали красный тест
+  `16 ожидалось 0, факт 244`; старый векторный fallback/старая подмена synthetic-темы; непрозрачные углы
+  постера до скругления). Красные прогоны зафиксированы до фикса, зелёный — после пересборки jar/ICO.
+- **Проверки запуска:** `cmd /c build.bat` → Built; `--test` → PASS 117/117; jar-ресурсы
+  `assets/app_icon.png|_wb.png|.ico` совпадают с файлами по SHA256; `RenderIcon` на Windows выдал 10 PNG
+  (16..1024); GUI-смоук WB и dark — новая иконка в заголовке окна и в шапке (`BrandMark`), скриншоты
+  `C:\Users\HOME_PC\AppData\Local\Temp\kilo\iconA\smoke\{wb_window,dark_window}.png`; ручной шаг macOS
+  остаётся: `sh mac/make-icon.sh` (`iconutil -c icns`) и проверка Dock/диалогов на Apple Silicon.
