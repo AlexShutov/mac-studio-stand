@@ -1,0 +1,14 @@
+# Local-only / third-party / generated heavy assets (monorepo knowledge + sources)
+/ref_jylos/
+/wallpapers/
+/colorPicker/wallpapers/
+/colorPicker/runtime/
+/colorPicker/color-picker.jar
+/colorPicker/colors.json
+/colorPicker/*Снимок экрана*.png
+
+# OS / temp / office locks
+Thumbs.db
+.DS_Store
+~$*
+*.tmp

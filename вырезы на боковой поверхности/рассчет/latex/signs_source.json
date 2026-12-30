@@ -1,0 +1,138 @@
+[
+  {
+    "key": "partial",
+    "symbol": "∂",
+    "tex": "\\partial",
+    "category": "favorite",
+    "ru": "Частная производная",
+    "unicode": "U+2202"
+  },
+  {
+    "key": "oiint",
+    "symbol": "∯",
+    "tex": "\\oiint",
+    "category": "favorite",
+    "ru": "Замкнутый поверхностный интеграл",
+    "unicode": "U+222F"
+  },
+  {
+    "key": "oiiint",
+    "symbol": "∰",
+    "tex": "\\oiiint",
+    "category": "favorite",
+    "ru": "Замкнутый объёмный интеграл",
+    "unicode": "U+2230"
+  },
+  {
+    "key": "laplacian",
+    "symbol": "∇²",
+    "tex": "\\nabla^{2}",
+    "category": "favorite",
+    "ru": "Лапласиан",
+    "unicode": "U+2207 + U+00B2"
+  },
+  {
+    "key": "oint",
+    "symbol": "∮",
+    "tex": "\\oint",
+    "category": "alt",
+    "ru": "Замкнутый контурный интеграл",
+    "unicode": "U+222E"
+  },
+  {
+    "key": "nabla",
+    "symbol": "∇",
+    "tex": "\\nabla",
+    "category": "alt",
+    "ru": "Набла (оператор Гамильтона)",
+    "unicode": "U+2207"
+  },
+  {
+    "key": "delta",
+    "symbol": "Δ",
+    "tex": "\\Delta",
+    "category": "alt",
+    "ru": "Лапласиан через дельту / приращение",
+    "unicode": "U+0394"
+  },
+  {
+    "key": "iint",
+    "symbol": "∬",
+    "tex": "\\iint",
+    "category": "alt",
+    "ru": "Двойной интеграл",
+    "unicode": "U+222C"
+  },
+  {
+    "key": "iiint",
+    "symbol": "∭",
+    "tex": "\\iiint",
+    "category": "alt",
+    "ru": "Тройной интеграл",
+    "unicode": "U+222D"
+  },
+  {
+    "key": "sum",
+    "symbol": "∑",
+    "tex": "\\sum",
+    "category": "alt",
+    "ru": "Сумма",
+    "unicode": "U+2211"
+  },
+  {
+    "key": "prod",
+    "symbol": "∏",
+    "tex": "\\prod",
+    "category": "alt",
+    "ru": "Произведение",
+    "unicode": "U+220F"
+  },
+  {
+    "key": "infty",
+    "symbol": "∞",
+    "tex": "\\infty",
+    "category": "alt",
+    "ru": "Бесконечность",
+    "unicode": "U+221E"
+  },
+  {
+    "key": "hbar",
+    "symbol": "ℏ",
+    "tex": "\\hbar",
+    "category": "alt",
+    "ru": "Приведённая постоянная Планка",
+    "unicode": "U+210F"
+  },
+  {
+    "key": "aleph",
+    "symbol": "ℵ",
+    "tex": "\\aleph",
+    "category": "alt",
+    "ru": "Алеф (мощность множества)",
+    "unicode": "U+2135"
+  },
+  {
+    "key": "wp",
+    "symbol": "℘",
+    "tex": "\\wp",
+    "category": "alt",
+    "ru": "Функция Вейерштрасса",
+    "unicode": "U+2118"
+  },
+  {
+    "key": "div",
+    "symbol": "∇·",
+    "tex": "\\nabla\\cdot",
+    "category": "alt",
+    "ru": "Дивергенция",
+    "unicode": "∇·"
+  },
+  {
+    "key": "curl",
+    "symbol": "∇×",
+    "tex": "\\nabla\\times",
+    "category": "alt",
+    "ru": "Ротор (curl)",
+    "unicode": "∇×"
+  }
+]

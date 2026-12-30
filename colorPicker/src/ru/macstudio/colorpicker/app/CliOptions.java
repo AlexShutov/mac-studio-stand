@@ -1,0 +1,156 @@
+package ru.macstudio.colorpicker.app;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Разбор аргументов: --test/--selftest, --example, --out, --theme, --stand-poster, --stand-spike, --test-geometry, --spacemouse-probe, --help. */
+public record CliOptions(boolean test, boolean example, boolean help, boolean standSpike, boolean testGeometry,
+                         boolean posterNoBloom, boolean spaceMouseProbe, String spaceMouseSeconds,
+                         String outArg, String posterPath, String posterSize,
+                         String posterColors, String posterYaw, String posterPitch, String posterRoll,
+                         String posterZoom, String posterReport, String themeArg, List<String> errors) {
+
+    public CliOptions {
+        spaceMouseSeconds = orNull(spaceMouseSeconds);
+        outArg = orNull(outArg);
+        posterPath = orNull(posterPath);
+        posterSize = orNull(posterSize);
+        posterColors = orNull(posterColors);
+        posterYaw = orNull(posterYaw);
+        posterPitch = orNull(posterPitch);
+        posterRoll = orNull(posterRoll);
+        posterZoom = orNull(posterZoom);
+        posterReport = orNull(posterReport);
+        themeArg = orNull(themeArg);
+        errors = errors == null ? List.of() : List.copyOf(errors);
+    }
+
+    public boolean hasErrors() {
+        return !errors.isEmpty();
+    }
+
+    public static CliOptions parse(String[] args) {
+        boolean test = false;
+        boolean example = false;
+        boolean help = false;
+        boolean standSpike = false;
+        boolean testGeometry = false;
+        boolean posterNoBloom = false;
+        boolean spaceMouseProbe = false;
+        String spaceMouseSeconds = null;
+        String outArg = null;
+        String posterPath = null;
+        String posterSize = null;
+        String posterColors = null;
+        String posterYaw = null;
+        String posterPitch = null;
+        String posterRoll = null;
+        String posterZoom = null;
+        String posterReport = null;
+        String themeArg = null;
+        List<String> errors = new ArrayList<>();
+        if (args != null) {
+            for (int i = 0; i < args.length; i++) {
+                String a = args[i];
+                switch (a) {
+                    case "--test", "--selftest" -> test = true;
+                    case "--example" -> example = true;
+                    case "--stand-spike" -> standSpike = true;
+                    case "--test-geometry" -> testGeometry = true;
+                    case "--help", "-h" -> help = true;
+                    case "--out" -> outArg = value(args, ++i, "--out", errors);
+                    case "--stand-poster" -> posterPath = value(args, ++i, "--stand-poster", errors);
+                    case "--size" -> posterSize = value(args, ++i, "--size", errors);
+                    case "--colors" -> posterColors = value(args, ++i, "--colors", errors);
+                    case "--yaw" -> posterYaw = value(args, ++i, "--yaw", errors);
+                    case "--pitch" -> posterPitch = value(args, ++i, "--pitch", errors);
+                    case "--roll" -> posterRoll = value(args, ++i, "--roll", errors);
+                    case "--zoom" -> posterZoom = value(args, ++i, "--zoom", errors);
+                    case "--report" -> posterReport = value(args, ++i, "--report", errors);
+                    case "--theme" -> themeArg = themeValue(args, ++i, errors);
+                    case "--no-bloom" -> posterNoBloom = true;
+                    case "--spacemouse-probe" -> {
+                        spaceMouseProbe = true;
+                        if (i + 1 < args.length && isNumberToken(args[i + 1])) {
+                            spaceMouseSeconds = args[++i];
+                        }
+                    }
+                    default -> {
+                        if (a.startsWith("--out=")) {
+                            outArg = a.substring("--out=".length());
+                        } else if (a.startsWith("--stand-poster=")) {
+                            posterPath = a.substring("--stand-poster=".length());
+                        } else if (a.startsWith("--size=")) {
+                            posterSize = a.substring("--size=".length());
+                        } else if (a.startsWith("--pitch=")) {
+                            posterPitch = a.substring("--pitch=".length());
+                        } else if (a.startsWith("--roll=")) {
+                            posterRoll = a.substring("--roll=".length());
+                        } else if (a.startsWith("--zoom=")) {
+                            posterZoom = a.substring("--zoom=".length());
+                        } else if (a.startsWith("--theme=")) {
+                            String id = a.substring("--theme=".length());
+                            if (id.isBlank()) {
+                                errors.add("Аргумент --theme= требует непустой id темы");
+                            } else {
+                                themeArg = id.trim();
+                            }
+                        } else if (a.startsWith("--spacemouse-probe=")) {
+                            spaceMouseProbe = true;
+                            spaceMouseSeconds = a.substring("--spacemouse-probe=".length());
+                        } else {
+                            errors.add("Неизвестный аргумент: " + a);
+                        }
+                    }
+                }
+            }
+        }
+        return new CliOptions(test, example, help, standSpike, testGeometry, posterNoBloom, spaceMouseProbe,
+                spaceMouseSeconds, outArg, posterPath, posterSize, posterColors, posterYaw, posterPitch,
+                posterRoll, posterZoom, posterReport, themeArg, errors);
+    }
+
+    private static boolean isNumberToken(String token) {
+        if (token == null || token.isEmpty()) {
+            return false;
+        }
+        boolean digit = false;
+        boolean dot = false;
+        for (int i = 0; i < token.length(); i++) {
+            char c = token.charAt(i);
+            if (Character.isDigit(c)) {
+                digit = true;
+            } else if ((c == '.' || c == ',') && !dot) {
+                dot = true;
+            } else {
+                return false;
+            }
+        }
+        return digit;
+    }
+
+    private static String themeValue(String[] args, int index, List<String> errors) {
+        if (index >= args.length) {
+            errors.add("Аргумент --theme требует значение");
+            return null;
+        }
+        String id = args[index];
+        if (id == null || id.isBlank() || id.startsWith("--")) {
+            errors.add("Аргумент --theme требует непустой id темы");
+            return null;
+        }
+        return id.trim();
+    }
+
+    private static String value(String[] args, int index, String option, List<String> errors) {
+        if (index < args.length) {
+            return args[index];
+        }
+        errors.add("Аргумент " + option + " требует значение");
+        return null;
+    }
+
+    private static String orNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+}
