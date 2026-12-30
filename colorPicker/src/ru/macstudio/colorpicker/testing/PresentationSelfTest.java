@@ -7,10 +7,14 @@ import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsDevice;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.geom.AffineTransform;
+import java.awt.image.ColorModel;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
@@ -64,9 +68,12 @@ import ru.macstudio.colorpicker.domain.model.HighlightState;
 import ru.macstudio.colorpicker.domain.model.HslColor;
 import ru.macstudio.colorpicker.domain.model.HsvColor;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.SpaceMouseSample;
 import ru.macstudio.colorpicker.domain.model.SwatchSelection;
+import ru.macstudio.colorpicker.domain.model.WindowBounds;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
+import ru.macstudio.colorpicker.domain.port.DockStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
 import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
@@ -79,6 +86,7 @@ import ru.macstudio.colorpicker.presentation.controller.SpaceMouseMapper;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
+import ru.macstudio.colorpicker.presentation.controller.WindowBoundsController;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
@@ -105,6 +113,8 @@ import ru.macstudio.colorpicker.presentation.view.AssignmentCard;
 import ru.macstudio.colorpicker.presentation.view.BrandMark;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerCard;
 import ru.macstudio.colorpicker.presentation.view.CardWindowHost;
+import ru.macstudio.colorpicker.presentation.view.CardWindowsHost;
+import ru.macstudio.colorpicker.presentation.view.ColorTablesHost;
 import ru.macstudio.colorpicker.presentation.view.DockedColumnsLayout;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 import ru.macstudio.colorpicker.presentation.view.StatusBarPanel;
@@ -112,6 +122,9 @@ import ru.macstudio.colorpicker.presentation.view.ColorTablesPanel;
 import ru.macstudio.colorpicker.presentation.view.ColorTablesOrchestrator;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerView;
 import ru.macstudio.colorpicker.presentation.view.FallbackButtonsPanel;
+import ru.macstudio.colorpicker.presentation.view.WindowBoundsHost;
+import ru.macstudio.colorpicker.presentation.view.WindowLayoutOrchestrator;
+import ru.macstudio.colorpicker.presentation.view.WindowShell;
 import ru.macstudio.colorpicker.presentation.view.StandRenderPanel;
 import ru.macstudio.colorpicker.presentation.view.HeaderPanel;
 import ru.macstudio.colorpicker.presentation.view.PaletteCard;
@@ -220,6 +233,16 @@ public final class PresentationSelfTest extends TestSuite {
         test("ColorPickerCard modes: FULL/NO_DETAILS/HEX_ONLY sizes, visibility, clicks and round-trip", this::testPickerCardModes);
         test("fallback plaque: button composition, metrics, active, clicks, ellipsis and translucent paint", this::testFallbackButtons);
         test("card window host: fixed 792 card width, heights, toggle/setOpen idempotent and open callbacks", this::testCardWindowHost);
+        test("card windows host: three dialogs toggle/close policy/sync/dispose and disabled assignment variant",
+                this::testCardWindowsHostExtraction);
+        test("WindowBoundsController: startup bounds restore saved/clamp and dock/compact plans with minimum",
+                this::testWindowBoundsControllerStartupAndDockPlans);
+        test("WindowBoundsHost: startup screen save, moved screen change, closed save, debounce 350 ms, dock remembered",
+                this::testWindowBoundsHostLifecycle);
+        test("WindowBoundsHost: HiDPI screen bounds stay logical, no double transform scaling on restore/center",
+                this::testWindowBoundsHostHiDpiScreenBounds);
+        test("WindowLayoutOrchestrator: frame resize dispatches card modes/window close/fallback active/min/growth",
+                this::testWindowLayoutOrchestratorFrameDispatch);
         test("docked columns layout: policy widths, full preferred 1634 and min 870; stand panel min 490x466", this::testDockedColumnsAndStandMin);
         test("responsive header and selected card header rows: 207/348/366/810 and narrow 330", this::testResponsiveHeaderAndSelectedCard);
         test("dialog card duplicates sync color/HSV/palette/assignment from view-model", this::testDialogCardSync);
@@ -231,8 +254,8 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testThemeRefreshRuntimeAndIcon);
         test("fallback theme compatibility: WB plaque, translucent buttons, fallback cards and CardWindowHost refresh/sync",
                 this::testFallbackAndCardHostThemes);
-        test("ColorPickerFrame: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
-        test("ColorPickerFrame: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
+        test("WindowBoundsController: content bounds on screen keep full content size, center, respect insets and clamp", this::testContentBoundsOnScreen);
+        test("WindowBoundsController: restore bounds keep saved position, expand to minimum and clamp into screen", this::testRestoreBoundsOnScreen);
         test("WindowsResizeGuard: subclass-based WM_GETMINMAXINFO ptMinTrackSize in HiDPI physical pixels",
                 this::testWindowMinimumSize);
         test("minimum window: literal width formula, native min track and dock panel minimum",
@@ -246,11 +269,11 @@ public final class PresentationSelfTest extends TestSuite {
         test("fresh defaults match icon scheme: roles/cycle, palette, icon pixels and default scheme render",
                 this::testFreshDefaultsMatchIconScheme);
         test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
-        test("ColorPickerFrame: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
+        test("WindowLayoutOrchestrator: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
         test("stand grab: first drag stops auto-rotation and orbits immediately", this::testStandGrabStopsRotation);
-        test("ColorPickerFrame: remembered screen id selects its screen, unknown falls back to default", this::testScreenIndex);
+        test("WindowBoundsController: remembered screen id selects its screen, unknown falls back to default", this::testScreenIndex);
         test("stand controls: button -> command mapping, click thresholds", this::testStandControlMapping);
         test("stand drag: right drag turns model right (yaw grows, +X face moves screen-right)", this::testStandDragDirection);
         test("stand frame size: HiDPI physical size, static pixel cap and MSAA rule", this::testStandFrameSize);
@@ -1631,17 +1654,17 @@ public final class PresentationSelfTest extends TestSuite {
     private void testContentBoundsOnScreen() {
         Insets menuBar = new Insets(38, 0, 0, 0);
         eq(new Rectangle(47, 38, 1634, 1095),
-                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(0, 0, 1728, 1117), menuBar, 1634, 1095),
+                WindowBoundsController.contentBoundsOnScreen(new Rectangle(0, 0, 1728, 1117), menuBar, 1634, 1095),
                 "content taller than work area keeps size and pins below menu bar");
         eq(new Rectangle(264, 44, 1200, 800),
-                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(0, 0, 1728, 1117), menuBar, 1200, 800),
+                WindowBoundsController.contentBoundsOnScreen(new Rectangle(0, 0, 1728, 1117), menuBar, 1200, 800),
                 "content fitting work area is centered and top-aligned with 6 px margin");
         Insets rightBottom = new Insets(0, 0, 60, 80);
         eq(new Rectangle(1888, 6, 2160, 1200),
-                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(1728, 0, 2560, 1440), rightBottom, 2160, 1200),
+                WindowBoundsController.contentBoundsOnScreen(new Rectangle(1728, 0, 2560, 1440), rightBottom, 2160, 1200),
                 "second screen with right/bottom insets centers within usable width");
         eq(new Rectangle(1728, 6, 3000, 1200),
-                ColorPickerFrame.contentBoundsOnScreen(new Rectangle(1728, 0, 2560, 1440), new Insets(0, 0, 60, 80),
+                WindowBoundsController.contentBoundsOnScreen(new Rectangle(1728, 0, 2560, 1440), new Insets(0, 0, 60, 80),
                         3000, 1200),
                 "content wider than usable area is not clipped and pins to left");
     }
@@ -1649,26 +1672,26 @@ public final class PresentationSelfTest extends TestSuite {
     private void testRestoreBoundsOnScreen() {
         Rectangle screen = new Rectangle(1728, 0, 2560, 1440);
         eq(new Rectangle(1800, 100, 1500, 900),
-                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(1800, 100, 1500, 900), screen, 1200, 800),
+                WindowBoundsController.restoreBoundsOnScreen(new Rectangle(1800, 100, 1500, 900), screen, 1200, 800),
                 "saved bounds inside screen are kept unchanged");
         eq(new Rectangle(100, 120, 1200, 800),
-                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(100, 120, 900, 600),
+                WindowBoundsController.restoreBoundsOnScreen(new Rectangle(100, 120, 900, 600),
                         new Rectangle(0, 0, 1920, 1080), 1200, 800),
                 "saved bounds smaller than minimum expand to content minimum at same position");
         eq(new Rectangle(0, 0, 1200, 800),
-                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(-500, -300, 1200, 800),
+                WindowBoundsController.restoreBoundsOnScreen(new Rectangle(-500, -300, 1200, 800),
                         new Rectangle(0, 0, 1920, 1080), 1000, 700),
                 "saved bounds left/above screen clamp to screen origin");
         eq(new Rectangle(720, 280, 1200, 800),
-                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(5000, 3000, 1200, 800),
+                WindowBoundsController.restoreBoundsOnScreen(new Rectangle(5000, 3000, 1200, 800),
                         new Rectangle(0, 0, 1920, 1080), 1000, 700),
                 "saved bounds right/below screen clamp to screen bottom-right");
         eq(new Rectangle(0, 0, 2200, 1200),
-                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(100, 100, 2200, 1200),
+                WindowBoundsController.restoreBoundsOnScreen(new Rectangle(100, 100, 2200, 1200),
                         new Rectangle(0, 0, 1920, 1080), 1000, 700),
                 "saved bounds larger than screen keep size and pin to screen origin");
         eq(new Rectangle(420, 100, 1500, 900),
-                ColorPickerFrame.restoreBoundsOnScreen(new Rectangle(2000, 100, 1500, 900),
+                WindowBoundsController.restoreBoundsOnScreen(new Rectangle(2000, 100, 1500, 900),
                         new Rectangle(0, 0, 1920, 1080), 1200, 800),
                 "missing saved screen falls back to default screen and clamps bounds into it");
     }
@@ -2160,13 +2183,13 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testDockedContentHeight() {
-        eq(973, ColorPickerFrame.dockedContentHeight(925, 78, 452, 30, 18),
+        eq(973, WindowLayoutOrchestrator.dockedContentHeight(925, 78, 452, 30, 18),
                 "tables dominate: 30 + 18 + max(925, 78+452=530) = 973");
-        eq(578, ColorPickerFrame.dockedContentHeight(500, 78, 452, 30, 18),
+        eq(578, WindowLayoutOrchestrator.dockedContentHeight(500, 78, 452, 30, 18),
                 "left column header+stand dominates: 30 + 18 + max(500, 530) = 578");
-        eq(973, ColorPickerFrame.dockedContentHeight(925, 78, 0, 30, 18),
+        eq(973, WindowLayoutOrchestrator.dockedContentHeight(925, 78, 0, 30, 18),
                 "zero stand preferred keeps tables height: 30 + 18 + max(925, 78) = 973");
-        eq(126, ColorPickerFrame.dockedContentHeight(50, 78, 0, 30, 18),
+        eq(126, WindowLayoutOrchestrator.dockedContentHeight(50, 78, 0, 30, 18),
                 "header alone counts when stand is 0 and tables are smaller: 30 + 18 + 78");
     }
 
@@ -2199,12 +2222,12 @@ public final class PresentationSelfTest extends TestSuite {
 
     private void testScreenIndex() {
         String[] ids = {"Color LCD", "DELL U2720Q"};
-        eq(1, ColorPickerFrame.screenIndex(ids, 0, "DELL U2720Q"), "saved second screen -> index 1");
-        eq(0, ColorPickerFrame.screenIndex(ids, 0, "Color LCD"), "saved first screen -> index 0");
-        eq(0, ColorPickerFrame.screenIndex(ids, 0, "Missing"), "unknown saved screen -> default 0");
-        eq(0, ColorPickerFrame.screenIndex(ids, 0, null), "null saved screen -> default 0");
-        eq(1, ColorPickerFrame.screenIndex(ids, 1, "Missing"), "unknown saved screen -> default 1");
-        eq(0, ColorPickerFrame.screenIndex(new String[0], 1, "DELL U2720Q"), "empty screen list -> 0");
+        eq(1, WindowBoundsController.screenIndex(ids, 0, "DELL U2720Q"), "saved second screen -> index 1");
+        eq(0, WindowBoundsController.screenIndex(ids, 0, "Color LCD"), "saved first screen -> index 0");
+        eq(0, WindowBoundsController.screenIndex(ids, 0, "Missing"), "unknown saved screen -> default 0");
+        eq(0, WindowBoundsController.screenIndex(ids, 0, null), "null saved screen -> default 0");
+        eq(1, WindowBoundsController.screenIndex(ids, 1, "Missing"), "unknown saved screen -> default 1");
+        eq(0, WindowBoundsController.screenIndex(new String[0], 1, "DELL U2720Q"), "empty screen list -> 0");
     }
 
     private void testAssignmentWindowSelection() throws IOException {
@@ -3263,7 +3286,7 @@ public final class PresentationSelfTest extends TestSuite {
             ColorPickerCard dialogColor = new ColorPickerCard(c);
             PaletteCard dialogPalette = new PaletteCard(PALETTE_SERVICE.all());
             AssignmentCard dialogAssignment = new AssignmentCard(vm);
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
             CardWindowHost host = new CardWindowHost(null, "Цвет", dialogColor);
             List<JTextField> fields = new ArrayList<>();
             collectComponents(dialogColor, JTextField.class, fields);
@@ -3299,7 +3322,7 @@ public final class PresentationSelfTest extends TestSuite {
             AppColor next = AppColor.rgb(12, 34, 56);
             c.onPickerColorChanged(next, 200f, 30f, 40f);
             vm = c.viewModel();
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
             eq(vm.editedColor().hex(), hexField.getText(), "dialog cards remain synchronized after theme refresh");
         } finally {
             deleteTree(tmpDir(h));
@@ -4003,7 +4026,7 @@ public final class PresentationSelfTest extends TestSuite {
             PaletteCard dialogPalette = new PaletteCard(PALETTE_SERVICE.all());
             dialogPalette.setOnColorChanged(c::onPaletteColorPicked);
             AssignmentCard dialogAssignment = new AssignmentCard(c.viewModel());
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, c.viewModel());
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, c.viewModel());
 
             List<JTextField> fields = new ArrayList<>();
             collectComponents(dialogColor, JTextField.class, fields);
@@ -4016,7 +4039,7 @@ public final class PresentationSelfTest extends TestSuite {
             AppColor color = AppColor.rgb(rgb[0], rgb[1], rgb[2]);
             c.onPickerColorChanged(color, hsv.hue(), hsv.saturation() * 100f, hsv.value() * 100f);
             ColorPickerViewModel vm = c.viewModel();
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
             eq(vm.editedColor().hex(), hexField.getText(), "dialog color card HEX field synced");
             check(hex.selectedColor().sameRgb(vm.editedColor()), "dialog color card hex picker color synced");
             check(Math.abs(hex.selectedHsv().hue() - vm.hsv().hue()) < 1.0f, "dialog color card HSV hue synced");
@@ -4031,7 +4054,7 @@ public final class PresentationSelfTest extends TestSuite {
             dispatchClick(targetSwatch, PaletteSwatch.WIDTH / 2, PaletteSwatch.HEIGHT / 2);
             check(h.repo.saves > saves, "dialog palette click goes to controller onPaletteColorPicked");
             vm = c.viewModel();
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
             eq(vm.editedColor().hex(), hexField.getText(), "dialog color card synced after dialog palette click");
             check(hex.selectedColor().sameRgb(vm.editedColor()), "dialog hex picker synced after palette click");
             check(dialogPalette.selectedColor().sameRgb(vm.editedColor()), "dialog palette keeps picked color");
@@ -4040,7 +4063,7 @@ public final class PresentationSelfTest extends TestSuite {
             c.onPickerColorChanged(added, 200f, 40f, 50f);
             c.onAddCurrentClicked();
             vm = c.viewModel();
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
             List<WindowTile> tiles = new ArrayList<>();
             collectComponents(dialogAssignment, WindowTile.class, tiles);
             eq(44, tiles.size(), "dialog assignment has 44 window tiles");
@@ -4053,7 +4076,7 @@ public final class PresentationSelfTest extends TestSuite {
             vm = c.viewModel();
             eq(5, vm.highlight().paletteIndex(), "vm highlight palette index 5 for SMALL preset 5");
             eq(44, vm.highlight().highlightedWindows().size(), "vm highlight all 44 windows of single cycle color");
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
             eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlighted preset synced");
             check(swatches.get(5).isSelected(), "dialog swatch 5 selected from view-model highlight");
             for (int i = 0; i < swatches.size(); i++) {
@@ -4069,20 +4092,486 @@ public final class PresentationSelfTest extends TestSuite {
             assignmentHost.setOpen(true);
             paletteHost.setOpen(false);
             assignmentHost.setOpen(false);
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
             eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlight kept while host closed");
             check(swatches.get(5).isSelected(), "dialog swatch selection kept while host closed");
             check(tiles.get(0).isSelected() && tiles.get(43).isSelected(),
                     "dialog tile selection kept while host closed");
             paletteHost.setOpen(true);
             assignmentHost.setOpen(true);
-            ColorPickerFrame.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
+            CardWindowsHost.syncCardWindows(dialogColor, dialogPalette, dialogAssignment, vm);
             eq(5, dialogPalette.highlightedPresetIndex(), "dialog palette highlight kept after host reopen");
             check(swatches.get(5).isSelected(), "dialog swatch selection kept after host reopen");
             check(tiles.get(0).isSelected() && tiles.get(43).isSelected(),
                     "dialog tile selection kept after host reopen");
             paletteHost.dispose();
             assignmentHost.dispose();
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testCardWindowsHostExtraction() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerController c = h.controller;
+            ColorPickerViewModel vm = c.viewModel();
+            CardWindowsHost host = new CardWindowsHost(null, c, vm, true);
+            check(host.dialogColorCard() != null && host.dialogPaletteCard() != null
+                    && host.dialogAssignmentCard() != null, "three dialog duplicate cards created");
+            check(host.colorDetailHost() != null && host.paletteWindowHost() != null
+                    && host.assignmentWindowHost() != null, "three card window hosts created");
+            check(!host.isDetailsOpen() && !host.isPaletteOpen() && !host.isAssignmentOpen(),
+                    "all card windows start closed");
+
+            List<Boolean> detailsEvents = new ArrayList<>();
+            List<Boolean> paletteEvents = new ArrayList<>();
+            List<Boolean> assignmentEvents = new ArrayList<>();
+            host.setOnDetailsOpenChanged(detailsEvents::add);
+            host.setOnPaletteOpenChanged(paletteEvents::add);
+            host.setOnAssignmentOpenChanged(assignmentEvents::add);
+
+            host.toggleDetailsWindow();
+            check(host.isDetailsOpen(), "toggleDetailsWindow opens details host");
+            eq(List.of(true), detailsEvents, "details open event fired once");
+            host.toggleDetailsWindow();
+            check(!host.isDetailsOpen(), "second toggleDetailsWindow closes details host");
+            eq(List.of(true, false), detailsEvents, "details close event fired");
+            host.setDetailsOpen(true);
+            host.colorDetailHost().closeRequested();
+            check(!host.isDetailsOpen(), "closeRequested on owned host closes through same path");
+            eq(List.of(true, false, true, false), detailsEvents, "closeRequested fires close event once");
+
+            host.setPaletteOpen(true);
+            check(host.isPaletteOpen(), "setPaletteOpen(true) opens palette window");
+            eq(List.of(true), paletteEvents, "palette open event fired once");
+            host.setPaletteOpen(true);
+            eq(List.of(true), paletteEvents, "repeated palette open is idempotent");
+            host.togglePaletteWindow();
+            check(!host.isPaletteOpen(), "togglePaletteWindow closes palette window");
+            eq(List.of(true, false), paletteEvents, "palette close event fired");
+            host.toggleAssignmentWindow();
+            check(host.isAssignmentOpen(), "toggleAssignmentWindow opens assignment window");
+            eq(List.of(true), assignmentEvents, "assignment open event fired once");
+            host.setAssignmentOpen(false);
+            check(!host.isAssignmentOpen(), "setAssignmentOpen(false) closes assignment window");
+            eq(List.of(true, false), assignmentEvents, "assignment close event fired");
+
+            host.setPaletteOpen(true);
+            host.setAssignmentOpen(true);
+            host.setDetailsOpen(true);
+            host.closeUnavailable(true, true, true);
+            check(host.isPaletteOpen() && host.isAssignmentOpen() && host.isDetailsOpen(),
+                    "closeUnavailable keeps all allowed windows open");
+            host.closeUnavailable(false, true, false);
+            check(!host.isPaletteOpen() && host.isAssignmentOpen() && !host.isDetailsOpen(),
+                    "closeUnavailable closes only unavailable palette/details windows");
+            eq(List.of(true, false, true, false), paletteEvents, "palette close via layout policy fires event");
+            host.closeUnavailable(false, false, false);
+            check(!host.isAssignmentOpen(), "closeUnavailable closes unavailable assignment window");
+            eq(List.of(true, false, true, false), assignmentEvents, "assignment close via layout policy fires event");
+
+            host.setPaletteOpen(true);
+            host.setAssignmentOpen(true);
+            host.setDetailsOpen(true);
+            int dBefore = detailsEvents.size();
+            int pBefore = paletteEvents.size();
+            int aBefore = assignmentEvents.size();
+            host.dispose();
+            check(!host.isDetailsOpen() && !host.isPaletteOpen() && !host.isAssignmentOpen(),
+                    "dispose closes all card windows");
+            eq(dBefore, detailsEvents.size(), "dispose does not fire details open listener");
+            eq(pBefore, paletteEvents.size(), "dispose does not fire palette open listener");
+            eq(aBefore, assignmentEvents.size(), "dispose does not fire assignment open listener");
+
+            HsvColor pickedHsv = new HsvColor(20f, 0.7f, 0.8f);
+            int[] pickedRgb = pickedHsv.toRgb();
+            AppColor picked = AppColor.rgb(pickedRgb[0], pickedRgb[1], pickedRgb[2]);
+            c.onPickerColorChanged(picked, pickedHsv.hue(),
+                    pickedHsv.saturation() * 100f, pickedHsv.value() * 100f);
+            vm = c.viewModel();
+            host.sync(vm);
+            List<JTextField> fields = new ArrayList<>();
+            collectComponents(host.dialogColorCard(), JTextField.class, fields);
+            JTextField hexField = fieldByTooltip(fields, "HEX");
+            eq(vm.editedColor().hex(), hexField.getText(), "host sync updates dialog color HEX field");
+            check(host.dialogPaletteCard().selectedColor().sameRgb(vm.editedColor()),
+                    "host sync updates dialog palette color");
+            c.onAddCurrentClicked();
+            vm = c.viewModel();
+            host.sync(vm);
+            List<WindowTile> tiles = new ArrayList<>();
+            collectComponents(host.dialogAssignmentCard(), WindowTile.class, tiles);
+            eq(44, tiles.size(), "host dialog assignment has 44 tiles");
+            String expectedHex = vm.assignment().get(0).color().hex();
+            check(tiles.get(0).getToolTipText() != null && tiles.get(0).getToolTipText().contains(expectedHex),
+                    "host sync updates dialog assignment tile tooltip " + expectedHex);
+
+            CardWindowsHost noAssignment = new CardWindowsHost(null, c, c.viewModel(), false);
+            check(noAssignment.dialogAssignmentCard() == null && noAssignment.assignmentWindowHost() == null,
+                    "disabled assignment variant creates no assignment dialog");
+            noAssignment.toggleAssignmentWindow();
+            noAssignment.setAssignmentOpen(true);
+            check(!noAssignment.isAssignmentOpen(), "disabled assignment variant toggle is no-op");
+            noAssignment.sync(c.viewModel());
+            noAssignment.closeUnavailable(false, false, false);
+            noAssignment.dispose();
+            check(noAssignment.dialogColorCard() != null && noAssignment.dialogPaletteCard() != null,
+                    "disabled assignment variant keeps color/palette dialogs usable");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testWindowBoundsControllerStartupAndDockPlans() {
+        Rectangle screen = new Rectangle(0, 0, 1728, 1117);
+        Insets insets = new Insets(38, 0, 0, 0);
+        int decoW = 16;
+        int decoH = 38;
+        int[] args = new int[3];
+        WindowBoundsController.LayoutMinimum dockedMin = (d, w, h) -> {
+            args[0] = d ? 1 : 0;
+            args[1] = w;
+            args[2] = h;
+            return 900;
+        };
+        WindowBoundsController.BoundsPlan dockedDefault = WindowBoundsController.startupBounds(true, null,
+                screen, insets, decoW, decoH, 1634, 973, 828, 1051, dockedMin);
+        eq(new Rectangle(39, 44, 1650, 1011), dockedDefault.bounds(),
+                "docked startup uses full docked content centered in work area");
+        eq(886, dockedDefault.minWindowWidth(), "docked startup minimum width 870+deco");
+        eq(938, dockedDefault.minWindowHeight(), "docked startup minimum height minContentH+deco");
+        eq(1, args[0], "docked startup measures docked layout");
+        eq(1634, args[1], "docked startup measures content width");
+        eq(973, args[2], "docked startup measures content height");
+
+        WindowBoundsController.BoundsPlan savedDocked = WindowBoundsController.startupBounds(true,
+                new Rectangle(200, 100, 1600, 900), screen, insets, decoW, decoH, 1634, 973, 828, 1051,
+                (d, w, h) -> {
+                    args[0] = d ? 1 : 0;
+                    args[1] = w;
+                    args[2] = h;
+                    return 800;
+                });
+        eq(new Rectangle(128, 100, 1600, 900), savedDocked.bounds(),
+                "docked saved bounds restored and clamped to screen right edge");
+        eq(886, savedDocked.minWindowWidth(), "docked saved plan keeps minimum width");
+        eq(838, savedDocked.minWindowHeight(), "docked saved plan minimum from measured content");
+        eq(1, args[0], "docked saved plan measures docked layout");
+        eq(1584, args[1], "docked saved plan measures content width from saved window width");
+        eq(862, args[2], "docked saved plan measures content height from saved window height");
+
+        WindowBoundsController.BoundsPlan smallSaved = WindowBoundsController.startupBounds(true,
+                new Rectangle(-500, -300, 900, 600), screen, insets, decoW, decoH, 1634, 973, 828, 1051,
+                (d, w, h) -> {
+                    args[0] = d ? 1 : 0;
+                    args[1] = w;
+                    args[2] = h;
+                    return 800;
+                });
+        eq(new Rectangle(0, 0, 900, 838), smallSaved.bounds(),
+                "saved bounds below minimum expand to minimum height and clamp to screen origin");
+        eq(884, args[1], "minimum width target drives content width measurement");
+        eq(562, args[2], "saved height minus decorations drives content height measurement");
+
+        WindowBoundsController.BoundsPlan compactDefault = WindowBoundsController.startupBounds(false, null,
+                screen, insets, decoW, decoH, 1634, 973, 828, 1051,
+                (d, w, h) -> {
+                    args[0] = d ? 1 : 0;
+                    args[1] = w;
+                    args[2] = h;
+                    return 700;
+                });
+        eq(new Rectangle(442, 38, 844, 1089), compactDefault.bounds(),
+                "compact startup centered in usable width and pinned below menu bar");
+        eq(382, compactDefault.minWindowWidth(), "compact startup minimum width 366+deco");
+        eq(738, compactDefault.minWindowHeight(), "compact startup minimum height minContentH+deco");
+        eq(0, args[0], "compact startup measures compact layout");
+        eq(828, args[1], "compact startup measures compact content width");
+        eq(1051, args[2], "compact startup measures compact content height");
+
+        WindowBoundsController.BoundsPlan savedCompact = WindowBoundsController.startupBounds(false,
+                new Rectangle(5000, 3000, 900, 600), screen, insets, decoW, decoH, 1634, 973, 828, 1051,
+                (d, w, h) -> {
+                    args[0] = d ? 1 : 0;
+                    args[1] = w;
+                    args[2] = h;
+                    return 700;
+                });
+        eq(new Rectangle(828, 379, 900, 738), savedCompact.bounds(),
+                "compact saved bounds clamp to screen bottom-right and expand to minimum height");
+        eq(0, args[0], "compact saved plan measures compact layout");
+        eq(884, args[1], "compact saved plan measures content width from saved width minimum");
+        eq(562, args[2], "compact saved plan measures content height from saved height");
+
+        WindowBoundsController.LayoutMinimum dockMin = (d, w, h) -> {
+            args[0] = d ? 1 : 0;
+            args[1] = w;
+            args[2] = h;
+            return d ? 850 : 700;
+        };
+        WindowBoundsController.BoundsPlan dockPlan = WindowBoundsController.dockedBounds(screen,
+                new Rectangle(100, 50, 900, 700), new Rectangle(200, 100, 1650, 1011),
+                new Rectangle(39, 44, 1650, 1011), 1634, 973, decoW, decoH, dockMin);
+        eq(new Rectangle(78, 100, 1650, 1011), dockPlan.bounds(),
+                "dock plan uses remembered docked bounds clamped to screen and minimum");
+        eq(886, dockPlan.minWindowWidth(), "dock plan minimum width");
+        eq(888, dockPlan.minWindowHeight(), "dock plan minimum height from content minimum");
+        eq(1, args[0], "dock plan measures docked layout");
+        eq(1634, args[1], "dock plan measures content width of remembered window");
+        eq(973, args[2], "dock plan measures content height of remembered window");
+
+        WindowBoundsController.BoundsPlan dockFallback = WindowBoundsController.dockedBounds(screen,
+                new Rectangle(100, 50, 900, 700), null, null, 1634, 973, decoW, decoH, dockMin);
+        eq(new Rectangle(78, 50, 1650, 1011), dockFallback.bounds(),
+                "dock plan without remembered/default target starts from current position and full docked content");
+
+        WindowBoundsController.BoundsPlan compactPlan = WindowBoundsController.compactBounds(screen,
+                new Rectangle(500, 1000, 1650, 800), 828, 1051, decoW, decoH, dockMin);
+        eq(new Rectangle(500, 28, 844, 1089), compactPlan.bounds(),
+                "compact plan uses current position, compact content size and screen clamp");
+        eq(382, compactPlan.minWindowWidth(), "compact plan minimum width");
+        eq(738, compactPlan.minWindowHeight(), "compact plan minimum height");
+        eq(0, args[0], "compact plan measures compact layout");
+        eq(828, args[1], "compact plan measures compact content width");
+        eq(1051, args[2], "compact plan measures compact content height");
+    }
+
+    private void testWindowBoundsHostLifecycle() throws Exception {
+        FakeDockRepository repo = new FakeDockRepository();
+        repo.screenId = "Color LCD";
+        StubGraphicsDevice firstDevice = new StubGraphicsDevice("Color LCD");
+        StubGraphicsConfiguration firstConfig = new StubGraphicsConfiguration(firstDevice,
+                new Rectangle(0, 0, 1728, 1117));
+        firstDevice.attach(firstConfig);
+        StubGraphicsDevice secondDevice = new StubGraphicsDevice("DELL");
+        StubGraphicsConfiguration secondConfig = new StubGraphicsConfiguration(secondDevice,
+                new Rectangle(1728, 0, 2560, 1440));
+        secondDevice.attach(secondConfig);
+        StubWindow win = new StubWindow(new Rectangle(50, 40, 900, 700), firstConfig);
+        WindowBoundsHost host = new WindowBoundsHost(win, repo);
+        int[] args = new int[3];
+
+        WindowBoundsController.BoundsPlan startup = host.planStartup(true, 16, 38, 1634, 973, 828, 1051,
+                (d, w, h) -> {
+                    args[0] = d ? 1 : 0;
+                    args[1] = w;
+                    args[2] = h;
+                    return d ? 900 : 800;
+                });
+        eq(new Rectangle(39, 6, 1650, 1011), startup.bounds(),
+                "host startup docked bounds centered in screen without saved bounds");
+        eq(886, startup.minWindowWidth(), "host startup returns docked minimum width");
+        eq(938, startup.minWindowHeight(), "host startup returns minimum height from layout");
+        eq(1, args[0], "host startup measures docked layout");
+        eq(1634, args[1], "host startup passes docked content width");
+        eq(973, args[2], "host startup passes docked content height");
+        eq(1, repo.screenSaves, "host startup saves chosen screen id");
+        eq("Color LCD", repo.screenId, "host startup saved screen id matches window screen");
+
+        host.persistScreenId();
+        eq(1, repo.screenSaves, "persistScreenId does not rewrite unchanged screen");
+        win.configuration = secondConfig;
+        host.persistScreenId();
+        eq(2, repo.screenSaves, "moving to another screen saves its id");
+        eq("DELL", repo.screenId, "saved screen id follows the new screen");
+        host.persistScreenId();
+        eq(2, repo.screenSaves, "repeated persistScreenId on same new screen is idempotent");
+
+        win.setBounds(new Rectangle(120, 90, 1000, 800));
+        host.saveNow();
+        eq(1, repo.boundsSaves, "saveNow writes current window bounds once");
+        eq(new WindowBounds(120, 90, 1000, 800), repo.bounds, "saveNow persists exact current bounds");
+
+        host.scheduleSave(false);
+        Thread.sleep(450);
+        eq(1, repo.boundsSaves, "scheduleSave(false) does not save bounds");
+        win.setBounds(new Rectangle(130, 90, 1000, 800));
+        host.scheduleSave(true);
+        host.scheduleSave(true);
+        long deadline = System.currentTimeMillis() + 1500;
+        while (repo.boundsSaves < 2 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+        eq(2, repo.boundsSaves, "debounced scheduleSave saves once after coalescing restarts");
+        eq(new WindowBounds(130, 90, 1000, 800), repo.bounds, "debounced save persists latest bounds");
+        long stopDeadline = System.currentTimeMillis() + 400;
+        while (System.currentTimeMillis() < stopDeadline && repo.boundsSaves == 2) {
+            win.setBounds(new Rectangle(140, 90, 1000, 800));
+            host.scheduleSave(true);
+            host.stopDebounce();
+            Thread.sleep(450);
+        }
+        eq(new WindowBounds(130, 90, 1000, 800), repo.bounds, "stopDebounce cancels pending bounds save");
+        eq(WindowBoundsController.SAVE_DELAY_MS, 350, "bounds save debounce delay 350 ms");
+
+        win.configuration = firstConfig;
+        win.setBounds(new Rectangle(200, 100, 1000, 800));
+        WindowBoundsController.LayoutMinimum min = (d, w, h) -> {
+            args[0] = d ? 1 : 0;
+            args[1] = w;
+            args[2] = h;
+            return d ? 900 : 800;
+        };
+        WindowBoundsController.BoundsPlan compact = host.planCompact(true, 16, 38, 828, 1051, min);
+        eq(new Rectangle(200, 28, 844, 1089), compact.bounds(),
+                "host compact plan uses current position, compact content and screen clamp");
+        eq(382, compact.minWindowWidth(), "host compact plan returns minimum width");
+        eq(838, compact.minWindowHeight(), "host compact plan returns minimum height");
+        eq(0, args[0], "host compact plan measures compact layout");
+        eq(828, args[1], "host compact plan passes compact content width");
+        eq(1051, args[2], "host compact plan passes compact content height");
+        win.setBounds(compact.bounds());
+        WindowBoundsController.BoundsPlan docked = host.planDocked(16, 38, 1634, 973, min);
+        eq(new Rectangle(200, 100, 1000, 938), docked.bounds(),
+                "host dock plan restores remembered docked size at saved position and clamps minimum");
+        eq(886, docked.minWindowWidth(), "host dock plan returns minimum width");
+        eq(938, docked.minWindowHeight(), "host dock plan returns minimum height");
+        eq(1, args[0], "host dock plan measures docked layout");
+        eq(984, args[1], "host dock plan measures remembered content width");
+        eq(762, args[2], "host dock plan measures remembered content height");
+        win.setBounds(new Rectangle(10, 20, 900, 700));
+        host.planCompact(false, 16, 38, 828, 1051, min);
+        win.setBounds(new Rectangle(200, 100, 1000, 800));
+        WindowBoundsController.BoundsPlan dockedAgain = host.planDocked(16, 38, 1634, 973, min);
+        eq(new Rectangle(200, 100, 1000, 938), dockedAgain.bounds(),
+                "planCompact(false) keeps previously remembered docked bounds");
+        host.stopDebounce();
+    }
+
+    private void testWindowBoundsHostHiDpiScreenBounds() {
+        FakeDockRepository repo = new FakeDockRepository();
+        repo.screenId = "HiDPI";
+        StubGraphicsDevice device = new StubGraphicsDevice("HiDPI");
+        StubGraphicsConfiguration config = new StubGraphicsConfiguration(device,
+                new Rectangle(0, 0, 2560, 1440), 1.5);
+        device.attach(config);
+        StubWindow win = new StubWindow(new Rectangle(0, 0, 1400, 1000), config);
+        WindowBoundsHost host = new WindowBoundsHost(win, repo);
+        WindowBoundsController.LayoutMinimum min = (d, w, h) -> 800;
+        WindowBoundsController.BoundsPlan centered = host.planStartup(true, 16, 38, 1634, 973, 828, 1051, min);
+        eq(new Rectangle(455, 6, 1650, 1011), centered.bounds(),
+                "HiDPI no saved bounds centered in logical 2560x1440 screen, not double-scaled 1707x960");
+        repo.bounds = new WindowBounds(300, 120, 1400, 1000);
+        WindowBoundsController.BoundsPlan restored = host.planStartup(true, 16, 38, 1634, 973, 828, 1051, min);
+        eq(new Rectangle(300, 120, 1400, 1000), restored.bounds(),
+                "HiDPI saved bounds restore Y=120 in logical screen coordinates");
+        eq(886, restored.minWindowWidth(), "HiDPI restored plan keeps docked minimum width");
+        eq(838, restored.minWindowHeight(), "HiDPI restored plan keeps measured minimum height");
+        repo.bounds = new WindowBounds(1200, 700, 1400, 1000);
+        WindowBoundsController.BoundsPlan clamped = host.planStartup(true, 16, 38, 1634, 973, 828, 1051, min);
+        eq(new Rectangle(1160, 440, 1400, 1000), clamped.bounds(),
+                "HiDPI saved bounds clamp to logical screen edges (2560-1400, 1440-1000)");
+    }
+
+    private void testWindowLayoutOrchestratorFrameDispatch() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerViewModel vm = h.controller.viewModel();
+            ColorTablesHost tables = new ColorTablesHost(h.controller, vm, () -> { }, () -> { }, () -> { });
+            CardWindowsHost cards = new CardWindowsHost(null, h.controller, vm, true);
+            FakeDockRepository repo = new FakeDockRepository();
+            StubGraphicsDevice device = new StubGraphicsDevice("Color LCD");
+            StubGraphicsConfiguration config = new StubGraphicsConfiguration(device,
+                    new Rectangle(0, 0, 1728, 1117));
+            device.attach(config);
+            StubWindow win = new StubWindow(new Rectangle(0, 0, 1634, 1400), config);
+            WindowBoundsHost bounds = new WindowBoundsHost(win, repo);
+            List<Dimension> minRequests = new ArrayList<>();
+            JPanel root = new JPanel();
+            StatusBarPanel status = new StatusBarPanel();
+            StandDockHost dock = new StandDockHost(null, h.controller, vm, null, null);
+            WindowLayoutOrchestrator layout = new WindowLayoutOrchestrator(win, root, status, dock,
+                    tables, cards, bounds, (mw, mh) -> minRequests.add(new Dimension(mw, mh)));
+            layout.setDecorations(0, 0);
+            layout.prepareStartupLayout();
+            layout.finishStartup();
+            check(layout.canScheduleBoundsSave(), "bounds save allowed after startup");
+            eq(ColorPickerLayoutState.Mode.FULL, tables.colorPickerCard().mode(),
+                    "startup full frame applies FULL color card mode");
+            check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible()
+                            && tables.paletteCard().isVisible() && tables.assignmentCard().isVisible(),
+                    "startup full frame shows all cards");
+            check(!tables.fallbackPanel().isVisible(), "startup full frame hides fallback plaque");
+            check(!cards.isDetailsOpen() && !cards.isPaletteOpen() && !cards.isAssignmentOpen(),
+                    "startup full frame keeps card windows closed");
+            check(!minRequests.isEmpty(), "startup requests minimum window size");
+            Dimension startupMin = minRequests.get(minRequests.size() - 1);
+            eq(ColorPickerLayoutState.DOCKED_MIN_WIDTH, startupMin.width,
+                    "startup minimum width from layout policy");
+
+            cards.setPaletteOpen(true);
+            cards.setAssignmentOpen(true);
+            layout.updateResponsiveLayout(false);
+            check(!cards.isPaletteOpen() && !cards.isAssignmentOpen(),
+                    "full width layout closes windows whose buttons are hidden");
+            check(!tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.PALETTE)
+                            && !tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.ASSIGNMENT),
+                    "full width layout clears fallback button active states");
+
+            win.setBounds(new Rectangle(0, 0, 1300, 1400));
+            check(layout.onFrameSizeChanged(1300, 1400), "frame resize 1634->1300 detected");
+            check(!layout.onFrameSizeChanged(1300, 1400), "identical frame size ignored");
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, tables.colorPickerCard().mode(),
+                    "1300 frame applies NO_DETAILS color card mode");
+            check(tables.fallbackPanel().isVisible(), "1300 frame shows fallback plaque");
+            check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible(),
+                    "1300 frame keeps color and selected cards visible");
+            check(!tables.paletteCard().isVisible() && !tables.assignmentCard().isVisible(),
+                    "1300 frame hides palette and assignment cards");
+            cards.setPaletteOpen(true);
+            check(tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.PALETTE),
+                    "opening palette window activates palette fallback button");
+            cards.setAssignmentOpen(true);
+            check(tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.ASSIGNMENT),
+                    "opening assignment window activates assignment fallback button");
+            cards.setDetailsOpen(true);
+            check(cards.isDetailsOpen(), "details window opens in NO_DETAILS fallback");
+            check(tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.DETAILS),
+                    "open details window activates details fallback button");
+            check(!tables.colorPickerCard().isVisible() && !tables.selectedColorsCard().isVisible(),
+                    "open details window hides color and selected cards");
+
+            win.setBounds(new Rectangle(0, 0, 870, 1400));
+            check(layout.onFrameSizeChanged(870, 1400), "frame resize 1300->870 detected");
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, tables.colorPickerCard().mode(),
+                    "870 frame applies HEX_ONLY color card mode");
+            check(tables.fallbackPanel().isVertical(), "870 frame uses vertical fallback plaque");
+            check(cards.isDetailsOpen() && !tables.colorPickerCard().isVisible(),
+                    "details window and hidden cards persist at 870");
+            eq(ColorPickerLayoutState.DOCKED_MIN_WIDTH,
+                    minRequests.get(minRequests.size() - 1).width,
+                    "870 frame requests docked minimum width");
+
+            win.setBounds(new Rectangle(0, 0, 1634, 1400));
+            check(layout.onFrameSizeChanged(1634, 1400), "frame resize 870->1634 detected");
+            eq(ColorPickerLayoutState.Mode.FULL, tables.colorPickerCard().mode(),
+                    "back to full width restores FULL color card mode");
+            check(!cards.isDetailsOpen() && !cards.isPaletteOpen() && !cards.isAssignmentOpen(),
+                    "full width closes all card windows through layout policy");
+            check(!tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.PALETTE)
+                            && !tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.ASSIGNMENT)
+                            && !tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.DETAILS),
+                    "full width clears all fallback button active states");
+            check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible()
+                            && tables.paletteCard().isVisible() && tables.assignmentCard().isVisible(),
+                    "full width restores all card visibility");
+            check(!tables.fallbackPanel().isVisible(), "full width hides fallback plaque again");
+
+            int headerH = layout.headerHeight();
+            int statusH = status.getPreferredSize().height;
+            int expectedFullH = tables.apply(true, 1634, 700, statusH, headerH, false).requiredFullContentH();
+            win.setBounds(new Rectangle(0, 0, 1634, 700));
+            layout.updateResponsiveLayout(true);
+            eq(new Rectangle(0, 0, 1634, expectedFullH), win.getBounds(),
+                    "contentChanged grows frame to required full content height");
+
+            win.setBounds(new Rectangle(0, 0, 1634, 700));
+            check(layout.onFrameSizeChanged(1634, 700), "plain resize to smaller height detected");
+            eq(new Rectangle(0, 0, 1634, 700), win.getBounds(),
+                    "plain resize does not grow frame window bounds");
+            cards.dispose();
+            dock.dispose();
         } finally {
             deleteTree(tmpDir(h));
         }
@@ -7089,6 +7578,171 @@ public final class PresentationSelfTest extends TestSuite {
                 "both lobes share surface and distance attenuation");
         check(fs.contains("uHasRibbon > 0.5 && vWorld.y > -1.0 && vWorld.y < 115.0"),
                 "metal ribbon branch includes inner bottom tolerance around y=0");
+    }
+
+    private static final class StubWindow implements WindowShell {
+        private Rectangle bounds;
+        private GraphicsConfiguration configuration;
+
+        StubWindow(Rectangle bounds, GraphicsConfiguration configuration) {
+            this.bounds = new Rectangle(bounds);
+            this.configuration = configuration;
+        }
+
+        @Override
+        public Rectangle getBounds() {
+            return new Rectangle(bounds);
+        }
+
+        @Override
+        public void setBounds(Rectangle value) {
+            bounds = new Rectangle(value);
+        }
+
+        @Override
+        public int getWidth() {
+            return bounds.width;
+        }
+
+        @Override
+        public int getHeight() {
+            return bounds.height;
+        }
+
+        @Override
+        public int getX() {
+            return bounds.x;
+        }
+
+        @Override
+        public int getY() {
+            return bounds.y;
+        }
+
+        @Override
+        public GraphicsConfiguration getGraphicsConfiguration() {
+            return configuration;
+        }
+    }
+
+    private static final class StubGraphicsConfiguration extends GraphicsConfiguration {
+        private final GraphicsDevice device;
+        private final Rectangle bounds;
+        private final double scale;
+
+        StubGraphicsConfiguration(GraphicsDevice device, Rectangle bounds) {
+            this(device, bounds, 1.0);
+        }
+
+        StubGraphicsConfiguration(GraphicsDevice device, Rectangle bounds, double scale) {
+            this.device = device;
+            this.bounds = new Rectangle(bounds);
+            this.scale = scale;
+        }
+
+        @Override
+        public GraphicsDevice getDevice() {
+            return device;
+        }
+
+        @Override
+        public Rectangle getBounds() {
+            return new Rectangle(bounds);
+        }
+
+        @Override
+        public AffineTransform getDefaultTransform() {
+            return AffineTransform.getScaleInstance(scale, scale);
+        }
+
+        @Override
+        public AffineTransform getNormalizingTransform() {
+            return AffineTransform.getScaleInstance(scale, scale);
+        }
+
+        @Override
+        public ColorModel getColorModel() {
+            return ColorModel.getRGBdefault();
+        }
+
+        @Override
+        public ColorModel getColorModel(int transparency) {
+            return ColorModel.getRGBdefault();
+        }
+    }
+
+    private static final class StubGraphicsDevice extends GraphicsDevice {
+        private final String id;
+        private StubGraphicsConfiguration configuration;
+
+        StubGraphicsDevice(String id) {
+            this.id = id;
+        }
+
+        void attach(StubGraphicsConfiguration config) {
+            configuration = config;
+        }
+
+        @Override
+        public int getType() {
+            return TYPE_RASTER_SCREEN;
+        }
+
+        @Override
+        public String getIDstring() {
+            return id;
+        }
+
+        @Override
+        public GraphicsConfiguration[] getConfigurations() {
+            return configuration == null ? new GraphicsConfiguration[0]
+                    : new GraphicsConfiguration[] {configuration};
+        }
+
+        @Override
+        public GraphicsConfiguration getDefaultConfiguration() {
+            return configuration;
+        }
+    }
+
+    private static final class FakeDockRepository implements DockStateRepository {
+        private DockState dockState;
+        private String screenId;
+        private WindowBounds bounds;
+        private int screenSaves;
+        private int boundsSaves;
+
+        @Override
+        public Optional<DockState> load() {
+            return Optional.ofNullable(dockState);
+        }
+
+        @Override
+        public void save(DockState state) {
+            dockState = state;
+        }
+
+        @Override
+        public Optional<String> loadScreenId() {
+            return Optional.ofNullable(screenId);
+        }
+
+        @Override
+        public void saveScreenId(String id) {
+            screenId = id;
+            screenSaves++;
+        }
+
+        @Override
+        public Optional<WindowBounds> loadWindowBounds() {
+            return Optional.ofNullable(bounds);
+        }
+
+        @Override
+        public void saveWindowBounds(WindowBounds value) {
+            bounds = value;
+            boundsSaves++;
+        }
     }
 
 }
