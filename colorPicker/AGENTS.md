@@ -267,7 +267,7 @@ Adapter, Observer, Facade, Mediator/оркестратор и т. п.): пост
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 134 проверки: 24 доменных, 16 данных, 88 presentation, 6 ArchitectureGuard — включая `HighlightState`/
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 137 проверок: 24 доменных, 16 данных, 91 presentation, 6 ArchitectureGuard — включая `HighlightState`/
   `HighlightPolicy`/`PaletteHighlightPolicy`/`AssignmentHighlightPolicy`/`HighlightService`
   (`testHighlightPolicies`: валидация, `merge`, палитра/назначение, цепочка сервиса) и старт `MAIN(BACKLIGHT)`
   в `testServices`, `SpaceMouseSample`
@@ -276,7 +276,7 @@ Adapter, Observer, Facade, Mediator/оркестратор и т. п.): пост
   ассет v2 из jar (материалы 1/50/52..55, освещение 44+96, K≤Kmax, контур ленты), `SpaceMouseReportParser`
   (13- и 7-байтовые отчёты, знаки/масштаб 350, кнопки ID3 длиной 2/13, переходы 0→1, фильтр VID/usage)
   и `WindowBounds` в `testDockStateRepository` (пусто/round-trip/перезапись),
-  88 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
+  91 presentation — включая темы (`UiTheme`/FlatLaf-функции/валидация, `SceneTheme` и uniforms шейдеров,
   `ThemeController` приоритет/отказы/пустые потоки, `ThemeRefresh` пиксели/HTML/тултипы/иконки, совместимость
   плашки/фолбэк-карточек/`CardWindowHost` и синхронизация), общий `ClickGesture` (press/release, порог 4 px) и клики с jitter трекпада, шапку (fallback по ширине бренда, фиксированная ширина через `IntSupplier` и `Integer.MAX_VALUE` на всю ширину), компактные шаги списка 4/6 и свотчи палитры 64×44, `contentBoundsOnScreen`/`restoreBoundsOnScreen` (контентный старт и восстановление границ с прижатием к экрану), `dockedContentHeight` (высота пристыкованного контента: шапка над левой колонкой, таблицы справа сверху), тонмаппинг, камеру, позу орбиты 360°,   `SpaceMouseMapper` (мёртвая зона,
   линейная кривая, сглаживание 20 мс, dt≤0,05, устаревание >150 мс, оси и знаки Orca, 6 осей,
@@ -286,7 +286,7 @@ Adapter, Observer, Facade, Mediator/оркестратор и т. п.): пост
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
   выбор запомненного экрана главного окна, крупный план 3D `StandCamera.fillDistance` (габарит + кольцо свечения r=200 мм + дуга полутени r=280 мм ±36°, поля 4%/8% снизу, диск r=360 мм уже не вписывается, изотропия, кадры 490×466/792×847/490×900/1200×466 и HiDPI×2, постеры сохраняют аспектную подгонку), выделение палитры/назначения из VM (`testControllerInitial` со стартом `MAIN(BACKLIGHT)`, `testAssignmentWindowSelection` — рамки по цвету редактируемого, `testPaletteHighlight` — ICE 2 px + кант свотча, `testDialogCardSync` — выделение в окнах карточек, `testControllerFields` — no-op HSV), нативная подписка `WindowsResizeGuard` subclass-based на `WM_GETMINMAXINFO` (`SetWindowSubclass`/`DefSubclassProc`/`RemoveWindowSubclass`, сначала штатный обработчик → `ptMinTrackSize = ceil(logical × DPI/96)`, kill-switch `-Dcolorpicker.resizeGuard=false`) и минимум панели отдельного окна 490×466 (внешнее окно по декорациям), столбец кнопок fallback при ширине кнопки <116 px (порог 388/387 таблиц для 3 кнопок), многоразмерный Windows ICO из AppIconFactory и jpackage app-image,
-  6 ArchitectureGuard; актуально PASS 134/134 — добавлены проверки вертикального сжатия/оркестратора/карточек этапа B и этапа C/D: `testCardWindowsHostExtraction` (три окна, toggle/closeRequested/closeUnavailable/sync/dispose/без назначения), `testWindowBoundsControllerStartupAndDockPlans` (старт saved/default, dock/compact-планы, минимум), `testWindowBoundsHostLifecycle` (экран, смена экрана, saveNow/debounce 350 мс/stopDebounce, запомненные dock-границы), `testWindowBoundsHostHiDpiScreenBounds` (логические границы без двойного масштаба) и `testWindowLayoutOrchestratorFrameDispatch` (FULL/NO_DETAILS/HEX_ONLY по resize, закрытие окон карточек/active кнопок, минимум, рост окна)). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  6 ArchitectureGuard; актуально PASS 137/137 — добавлены три проверки порядка деградации при ресайзе (`testResizeWidthOrderRegression`: правая колонка поглощает ширину до таблиц 330 при неподвижной вьюшке 792, левая/вьюшка сжимаются только ниже 1172, порог/масштаб модели неизменны до 1172 и падают ниже; `testResizeVerticalOrderCombined`: right height-fallback раньше сворачивания шапки и масштаба модели, свип вверх без осцилляции; `testResizeOrderEventFlowOrchestrator`: на resize правая колонка деградирует синхронно до раскладки, вьюшка не меняется до 1172, обратный рост без осцилляции), а также проверки вертикального сжатия/оркестратора/карточек этапа B и этапа C/D: `testCardWindowsHostExtraction` (три окна, toggle/closeRequested/closeUnavailable/sync/dispose/без назначения), `testWindowBoundsControllerStartupAndDockPlans` (старт saved/default, dock/compact-планы, минимум), `testWindowBoundsHostLifecycle` (экран, смена экрана, saveNow/debounce 350 мс/stopDebounce, запомненные dock-границы), `testWindowBoundsHostHiDpiScreenBounds` (логические границы без двойного масштаба) и `testWindowLayoutOrchestratorFrameDispatch` (FULL/NO_DETAILS/HEX_ONLY по resize, закрытие окон карточек/active кнопок, минимум, рост окна)). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -770,13 +770,14 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   508+14+348); `VIEW_MIN=189` и `StandRenderPanel.MIN_SIDE` удалены (отклонение от плана A,
   `BUG-V-01..03`). `StandRenderPanel.MIN_WIDTH=490`, `MIN_HEIGHT=466`, `setMinimumSize(490,466)`;
   минимальный размер отдельного окна визуализации также 490×466; preferred панели 480×420 не изменён.
-- **Ширины `widths(docked, W)`:** при `W≥1634` обе колонки растут `(W−14)/2` (порог роста прежний);
-  при `1332≤W<1634` правая колонка 810 (таблицы 792 FULL), левая `W−14−810` (508..809, вьюшка
-  490..791); при `870≤W<1332` левая 508 (вьюшка ровно 490), правая `W−14−508`, таблицы `W−540`
-  (791..330); ниже 870 прижимается к минимуму (левая 508, правая 348, таблицы 330, вьюшка 490).
-  Пороги режимов карточки «Цвет» по ширине таблиц прежние: FULL ≥792 (порог окна 1332),
-  NO_DETAILS 570..791 (окна 1110..1331), HEX_ONLY <570 (окна <1110). Compact без вьюшки не менялся:
-  минимум 366, таблицы ≥330.
+- **Ширины `widths(docked, W)` (порядок заменён 30.12.2026, см. раздел 17):** при `W≥1634` обе колонки
+  растут `(W−14)/2` (порог роста прежний); при `1172≤W<1634` правая колонка поглощает сжатие первой:
+  левая ячейка 810 (вьюшка 792) неподвижна, правая `W−14−810` (810→348), таблицы `W−842` (792→330);
+  при `870≤W<1172` правая зафиксирована на минимуме 348 (таблицы 330), левая `W−14−348` (810→508),
+  вьюшка `W−380` (792→490); ниже 870 прижимается к минимуму (левая 508, правая 348, таблицы 330,
+  вьюшка 490). Пороги режимов карточки «Цвет» по ширине таблиц прежние: FULL ≥792 (окно ≥1634),
+  NO_DETAILS 570..791 (окна 1412..1633), HEX_ONLY <570 (окна ≤1411); плашка ряд→столбец при таблицах
+  388/387 (окна 1230/1229). Compact без вьюшки не менялся: минимум 366, таблицы ≥330.
 - **Высоты (docked):** `requiredContentH`/`requiredFullContentH`/`minContentH` =
   `statusH + 18 + max(..., headerH + 466)`; при измеренных 30/78 минимум контента 592 (окно 620 с
   верхней рамкой 28), полный старт по preferred контенту прежний 1634×973 (окно ~1001).
@@ -806,7 +807,7 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
 - **Крупный план модели.** `StandCamera.fillDistance(min,max,fovDeg,aspect)` вписывает по фактическому аспекту 8 углов габарита, кольцо свечения r=200 мм на `TABLE_Y` (96 точек) и дугу полутени-стола r=280 мм ±36° вокруг +X (13 точек) с полем `VIEW_FILL_MARGIN=0.04` по бокам/сверху и `VIEW_FILL_MARGIN_BOTTOM=0.08` снизу под полосой кнопок; диск r=360 мм (`TABLE_RADIUS`, `TABLE_Y=-7.2`, общие со `StandOverlayMesh`) по бокам уже не помещается; перспектива изотропна по X/Y, `viewProj` для ID-кликов тот же; `StandSceneRenderer.setViewFillEnabled(true)` (GUI), постеры остаются на `fitDistance`. Замеры (`fillDistance`): 490×466 903,8; 792×847 912,8; 1200×466 903,8 (низ); 980×932/1584×1694 ×2; 490×900 1482,7 (бока кольца). Ожидания плана 968,5/1589 расходятся с фактическими >±1 при собственных пиксельных замерах плана (полу-тьма θ=0 на 0,92·h) — зафиксировано в BUG-H-03.
 - **Иконка Windows.** `tools/RenderIconIco.java` пишет `assets/app_icon.ico` из того же `AppIconFactory.createAppIcon(s)` (7 кадров 16,24,32,48,64,128 BMP DIB 32 bpp + 256 PNG; 256 попиксельно равен macOS `RenderIcon` icon_128x128@2x.png maxdiff=0). `windows/build-app.bat` собирает `jpackage --type app-image --icon assets\app_icon.ico` без консоли (модули java.base/java.desktop/java.prefs/java.logging/jdk.unsupported); `windows/build-dist.bat` копирует ICO и вызывает его; `run_colorPicker.bat --test` не изменён. Детали — BUG-V-07.
 - **Пустое серое окно FlatLaf.** `UiTheme` инициализировал семейства шрифтов через `GraphicsEnvironment` до `FlatLaf.setup()` на Windows HiDPI → окно оставалось серым #3C3F41 при исправном `printAll`; семейства вынесены в ленивый `UiTheme.Families` и определяются после setup. Детали — BUG-V-08.
-- **Проверки.** `cmd /c build.bat` → Built; `runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -jar color-picker.jar --test` → `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard); WB/dark постеры `Color check: 48/48 OK`, `White clip check: OK`; GUI-скриншоты и замеры в `C:\Users\HOME_PC\AppData\Local\Temp\kilo\fixcheck\` (01 старт 884×813, 03 старт из сохранённых 665×813→884×788, 04 после перетаскивания 884×788 со столбцом кнопок, 05 большое окно 1634×973 с рядом кнопок).
+- **Проверки.** `cmd /c build.bat` → Built; `runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -jar color-picker.jar --test` → `SELF-TEST RESULT: PASS (113/113 tests)` (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard); WB/dark постеры `Color check: 48/48 OK`, `White clip check: OK`; GUI-скриншоты и замеры в `C:\Users\HOME_PC\AppData\Local\Temp\kilo\fixcheck\` (01 старт 884×813, 03 старт из сохранённых 665×813→884×788, 04 после перетаскивания 884×788 со столбцом кнопок, 05 большое окно 1634×973 с рядом кнопок). Порядок деградации по ширине (правая колонка первой, вьюшка/модель позже) и актуальный счётчик 137/137 — раздел 17.
 
 ## 14. Доработка 29.12.2026: выделение, крупный план, Alt+Tab
 
@@ -846,7 +847,8 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   рамки в них те же; клик ↓ → в диалоге рамки сняты, рамка палитры осталась; клик по окну 3D при непустом
   списке → рамки всех окон цвета; клик по фону → выделение без изменений; HEX `#123456` → рамка палитры
   исчезла (цвет вне палитры); 20 Alt+Tab → процесс жив и отвечает, `--out` не изменился; закрытие WM_CLOSE —
-  выход без зависаний.
+  выход без зависаний. Порядок деградации при ресайзе по ширине исправлен 30.12.2026 — раздел 17 (правая
+  колонка деградирует первой, вьюшка/модель позже).
 
 ## 15. Этап B: адаптивное сжатие по вертикали, Compressible, MigLayout (30.12.2026)
 
@@ -866,4 +868,47 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   `WindowLayoutOrchestrator` (дерево docked/compact, адаптивность, закрытие недоступных окон, active кнопок, минимум/рост окна, `detailsRequested`, `refreshThemeBackgrounds`, `dockedContentHeight`), `ColorTablesHost` (правая колонка: карточки + плашка + `ColorTablesOrchestrator`, `render`, замеры, `setButtonActive`), `CardWindowsHost` (три окна карточек: создание карточек-дубликатов и `CardWindowHost`, toggle/show/closeUnavailable/sync/applyThemeAndRefresh/dispose, колбэки открытия, вариант без назначения), `WindowBoundsHost` (выбор стартового экрана, запись экрана, старт-план, debounce 350 мс, saveNow/stopDebounce, docked-границы, планы dock/compact), `WindowBoundsController` (чистая политика границ без Swing/таймеров), `WindowShell` (контракт окна, реализуется `ColorPickerFrame`). `CardWindowHost` и `StandDockHost` сохранены как отдельные окна.
 - **Потоки:** `ColorPickerFrame` → `render(vm)`: `ColorTablesHost.render` → `StandDockHost.update` → `CardWindowsHost.sync` → статус → `WindowLayoutOrchestrator.onContentRendered`; resize/move: `WindowLayoutOrchestrator.onFrameSizeChanged`/`boundsHost.scheduleSave(canScheduleBoundsSave())`; dock change: `WindowLayoutOrchestrator.onDockChanged` → `WindowBoundsHost.planDocked/planCompact` → `window.setBounds`; открытие/закрытие окон карточек: `CardWindowsHost` → колбэк → `WindowLayoutOrchestrator.onDetailsWindowChanged/onCardWindowChanged`.
 - **Дефект BUG-F-01 (HiDPI):** `logicalScreenBounds` делил логические `GraphicsConfiguration.getBounds()` на масштаб `defaultTransform`, получая 1707×960 вместо 2560×1440 на Windows 150%; сохранённые границы `(300,120,1400,1000)` при рестарте прижимались к `(300,0,…)`, центрирование старта смещалось влево. Исправлено (только логические `getBounds()`), покрыто headless-тестом и GUI-рестартом (восстановлено ровно `300,120,1400,1000`); запись — `docs/BUGS.md`, раздел «Багхунтинг декомпозиции окна (30.12.2026)».
-- **Проверки этапа C/D:** `cmd /c build.bat` → Built; `--test` → `SELF-TEST RESULT: PASS (134/134 tests)` (24 Domain, 16 Data, 88 Presentation, 6 ArchitectureGuard); новые headless-тесты — см. раздел 6; GUI-смоук Windows (временный `--out`, скриншоты `%TEMP%\kilo\stagec_gui\`): docked/compact/undock/dock обратно, вертикальный порядок сжатия и рост, пороги FULL/NO_DETAILS/HEX_ONLY docked и compact (600/430), окна трёх карточек из плашки и синхронизация/подсветка в обе стороны, темы WB/dark (шапка/иконки), resize+move сохраняются и восстанавливаются после рестарта (включая debounce и screenId), Alt+Tab туда-обратно, кнопки управления вращением. Ручная часть macOS (Apple Silicon) — в `tools/mac_check.md`, раздел «Этап C/D (30.12.2026)»: `WindowBoundsController`/`WindowBoundsHost` HiDPI-границы, `CardWindowsHost` окна карточек/темы/иконки, вертикальное сжатие; Compose не входил.
+- **Проверки этапа C/D:** `cmd /c build.bat` → Built; `--test` → `SELF-TEST RESULT: PASS (134/134 tests)` (24 Domain, 16 Data, 88 Presentation, 6 ArchitectureGuard; актуально после исправления порядка деградации по ширине 30.12.2026 — PASS 137/137: 91 Presentation, см. раздел 17); новые headless-тесты — см. раздел 6; GUI-смоук Windows (временный `--out`, скриншоты `%TEMP%\kilo\stagec_gui\`): docked/compact/undock/dock обратно, вертикальный порядок сжатия и рост, пороги FULL/NO_DETAILS/HEX_ONLY docked и compact (600/430), окна трёх карточек из плашки и синхронизация/подсветка в обе стороны, темы WB/dark (шапка/иконки), resize+move сохраняются и восстанавливаются после рестарта (включая debounce и screenId), Alt+Tab туда-обратно, кнопки управления вращением. Ручная часть macOS (Apple Silicon) — в `tools/mac_check.md`, раздел «Этап C/D (30.12.2026)»: `WindowBoundsController`/`WindowBoundsHost` HiDPI-границы, `CardWindowsHost` окна карточек/темы/иконки, вертикальное сжатие; Compose не входил.
+
+## 17. Порядок деградации при ресайзе по ширине (30.12.2026)
+
+- **Жалоба пользователя и причина (BUG-R-01).** При сжатии окна сначала сжималась 3D-модель, и только потом
+  панели справа превращались в кнопки/деградировали. Причина в `ColorPickerLayoutState.widths(docked, W)`:
+  при `1332≤W<1634` правая колонка держала полную ячейку 810 (таблицы 792 FULL), а левая вьюшка сжималась
+  `792→490`; поскольку при высоком кадре пиксельный масштаб модели пропорционален ширине вьюшки
+  (`threshold = unscaledHeightForWidth(viewWidth)`, `fillScale=min(1,h/threshold)`, масштаб ∝ threshold·scale),
+  модель уменьшалась уже на первых пикселях сужения окна, тогда как правая колонка деградировала лишь при
+  `W<1332` (таблицы <792). Замер живого окна до фикса (`%TEMP%\kilo\resizeorder\probe_before.txt`):
+  1634→view792/tables792/FULL/modelPx824; 1620→view778/tables792/FULL/modelPx809; 1500→view658/tables792/
+  FULL/modelPx685; 1332→view490/tables792/FULL/modelPx510 (модель уже на 38% меньше, справа всё ещё FULL);
+  1300→tables760/NO_DETAILS/плашка только здесь. Красные тесты: `testResizeWidthOrderRegression` и
+  `testResizeOrderEventFlowOrchestrator` (135/137 PASS до фикса).
+- **Фикс ширины.** `ColorPickerLayoutState`: константы `LEFT_FULL_CELL_WIDTH=810`, `RIGHT_MIN_CELL_WIDTH=348`,
+  `DOCKED_FULL_WIDTH=1634`, `DOCKED_RIGHT_ABSORB_MIN_WIDTH=1172`; `widths`: `W≥1634` — обе колонки растут
+  поровну; `1172≤W<1634` — левая 810/вьюшка 792 неподвижны, правая `W−824` (810→348), таблицы `W−842`
+  (792→330, режимы FULL→NO_DETAILS на 1633→1412→HEX_ONLY на 1411, кнопки ряд→столбец на 388/387 = окна
+  1230/1229); `870≤W<1172` — правая 348/таблицы 330, левая `W−362` (810→508), вьюшка `W−380` (792→490),
+  модель масштабируется только здесь; ниже 870 — минимум (левая 508/вьюшка 490, правая 348/таблицы 330).
+  Compact не менялся. Замер после фикса (`probe_after.txt`): 1634..1172 — view792, threshold824, modelPx824.0
+  неизменны при tables792→330 и деградации справа; 1171 — view791, threshold823, modelPx823 только теперь;
+  1110 — view730/threshold760; 870 — view490/threshold510; вертикальный порядок подтверждён тем же пробником:
+  right height-fallback на contentH 975 при шапке FULL и modelPx824, затем NO_SUBTITLE на 950, COLLAPSED на
+  900 (modelPx824), масштаб модели только с 870 (0.996; 858→0.982; 820→0.936).
+- **События и тесты.** `WindowLayoutOrchestrator.updateResponsiveLayout` вызывает `ColorTablesHost.apply`
+  (правая колонка: режимы/видимость/плашка) до раскладки дерева, поэтому правая деградация применяется
+  синхронно в событии resize, а вьюшка меняет ширину только на раскладке при `W<1172` (без кадра с неверным
+  порядком). Три новых теста: `testResizeWidthOrderRegression` (границы 1634↔1633, 1412↔1411, 1230↔1229,
+  1172↔1171, 870↔869, прогрессия таблиц 792→330, неизменность порога/масштаба модели до 1172),
+  `testResizeVerticalOrderCombined` (порог height-fallback правой колонки раньше масштаба модели; цепочка
+  шапки FULL→NO_SUBTITLE→COLLAPSED→масштаб; свип вниз и вверх без осцилляции),
+  `testResizeOrderEventFlowOrchestrator` (реальный оркестратор/панели: 1634→1620→1400→1172→1171→рост,
+  правая деградация до раскладки, вьюшка 792 до 1172, восстановление без осцилляции). Итог: Built;
+  `--test` → `SELF-TEST RESULT: PASS (137/137 tests)` (24 Domain, 16 Data, 91 Presentation, 6 ArchitectureGuard).
+  GUI-смоук Windows (реальный jar, временный `--out`, скриншоты `%TEMP%\kilo\resizeorder\r_*.png`):
+  горизонталь 1634/1633/1620/1500/1400/1230/1200/1172/1171/1110/870 — справа режимы FULL→NO_DETAILS→HEX_ONLY
+  и плашка/столбец деградируют первыми при неподвижной вьюшке 792 и неизменном масштабе модели, ниже 1172
+  вьюшка сжимается 792→490 и модель масштабируется; вертикаль 1000/975/950/900/870 — плашка справа первой,
+  затем подзаголовок, шапка, масштаб; рост восстанавливает обратно; dock↔undock, окно палитры (830×251),
+  тема dark и compact без регрессий; Preferences восстановлены. Багхунт — `docs/BUGS.md`, раздел
+  «Багхунтинг порядка деградации при ресайзе (30.12.2026)», `BUG-R-01..02`; ручные пункты macOS —
+  `tools/mac_check.md`, раздел «Порядок деградации при ресайзе по ширине (30.12.2026)».
