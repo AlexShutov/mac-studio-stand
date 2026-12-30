@@ -12,7 +12,7 @@ import javax.imageio.ImageIO;
 
 import ru.macstudio.colorpicker.presentation.view.AppIconFactory;
 
-/** Генератор многоразмерного Windows-иконки assets/app_icon.ico из того же WB-источника AppIconFactory. */
+/** Генератор многоразмерного Windows-иконки assets/app_icon.ico из мастера «вид модели сбоку». */
 public final class RenderIconIco {
     private static final int[] SIZES = {16, 24, 32, 48, 64, 128, 256};
 
@@ -26,7 +26,7 @@ public final class RenderIconIco {
         }
         List<byte[]> frames = new ArrayList<>();
         for (int size : SIZES) {
-            BufferedImage image = AppIconFactory.createAppIcon(size);
+            BufferedImage image = AppIconFactory.createMasterIcon(size);
             frames.add(size >= 256 ? encodePng(image) : encodeDib(image));
         }
         Path out = Path.of(args[0]);
