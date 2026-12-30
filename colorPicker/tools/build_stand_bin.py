@@ -11,7 +11,7 @@
   4 групп знаков, 96 LED знаков, 96 точек ленты, 96 касательных, 96 нормалей, 48 x RGB усилений, 48 x K),
   s32 CRC32 всего предыдущего.
 id частей: 1 — стенки и островки; 2..45 — вставки окон; 46..49 — вставки знаков; 50 — металл корпуса;
-52..55 — подложки 3 мм углов 1..4; 60, 62, 63 — цвет нижней подсветки, лента и стол без геометрии в ассете.
+51 — ножки основания (светлый матовый пластик); 52..55 — подложки 3 мм углов 1..4; 60, 62, 63 — цвет нижней подсветки, лента и стол без геометрии в ассете.
 
 Запуск: python tools/build_stand_bin.py
 """
@@ -37,6 +37,7 @@ CREASE_DEG = 38.0
 ID_BODY = 1
 ID_WINDOW_FIRST = 2
 ID_METAL = 50
+ID_FOOT = 51
 ID_BACKING_FIRST = 52
 ID_BACKLIGHT = 60
 ID_RIBBON = 62
@@ -250,6 +251,15 @@ COLUMNS = [
     transform([-102.5304832688106, 111.8, -102.5304832752882], [1, 0, 0], [0, -1, 0]),
     transform([102.5304832688106, 111.8, -102.5304832752882], [0, 0, 1], [0, -1, 0]),
 ]
+# Ножки основания: 4 круглые детали Ø80×5 мм приклеены к низу основания под местами крепления колон,
+# ось Z детали — вниз (плоскость склейки z=5 у основания y=−7, наружная сторона z=0 на y=−12).
+FOOT_STL = os.path.join(PROJ, "основание-подставка", "ножка", "ножка.stl")
+FEET = [
+    transform([102.5304832688106, -12, 102.53048327528818], [1, 0, 0], [0, 0, -1]),
+    transform([-102.5304832688106, -12, 102.53048327528818], [1, 0, 0], [0, 0, -1]),
+    transform([-102.5304832688106, -12, -102.53048327528818], [1, 0, 0], [0, 0, -1]),
+    transform([102.5304832688106, -12, -102.53048327528818], [1, 0, 0], [0, 0, -1]),
+]
 
 
 def parts_list():
@@ -261,6 +271,8 @@ def parts_list():
 
     add("base", os.path.join(STL, "bottom_base.stl"), BASE, ID_METAL)
     add("base_insert", os.path.join(STL, "base_insert.stl"), BASE, ID_METAL)
+    for i, matrix in enumerate(FEET):
+        add("foot_%d" % (i + 1), FOOT_STL, matrix, ID_FOOT)
     for i, matrix in enumerate(SPACERS):
         add("spacer_%d" % (i + 1), os.path.join(STL, "stepped_spacer.stl"), matrix, ID_METAL)
     for i, matrix in enumerate(COLUMNS):
@@ -809,6 +821,8 @@ def main():
             raise SystemExit("Часть с id %d встречается %d раз, а нужна ровно одна" % (needed, count))
     if ids.count(ID_BODY) < 1 or ids.count(ID_METAL) < 1:
         raise SystemExit("В ассете нет частей материалов стенок (id 1) или металла (id %d)" % ID_METAL)
+    if ids.count(ID_FOOT) != 4:
+        raise SystemExit("В ассете должно быть 4 ножки (id %d), найдено %d" % (ID_FOOT, ids.count(ID_FOOT)))
     for synthetic in (56, 57, 58, 59, ID_BACKLIGHT, 61, ID_RIBBON, ID_TABLE):
         if synthetic in ids:
             raise SystemExit("Синтетический id %d не должен иметь геометрии в ассете" % synthetic)
@@ -836,6 +850,7 @@ def main():
     lighting_meta["materials"] = {
         "walls_id": ID_BODY,
         "metal_id": ID_METAL,
+        "foot_id": ID_FOOT,
         "backing_first_id": ID_BACKING_FIRST,
         "synthetic_ids": {"backlight_color": ID_BACKLIGHT, "ribbon": ID_RIBBON, "table": ID_TABLE},
         "id_count": ID_COUNT,

@@ -55,6 +55,7 @@ public final class StandShaders {
             uniform float uHasRibbon;
             uniform float uRibbonY;
             uniform vec3 uMetalBase;
+            uniform vec3 uFootAlbedo;
             uniform vec3 uGraphiteAlbedo;
             uniform vec3 uGraphiteF0;
             uniform vec3 uTableAlbedo;
@@ -287,6 +288,26 @@ public final class StandShaders {
                 vec3 l = normalize(uLightDir);
                 float shadow = shadowFactor(nvDir, l);
                 float grain = hash3(floor(vWorld));
+                if (id == 51) {
+                    float rough = clamp(0.56 + 0.02 * (grain - 0.5), 0.45, 0.70);
+                    vec3 footF0 = vec3(0.04);
+                    vec3 color = shadePhysical(nvDir, v, l, uKeyLightColor, shadow,
+                            uFootAlbedo, footF0, rough);
+                    color += shadePhysical(nvDir, v, normalize(v * 0.8 + vec3(0.0, 0.6, 0.0)),
+                            uFillLightColor, 1.0, uFootAlbedo, footF0, rough);
+                    color += shadePhysical(nvDir, v, normalize(-v + vec3(0.0, 0.25, 0.0)),
+                            uRimLightColor, 1.0, uFootAlbedo, footF0, rough);
+                    vec3 env = envColor(reflect(-v, nvDir), rough) * fschlick(max(dot(nvDir, v), 0.0), footF0);
+                    env += envColor(nvDir, 1.0) * uFootAlbedo * 0.55;
+                    color += env * 0.10;
+                    color += uFootAlbedo * (uEnvMid * 0.8 + uSoftboxKey * 0.20)
+                            * mix(0.55, 1.0, max(-nvDir.y, 0.0));
+                    if (uHasRibbon > 0.5) {
+                        color += ribbonLight(vWorld, nvDir) * uFootAlbedo * RIBBON_DIFFUSE * 0.35;
+                    }
+                    fragColor = vec4(color, 1.0);
+                    return;
+                }
                 if (id == 50) {
                     float rough = clamp(0.36 + 0.02 * (grain - 0.5), 0.25, 0.6);
                     vec3 color = shadePhysical(nvDir, v, l, uKeyLightColor, shadow,

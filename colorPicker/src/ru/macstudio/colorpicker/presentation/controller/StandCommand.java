@@ -47,7 +47,7 @@ public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Res
     record SetPalette(int[] colors) implements StandCommand {
     }
 
-    /** Смена 3D-темы (17 троек SceneTheme) на GL-потоке. */
+    /** Смена 3D-темы (18 троек SceneTheme) на GL-потоке. */
     record SetTheme(SceneTheme theme) implements StandCommand {
     }
 

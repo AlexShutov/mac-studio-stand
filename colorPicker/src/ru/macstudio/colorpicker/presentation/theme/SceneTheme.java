@@ -8,14 +8,14 @@ import ru.macstudio.colorpicker.domain.exception.ThemeException;
 import ru.macstudio.colorpicker.domain.model.ThemeModel;
 
 /**
- * Неизменяемые 17 троек линейных RGB float для 3D-конвейера (MacStudio.render.*).
+ * Неизменяемые 18 троек линейных RGB float для 3D-конвейера (MacStudio.render.*).
  * Значения читаются в шейдерах как uniforms каждый кадр; defaults() — черновой Wildberries.
  */
 public final class SceneTheme {
     private static final List<String> TOKENS = List.of(
             "metalBase", "graphiteAlbedo", "graphiteF0", "tableAlbedo", "tableF0",
             "keyLight", "fillLight", "rimLight", "envLow", "envMid", "envHigh",
-            "softboxKey", "softboxFill", "softboxRim", "bgInner", "bgOuter", "bgGlow");
+            "softboxKey", "softboxFill", "softboxRim", "bgInner", "bgOuter", "bgGlow", "footAlbedo");
 
     private final float[][] values;
 
@@ -26,7 +26,7 @@ public final class SceneTheme {
         }
     }
 
-    /** Wildberries по умолчанию: те же 17 троек, что в assets/themes/wildberries.properties. */
+    /** Wildberries по умолчанию: те же 18 троек, что в assets/themes/wildberries.properties. */
     public static SceneTheme defaults() {
         return new SceneTheme(new float[][] {
                 {0.120f, 0.095f, 0.155f},
@@ -45,7 +45,8 @@ public final class SceneTheme {
                 {0.70f, 0.15f, 0.55f},
                 {0.130f, 0.055f, 0.190f},
                 {0.035f, 0.012f, 0.055f},
-                {0.30f, 0.09f, 0.45f}});
+                {0.30f, 0.09f, 0.45f},
+                {0.62f, 0.60f, 0.56f}});
     }
 
     /**
@@ -115,6 +116,7 @@ public final class SceneTheme {
     public float[] bgInner() { return value(14); }
     public float[] bgOuter() { return value(15); }
     public float[] bgGlow() { return value(16); }
+    public float[] footAlbedo() { return value(17); }
 
     @Override
     public boolean equals(Object o) {

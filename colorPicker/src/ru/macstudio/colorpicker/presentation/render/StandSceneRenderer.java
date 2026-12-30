@@ -259,6 +259,7 @@ public final class StandSceneRenderer {
         sceneProgram.set("uRibbonY", ribbonY);
         SceneTheme scene = theme;
         setVec3(sceneProgram, "uMetalBase", scene.metalBase());
+        setVec3(sceneProgram, "uFootAlbedo", scene.footAlbedo());
         setVec3(sceneProgram, "uGraphiteAlbedo", scene.graphiteAlbedo());
         setVec3(sceneProgram, "uGraphiteF0", scene.graphiteF0());
         setVec3(sceneProgram, "uTableAlbedo", scene.tableAlbedo());

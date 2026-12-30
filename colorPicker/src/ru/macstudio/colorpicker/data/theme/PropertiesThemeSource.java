@@ -52,7 +52,7 @@ public final class PropertiesThemeSource implements ThemeSource {
     private static final List<String> RENDER_TOKENS = List.of(
             "metalBase", "graphiteAlbedo", "graphiteF0", "tableAlbedo", "tableF0",
             "keyLight", "fillLight", "rimLight", "envLow", "envMid", "envHigh",
-            "softboxKey", "softboxFill", "softboxRim", "bgInner", "bgOuter", "bgGlow");
+            "softboxKey", "softboxFill", "softboxRim", "bgInner", "bgOuter", "bgGlow", "footAlbedo");
 
     private final ClassLoader classLoader;
 

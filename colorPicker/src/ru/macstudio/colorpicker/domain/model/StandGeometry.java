@@ -4,7 +4,8 @@ package ru.macstudio.colorpicker.domain.model;
  * Неизменяемая геометрия подставки: единый меш с атрибутом id части у каждой вершины.
  * Координаты — миллиметры, ось Y направлена вверх (те же координаты, что в сцене видео-рендера проекта).
  * id: 1 — стенки и островки (графит); 2..45 — вставки окон (окно N = id 1+N); 46..49 — вставки знаков
- * ∞, ∯, ∇², ∂; 50 — остальной корпус (металл); 52..55 — подложки 3 мм углов 1..4; 60 — цвет нижней
+ * ∞, ∯, ∇², ∂; 50 — остальной корпус (металл); 51 — ножки основания (светлый матовый пластик;
+ * в 3D рисуются слегка белыми); 52..55 — подложки 3 мм углов 1..4; 60 — цвет нижней
  * подсветки без геометрии; 62, 63 — синтетические лента и стол (их строит рендерер); 0 — фон.
  */
 public final class StandGeometry {
@@ -15,6 +16,7 @@ public final class StandGeometry {
     public static final int ID_SIGN_FIRST = 46;
     public static final int ID_SIGN_LAST = 49;
     public static final int ID_METAL = 50;
+    public static final int ID_FOOT = 51;
     public static final int ID_BACKING_FIRST = 52;
     public static final int ID_BACKING_LAST = 55;
     public static final int ID_BACKLIGHT = 60;
