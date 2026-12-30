@@ -17,6 +17,7 @@
 
     <!-- Версии зависимостей закреплены здесь для воспроизводимости сборки. -->
     <flatlaf.version>3.8</flatlaf.version>
+    <miglayout.version>11.4.2</miglayout.version>
     <gdx.version>1.14.2</gdx.version>
     <gdx-jnigen-loader.version>2.5.2</gdx-jnigen-loader.version>
     <lwjgl.version>3.3.3</lwjgl.version>
@@ -36,6 +37,30 @@
       <groupId>com.formdev</groupId>
       <artifactId>flatlaf</artifactId>
       <version>${flatlaf.version}</version>
+      <exclusions>
+        <exclusion>
+          <groupId>*</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <!-- MigLayout: constraint-based layout manager для Swing и его ядро. -->
+    <dependency>
+      <groupId>com.miglayout</groupId>
+      <artifactId>miglayout-swing</artifactId>
+      <version>${miglayout.version}</version>
+      <exclusions>
+        <exclusion>
+          <groupId>*</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.miglayout</groupId>
+      <artifactId>miglayout-core</artifactId>
+      <version>${miglayout.version}</version>
       <exclusions>
         <exclusion>
           <groupId>*</groupId>
