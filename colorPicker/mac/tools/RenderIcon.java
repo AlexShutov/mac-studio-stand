@@ -25,8 +25,8 @@ public final class RenderIcon {
     }
 
     public static void main(String[] args) {
-        if (args.length != 1 || args[0].isEmpty()) {
-            System.err.println("Usage: RenderIcon <iconset-dir>");
+        if (args.length < 1 || args.length > 2 || args[0].isEmpty()) {
+            System.err.println("Usage: RenderIcon <iconset-dir> [system-master.png]");
             System.exit(1);
         }
         File dir = new File(args[0]);
@@ -35,18 +35,27 @@ public final class RenderIcon {
             System.exit(1);
         }
         try {
-            renderAll(dir);
+            java.awt.image.BufferedImage master = null;
+            if (args.length == 2) {
+                master = javax.imageio.ImageIO.read(new File(args[1]));
+                if (master == null) {
+                    throw new IOException("cannot read master " + args[1]);
+                }
+            }
+            renderAll(dir, master);
         } catch (IOException | RuntimeException e) {
             System.err.println("RenderIcon: " + e);
             System.exit(1);
         }
     }
 
-    private static void renderAll(File dir) throws IOException {
+    private static void renderAll(File dir, java.awt.image.BufferedImage master) throws IOException {
         for (int i = 0; i < SIZES.length; i++) {
             int s = SIZES[i];
             File out = new File(dir, NAMES[i]);
-            if (!ImageIO.write(AppIconFactory.createMasterIcon(s), "png", out)) {
+            java.awt.image.BufferedImage image = master != null ? AppIconFactory.scaleMaster(master, s)
+                    : AppIconFactory.createSystemIcon(s);
+            if (!ImageIO.write(image, "png", out)) {
                 throw new IOException("PNG writer not found for " + out);
             }
         }

@@ -12,7 +12,7 @@ import javax.imageio.ImageIO;
 
 import ru.macstudio.colorpicker.presentation.view.AppIconFactory;
 
-/** Генератор многоразмерного Windows-иконки assets/app_icon.ico из мастера «вид модели сбоку». */
+/** Генератор многоразмерного Windows-иконки assets/app_icon.ico из прозрачного 3D-мастера со стороны угла ∞/∯. */
 public final class RenderIconIco {
     private static final int[] SIZES = {16, 24, 32, 48, 64, 128, 256};
 
@@ -20,13 +20,22 @@ public final class RenderIconIco {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 1) {
-            System.err.println("Usage: RenderIconIco <out.ico>");
+        if (args.length < 1 || args.length > 2) {
+            System.err.println("Usage: RenderIconIco <out.ico> [system-master.png]");
             System.exit(2);
+        }
+        BufferedImage master = null;
+        if (args.length == 2) {
+            master = ImageIO.read(new java.io.File(args[1]));
+            if (master == null) {
+                System.err.println("RenderIconIco: cannot read " + args[1]);
+                System.exit(1);
+            }
         }
         List<byte[]> frames = new ArrayList<>();
         for (int size : SIZES) {
-            BufferedImage image = AppIconFactory.createMasterIcon(size);
+            BufferedImage image = master != null ? AppIconFactory.scaleMaster(master, size)
+                    : AppIconFactory.createSystemIcon(size);
             frames.add(size >= 256 ? encodePng(image) : encodeDib(image));
         }
         Path out = Path.of(args[0]);

@@ -16,13 +16,17 @@ import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.PaintUtils;
 
 /**
- * Значок приложения: растровый мастер «вид модели сбоку» (/assets/app_icon_wb.png,
- * тот же для обеих тем). При отсутствии или ошибке ресурса темы — векторная запасная
- * иконка с силуэтом подставки сбоку из текущих токенов темы.
+ * Значки приложения. Заголовок окна, диалоги и шапка используют растровый мастер
+ * «вид модели сбоку» (/assets/app_icon_wb.png, тот же для обеих тем; при отсутствии
+ * ресурса темы — векторная запасная иконка из токенов). Системная/упаковочная иконка
+ * (Windows ICO, macOS ICNS, app-image) — отдельный прозрачный 3D-мастер со стороны угла
+ * со знаками ∞ и ∯ (/assets/app_icon_app.png).
  */
 public final class AppIconFactory {
-    /** Ресурс мастера иконки (вид модели сбоку, обе темы используют один рисунок). */
+    /** Ресурс мастера иконки окна/шапки (вид модели сбоку, обе темы используют один рисунок). */
     public static final String MASTER_RESOURCE = "/assets/app_icon_wb.png";
+    /** Ресурс системной иконки приложения: прозрачный 3D-вид со стороны угла ∞/∯. */
+    public static final String SYSTEM_MASTER_RESOURCE = "/assets/app_icon_app.png";
 
     private AppIconFactory() {
     }
@@ -49,15 +53,35 @@ public final class AppIconFactory {
 
     /**
      * Значок заданного размера явно из мастера «вид модели сбоку» независимо от темы
-     * и {@link UiTheme#iconResource()} — для генераторов PNG/ICO в headless-режиме.
+     * и {@link UiTheme#iconResource()}.
      */
     public static BufferedImage createMasterIcon(int size) {
+        return createIconFromResource(MASTER_RESOURCE, size);
+    }
+
+    /**
+     * Системная/упаковочная иконка заданного размера из прозрачного 3D-мастера со стороны
+     * угла ∞/∯ независимо от темы — для Windows ICO, macOS iconset и проверок.
+     */
+    public static BufferedImage createSystemIcon(int size) {
+        return createIconFromResource(SYSTEM_MASTER_RESOURCE, size);
+    }
+
+    private static BufferedImage createIconFromResource(String resource, int size) {
         int s = size <= 0 ? 64 : size;
-        BufferedImage master = loadRasterIcon(MASTER_RESOURCE);
+        BufferedImage master = loadRasterIcon(resource);
         if (master == null) {
-            throw new IllegalStateException("Master icon resource is missing: " + MASTER_RESOURCE);
+            throw new IllegalStateException("Master icon resource is missing: " + resource);
         }
         return renderScaled(master, s);
+    }
+
+    /** Масштабирует готовый мастер (ARGB) в квадрат заданного размера тем же методом, что и иконки. */
+    public static BufferedImage scaleMaster(BufferedImage master, int size) {
+        if (master == null) {
+            throw new IllegalArgumentException("Мастер иконки не задан");
+        }
+        return renderScaled(master, size <= 0 ? 64 : size);
     }
 
     private static BufferedImage renderScaled(BufferedImage master, int s) {

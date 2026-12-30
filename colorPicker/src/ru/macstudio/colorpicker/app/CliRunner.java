@@ -75,26 +75,34 @@ public final class CliRunner {
 
     private int writeExample(String outArg, PrintStream out, PrintStream err) {
         Path examplePath = OutputPathResolver.resolveExample(outArg);
-        EnumMap<MainColorRole, AppColor> main = new EnumMap<>(MainColorRole.class);
-        main.put(MainColorRole.BACKLIGHT, paletteService.resolve(203, 17, 171));          // B2 Маджента WB
-        main.put(MainColorRole.INFINITY, paletteService.resolve(0, 240, 255));            // A2 Кибер-циан
-        main.put(MainColorRole.CLOSED_DOUBLE_INTEGRAL, paletteService.resolve(0, 127, 255)); // C1 Лазурный
-        main.put(MainColorRole.LAPLACIAN, paletteService.resolve(126, 217, 87));          // D1 Весенняя зелень
-        main.put(MainColorRole.PARTIAL_DERIVATIVE, paletteService.resolve(255, 107, 0));  // A6 Неон оранжевый
-        ColorState st = new ColorState(main);
-        st.addSelected(paletteService.resolve(252, 238, 10));                 // A1 Неон жёлтый
-        st.addSelected(paletteService.resolve(0, 240, 255));                  // A2 Кибер-циан
-        st.addSelected(paletteService.resolve(203, 17, 171));                 // B2 Маджента WB
+        ColorState st = defaultExampleState();
         ColorStateRepository repository = new JsonColorStateRepository(examplePath, paletteService);
         try {
             repository.save(st);
             out.println("Example written: " + repository.locationDescription()
-                    + " (main roles: 5, cycle: 3 colors, 44 windows)");
+                    + " (main roles: 5, cycle: " + st.getSelectedColors().size() + " colors, 44 windows)");
             return 0;
         } catch (StorageException ex) {
             err.println("Не удалось записать пример: " + ex.getMessage());
             return 1;
         }
+    }
+
+    private ColorState defaultExampleState() {
+        if (paletteService.defaultScheme() != null) {
+            return paletteService.defaultScheme().createState();
+        }
+        EnumMap<MainColorRole, AppColor> main = new EnumMap<>(MainColorRole.class);
+        main.put(MainColorRole.BACKLIGHT, paletteService.resolve(0, 240, 255));            // A2 Кибер-циан
+        main.put(MainColorRole.INFINITY, paletteService.resolve(0, 240, 255));             // A2 Кибер-циан
+        main.put(MainColorRole.CLOSED_DOUBLE_INTEGRAL, paletteService.resolve(0, 127, 255)); // C1 Лазурный
+        main.put(MainColorRole.LAPLACIAN, paletteService.resolve(126, 217, 87));           // D1 Весенняя зелень
+        main.put(MainColorRole.PARTIAL_DERIVATIVE, paletteService.resolve(255, 107, 0));   // A6 Неон оранжевый
+        ColorState st = new ColorState(main);
+        st.addSelected(paletteService.resolve(0, 240, 255));                  // A2 Кибер-циан
+        st.addSelected(paletteService.resolve(203, 17, 171));                 // B2 Маджента WB
+        st.addSelected(paletteService.resolve(252, 238, 10));                 // A1 Неон жёлтый
+        return st;
     }
 
     public static void printUsage(PrintStream out) {
@@ -107,8 +115,9 @@ public final class CliRunner {
         out.println("  java -jar color-picker.jar --theme <id>    тема интерфейса и 3D: wildberries (по умолчанию), dark");
         out.println("  java -jar color-picker.jar --theme=<id>    то же в форме --theme=id");
         out.println("  java -jar color-picker.jar --stand-poster <png> [--size ШxВ] [--colors colors.json] [--yaw град]");
-        out.println("      [--pitch град] [--roll град] [--zoom множитель] [--no-bloom] [--report файл]");
-        out.println("                                             кадр рендера подставки без GUI (по умолчанию --size 1210x250, pitch 15, zoom 1)");
+        out.println("      [--pitch град] [--roll град] [--zoom множитель] [--no-bloom] [--transparent] [--report файл]");
+        out.println("                                             кадр рендера подставки без GUI (по умолчанию --size 1210x250, pitch 15, zoom 1;");
+        out.println("                                             --transparent — ARGB с прозрачным фоном и без стола для иконок)");
         out.println("  java -jar color-picker.jar --spacemouse-probe [секунды]  перечислить HID и живые оси SpaceMouse без GUI");
         out.println("Переменная окружения COLOR_PICKER_OUT задаёт путь сохранения вместо --out.");
         out.println("По умолчанию: <рабочая папка запуска>/colors.json");

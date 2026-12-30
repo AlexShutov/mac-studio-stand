@@ -1,0 +1,55 @@
+{
+  "name": "icon",
+  "description": "Фабричная схема цветов приложения: роли и цикл выбранных цветов",
+  "main_colors": [
+    {
+      "role": "BACKLIGHT",
+      "role_name": "Нижняя подсветка",
+      "glyph": "↓",
+      "hex": "#00F0FF",
+      "rgb": [0, 240, 255]
+    },
+    {
+      "role": "INFINITY",
+      "role_name": "Бесконечность",
+      "glyph": "∞",
+      "hex": "#00F0FF",
+      "rgb": [0, 240, 255]
+    },
+    {
+      "role": "CLOSED_DOUBLE_INTEGRAL",
+      "role_name": "Замкнутый двойной интеграл",
+      "glyph": "∯",
+      "hex": "#007FFF",
+      "rgb": [0, 127, 255]
+    },
+    {
+      "role": "LAPLACIAN",
+      "role_name": "Лапласиан",
+      "glyph": "∇²",
+      "hex": "#7ED957",
+      "rgb": [126, 217, 87]
+    },
+    {
+      "role": "PARTIAL_DERIVATIVE",
+      "role_name": "Частная производная",
+      "glyph": "∂",
+      "hex": "#FF6B00",
+      "rgb": [255, 107, 0]
+    }
+  ],
+  "selected_colors": [
+    {
+      "hex": "#00F0FF",
+      "rgb": [0, 240, 255]
+    },
+    {
+      "hex": "#CB11AB",
+      "rgb": [203, 17, 171]
+    },
+    {
+      "hex": "#FCEE0A",
+      "rgb": [252, 238, 10]
+    }
+  ]
+}
