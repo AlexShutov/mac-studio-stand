@@ -296,3 +296,46 @@ PASS 109/109): `StandCamera.fixedScaleDistance(min,max,30,466,490,466)` равн
   (16..1024); GUI-смоук WB и dark — новая иконка в заголовке окна и в шапке (`BrandMark`), скриншоты
   `C:\Users\HOME_PC\AppData\Local\Temp\kilo\iconA\smoke\{wb_window,dark_window}.png`; ручной шаг macOS
   остаётся: `sh mac/make-icon.sh` (`iconutil -c icns`) и проверка Dock/диалогов на Apple Silicon.
+
+## 12. Две иконки и фабричные цвета из схемы (30.12.2026)
+
+Ветка `agent/2026-12-30-two-icons-defaults`; итог `SELF-TEST RESULT: PASS (120/120 tests)` (24 Domain,
+16 Data, 74 Presentation, 6 ArchitectureGuard), код 0.
+
+- **Новые проверки:**
+  - `DataSelfTest.testDefaultColorSchemeSource` — `assets/default_scheme.json` в jar разбирается в 5 ролей
+    и цикл; сырые HEX совпадают с приведёнными к палитре значениями `PaletteService.defaultScheme()`;
+    отсутствующий/чужой JSON-ресурс даёт `Optional.empty()`.
+  - `DomainSelfTest.testDefaultColorScheme` — схема содержит все 5 ролей, `PaletteService.defaultColor()`
+    равен роли `BACKLIGHT` схемы, `createState()` даёт роли/цикл/назначение 44 окон по циклу схемы; при
+    отсутствии ресурса схемы сохраняется legacy-резерв (роль A1 на все роли, пустой цикл) и миграция JSON
+    не меняется (старые тесты миграции зелёные).
+  - `PresentationSelfTest.testFreshDefaultsMatchIconScheme` — свежий `loadOrDefault()` без файла не пишет
+    `colors.json`, роли/цикл/окна совпадают со схемой, палитра рендера (`StandRenderViewState.palette`)
+    совпадает с ролями и циклом, подсветка пресета соответствует роли `BACKLIGHT`; `--transparent`
+    разбирается, постер по умолчанию непрозрачный.
+  - `testAppIconIcoAsset` — два мастера существуют и различаются (`pixelDiff > 30`); системный
+    `assets/app_icon_app.png` — ARGB 1024×1024, alpha=0 в углах и на кромках вне модели, центр 255,
+    >250k непрозрачных и >250k прозрачных пикселей, видны цвета схемы ∞/∯/окон; 7 кадров ICO попиксельно
+    равны `AppIconFactory.createSystemIcon(size)` и прозрачны; WB/dark PNG окна по-прежнему равны мастеру
+    «вид модели сбоку».
+  - `testSideViewIconMasterAndGenerators` — `createMasterIcon` (окно/шапка) остаётся видом сбоку,
+    `createSystemIcon` — прозрачный 3D-вид, отличный от окна; `createWindowIcons` равны мастеру сбоку.
+  - Тесты сознательно сверяют значения со схемой из ресурса (а не с зашитыми HEX), чтобы скилл
+    `colorpicker-default-colors` работал для любой выбранной схемы.
+- **Детерминированный инструмент/скрипт:** `tools/SetDefaultScheme.java` нормализует `colors.json` в
+  `assets/default_scheme.json`; `tools/apply-scheme.ps1` (Windows) и `tools/apply-scheme.sh` (macOS/Linux)
+  выполняют полный цикл (схема → сборка → оба мастера → ICO → проверка 10 PNG iconset → сборка → тесты).
+  Повторный прогон на эталонной схеме дал те же SHA256: `default_scheme.json 568C5A1B…`,
+  `app_icon_wb.png = app_icon.png CA707A66…`, `app_icon_app.png 136D8270…`, `app_icon.ico EE71F7BF…`.
+- **Проверки запуска (Windows):** `cmd /c build.bat` → Built; `--test` → PASS 120/120; постеры WB/dark
+  `Color check: 48/48 OK`, прозрачный системный кадр yaw35/pitch18 `Color check: 23/23 OK`; `RenderIcon`
+  на Windows выдал 10 PNG, попиксельно равных `createSystemIcon`; GUI-смоук WB/dark и свежий temp `--out`
+  — см. скриншоты `C:\Users\HOME_PC\AppData\Local\Temp\kilo\twoicons\smoke\*`; `windows\build-app.bat`
+  пересобран, иконка exe извлечена и проверена визуально (новый прозрачный 3D-мастер ∞/∯).
+- **Багхунт:** `docs/BUGS.md` раздел «Багхунтинг иконок и дефолтных цветов (30.12.2026)», BUG-I-06..10.
+- **Ручные пункты macOS (ожидают Apple Silicon):** `sh mac/make-icon.sh` и `sh mac/build-app.sh` —
+  скрипты проверяют свежесть jar относительно 3D-мастера, 10 PNG iconset, magic/размер `.icns`,
+  `CFBundleIconFile` и совпадение иконки в `Resources` с `build/AppIcon.icns`; запуск только
+  `open "mac/dist/Mac Studio Color Picker.app"` для системной иконки Dock/Finder; `run_colorPicker.sh`
+  показывает стандартную иконку Java.

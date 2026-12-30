@@ -44,15 +44,17 @@
 - **Аргументы CLI:**
   - `--test` (или `--selftest`) — автономные проверки логики без GUI (см. раздел 6);
   - `--theme <id>` или `--theme=<id>` — выбрать встроенную тему UI + 3D (`wildberries` по умолчанию, `dark` — прежняя схема 1:1; id из `assets/themes/catalog.txt`). Успешный выбор сохраняется в Preferences (`macstudio/colorpicker/theme`, ключ `themeId`) и запоминается при следующем запуске без флага; неизвестный id/битая тема → предупреждение и откат на `wildberries`/fallback без изменения сохранённого выбора; пустой или пропущенный id — ошибка CLI. Постеры берут тему из `--theme` или `wildberries` независимо от Preferences;
-  - `--example` — записать пример `colors.example.json` (5 основных цветов-ролей и 3 цвета цикла) в текущую папку;
+  - `--example` — записать пример `colors.example.json` (фабричная схема по умолчанию: 5 ролей и цикл выбранных цветов, совпадает с иконкой и `assets/default_scheme.json`) в текущую папку;
   - `--out <файл.json | папка>` — переопределить путь сохранения/загрузки;
   - `--stand-poster <png> [--size ШxВ] [--colors colors.json] [--yaw град] [--pitch град] [--roll град]
-    [--zoom множитель] [--no-bloom] [--report файл]` — кадр рендера подставки без GUI (по умолчанию
-    1210×250, четыре ракурса yaw 0/90/180/270, pitch 15°, roll 0, zoom 1; с `--report` — отчёт о цвете
+    [--zoom множитель] [--no-bloom] [--transparent] [--report файл]` — кадр рендера подставки без GUI
+    (по умолчанию 1210×250, четыре ракурса yaw 0/90/180/270, pitch 15°, roll 0, zoom 1; без `--colors`
+    палитра берётся из фабричной схемы `assets/default_scheme.json`; с `--report` — отчёт о цвете
     вырезов: `Color check: 48/48 OK`, допуск RGB ±6/255 по медиане внутренних пикселей (блок 3×3
     своего id), а для градиентов мутного стекла при насыщенном ярком слоте — ошибка тона ≤6° и
     яркость в ±25%; строка `White clip check` — нет белого клиппинга внутри окон/знаков; `--no-bloom`
-    отключает bloom для отладочной проверки неизменности графита);
+    отключает bloom для отладочной проверки неизменности графита; `--transparent` пишет ARGB-кадр
+    с прозрачным фоном и без синтетического стола — для системной 3D-иконки);
   - `--spacemouse-probe [секунды]` — перечислить HID-интерфейсы и живые оси SpaceMouse без GUI
     (по умолчанию 5 с; масштаб 350, знаки осей и биты кнопок на реальном ресивере);
   - `--help` — справка.
@@ -75,10 +77,15 @@ Maven Central в `~/.m2`, затем работает офлайн — подр�
 компоненты Java2D поверх `FlatPropertiesLaf`; 3D-токены идут в uniforms шейдеров через `SceneTheme`.
 Стартовый приоритет: `--theme` → сохранённый Preferences → `wildberries` → первая валидная тема →
 встроенный fallback. Смена темы в рантайме (`ThemeController.switchTheme`) обновляет UI, иконки
-всех окон и 3D без перезапуска; иконка окна — один растровый мастер «вид модели сбоку» из ресурса
-темы `MacStudio.iconResource` (`/assets/app_icon_wb.png` для WB и тот же рисунок в `/assets/app_icon.png`
-для dark), при отсутствии/ошибке ресурса рисуется векторный fallback — упрощённый силуэт подставки
-сбоку из текущих токенов; `BrandMark` и окна обновляют её вместе с темой.
+всех окон и 3D без перезапуска; иконка окна, диалогов и шапки — растровый мастер «вид модели сбоку»
+из ресурса темы `MacStudio.iconResource` (`/assets/app_icon_wb.png` для WB и тот же рисунок в
+`/assets/app_icon.png` для dark), при отсутствии/ошибке ресурса рисуется векторный fallback —
+упрощённый силуэт подставки сбоку из текущих токенов; `BrandMark` и окна обновляют её вместе с темой.
+Системная/упаковочная иконка приложения (Windows ICO, macOS ICNS, app-image) — отдельный прозрачный
+3D-мастер со стороны угла со знаками ∞ и ∯ `/assets/app_icon_app.png` (`AppIconFactory.createSystemIcon`);
+на macOS системную иконку в Dock/Finder даёт только запуск собранного бандла `.app` через
+`open "mac/dist/Mac Studio Color Picker.app"`, а не `run_colorPicker.sh`/`java -jar` (у последних
+стандартная иконка Java).
 Подробности формата, таблицы токенов и инструкция «Как добавить тему» — в разделе 11.
 
 ### Визуализация подставки — левая половина окна (вкладок нет)
@@ -673,6 +680,17 @@ color_index_in_cycle = (N − 1) mod M   (индексация с 0)
 статусной строке и используется цвет по умолчанию; отсутствующие/некорректные поля заменяются
 значениями по умолчанию, дубли в `selected_colors` отбрасываются, значения RGB обрезаются в 0..255.
 
+**Фабричная схема по умолчанию** (свежий запуск без `colors.json`) — единый источник
+`assets/default_scheme.json` (`DefaultColorScheme`, порт `DefaultColorSchemeSource`, адаптер
+`JsonDefaultColorSchemeSource`), читаемый `PaletteService.defaultScheme()` и
+`ColorSelectionService.loadOrDefault()`. Она совпадает с цветами иконки: ↓ `#00F0FF` (A2), ∞ `#00F0FF`
+(A2), ∯ `#007FFF` (C1), ∇² `#7ED957` (D1), ∂ `#FF6B00` (A6); цикл окон A2 `#00F0FF` → B2 `#CB11AB`
+→ A1 `#FCEE0A`. Тот же источник использует постер по умолчанию и пример `--example`; при отсутствии
+ресурса схемы сохраняется совместимый резерв — первый пресет A1 и пустой список. Сменить фабричную
+схему и перегенерировать обе иконки из выбранного `colors.json` помогает навык
+`.kilo/skills/colorpicker-default-colors/SKILL.md` (инструмент `tools/SetDefaultScheme.java`, скрипты
+`tools/apply-scheme.ps1|.sh`).
+
 ---
 
 ## 5. Структура папки `colorPicker`
@@ -689,18 +707,23 @@ colorPicker\
   .mvn\wrapper\maven-wrapper.properties  закреплённый distributionUrl Maven 3.9.16
   preview.png                 скриншот реального окна 1480×956 логических px (PNG 2220×1434 при 150%):
                               5 основных цветов-ролей wide (2 колонки × 3 ряда) и цикл из 3 цветов из --example
-  colors.example.json         пример формата (5 разных основных ролей: B2/A2/C1/D1/A6, цикл A1 → A2 → B2, palette: []), НЕ colors.json
+  colors.example.json         пример формата = фабричная схема с иконки (роли ↓/∞/∯/∇²/∂: A2/A2/C1/D1/A6, цикл A2 → B2 → A1), НЕ colors.json
   colors.json                 пользовательское состояние (не перезаписывается тестами)
   assets\themes\catalog.txt   список id встроенных тем (строки; пустые и # игнорируются)
   assets\themes\wildberries.properties  тема по умолчанию (UI-токены, 3D-токены, iconResource WB)
   assets\themes\dark.properties         прежняя тёмная схема 1:1
-  assets\app_icon.png         растровая иконка «вид модели сбоку» (тот же рисунок для темы dark)
-  assets\app_icon_wb.png      растровая иконка «вид модели сбоку» (мастер, 1024×1024, тема wildberries)
-  assets\app_icon.ico         многоразмерный Windows-иконка из того же мастера (7 кадров 16..256)
-Мастер иконки: кадр постера 1024×1024 (`--stand-poster ... --size 1024x1024 --yaw 0 --pitch 7 --zoom 0.55
---theme wildberries`) → `tools/RenderIconMaster.java` (скругление углов 0.22, прозрачные углы) →
-`assets/app_icon_wb.png` и копия `assets/app_icon.png`; `tools/RenderIconIco.java` → `assets/app_icon.ico`;
-`mac/tools/RenderIcon.java` → 10 PNG iconset для `iconutil`.
+  assets\default_scheme.json  фабричная схема цветов по умолчанию (5 ролей + цикл выбранных цветов)
+  assets\app_icon.png         растровая иконка окна/шапки «вид модели сбоку» (тот же рисунок для темы dark)
+  assets\app_icon_wb.png      растровая иконка окна/шапки «вид модели сбоку» (мастер, 1024×1024, тема wildberries)
+  assets\app_icon_app.png     системная 3D-иконка: прозрачный ARGB 1024×1024, угол со знаками ∞ и ∯
+  assets\app_icon.ico         многоразмерный Windows-иконка из системного 3D-мастера (7 кадров 16..256)
+Мастера иконок: вид сбоку — кадр постера 1024×1024 (`--stand-poster ... --size 1024x1024 --yaw 0 --pitch 7
+--zoom 0.55 --theme wildberries`) → `tools/RenderIconMaster.java` (скругление углов 0.22, прозрачные углы)
+→ `assets/app_icon_wb.png` и копия `assets/app_icon.png`; системная 3D-иконка — кадр постера с прозрачным
+фоном (`--size 1024x1024 --yaw 35 --pitch 18 --zoom 0.58 --theme wildberries --transparent`) →
+`assets/app_icon_app.png`; `tools/RenderIconIco.java` → `assets/app_icon.ico`; `mac/tools/RenderIcon.java`
+→ 10 PNG iconset для `iconutil`. Обе иконки генерируются из одной схемы цветов скриптом
+`tools/apply-scheme.ps1|.sh` (навык `colorpicker-default-colors`).
   README.md                   этот файл (доменные правила, UI, формат)
   AGENTS.md                   домен-независимые правила для агентов (слои, SOLID, тесты, сборка)
   ARCHITECTURE.md             архитектура слоёв, порты/адаптеры, схема зависимостей
@@ -1173,7 +1196,7 @@ cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио под�
 multi-release классы FlatLaf (`META-INF/versions/**`). Подробности, правила фильтров Shade и замеры —
 в [`BUILD.md`](BUILD.md).
 
-После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (115/115 tests)`).
+После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (120/120 tests)`).
 
 ## 9. Примечания
 

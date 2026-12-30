@@ -82,10 +82,11 @@
 детерминирована по геометрии. Ассет упаковывается в fat-jar (папка `assets/`), при запуске читается
 из classpath как `/assets/stand.bin`; при отсутствии ассета панель показывает заглушку.
 
-Ресурсы тем и иконок (`assets/themes/catalog.txt`, `assets/themes/wildberries.properties`,
-`assets/themes/dark.properties`, `assets/app_icon.png`, `assets/app_icon_wb.png`,
-`assets/app_icon.ico`) лежат в папке `assets/` и копируются в fat-jar ресурсами `pom.xml`
-(изменений сборки не требуется). Проверка состава: `unzip -l color-picker.jar | grep -E "assets/(themes|app_icon)"`.
+Ресурсы тем, схемы и иконок (`assets/themes/catalog.txt`, `assets/themes/wildberries.properties`,
+`assets/themes/dark.properties`, `assets/default_scheme.json`, `assets/app_icon.png`,
+`assets/app_icon_wb.png`, `assets/app_icon_app.png`, `assets/app_icon.ico`) лежат в папке `assets/`
+и копируются в fat-jar ресурсами `pom.xml` (изменений сборки не требуется). Проверка состава:
+`unzip -l color-picker.jar | grep -E "assets/(themes|app_icon|default_scheme)"`.
 Свойства темы читаются из classpath (`ClassLoader`), при отсутствии каталога тем приложение
 работает на встроенном WB-fallback (`UiTheme.applyFallback()`).
 
@@ -191,26 +192,35 @@ sh mac/build-app.sh
 Скрипт требует macOS и arm64, находит JDK (`JDK_HOME`, `JAVA_HOME`, `/usr/libexec/java_home -v 21`,
 затем 17), проверяет `os.arch = aarch64`, вызывает `build.sh` (тот через `./mvnw` собирает
 `color-picker.jar`), собирает иконку через `mac/make-icon.sh` + `mac/tools/RenderIcon.java`
-(10 PNG 16..1024 из мастера «вид модели сбоку» `assets/app_icon_wb.png` через `AppIconFactory.createMasterIcon`,
-скруглённые прозрачные углы; запасной вариант — новый векторный силуэт из токенов, если ассет недоступен;
-`iconutil -c icns` → `mac/build/AppIcon.icns`), затем `jpackage` в режиме `app-image`
-кладёт `mac/dist/Mac Studio Color Picker.app`. Состав `mac/`: `build-app.sh`, `make-icon.sh`,
-`tools/RenderIcon.java`, а также создаваемые `build/` и `dist/`. jpackage сам делает ad-hoc подпись;
-для JDK major ≥ 24 скрипт добавляет `--java-options=--enable-native-access=ALL-UNNAMED`.
-Фактический прогон `sh mac/build-app.sh` на этой машине — код 0 (проверки ниже пройдены).
+(10 PNG 16..1024 из прозрачного системного 3D-мастера со стороны угла ∞/∯ `assets/app_icon_app.png`
+через `AppIconFactory.createSystemIcon`/`scaleMaster`; `iconutil -c icns` → `mac/build/AppIcon.icns`),
+затем `jpackage` в режиме `app-image` кладёт `mac/dist/Mac Studio Color Picker.app`. Состав `mac/`:
+`build-app.sh`, `make-icon.sh`, `tools/RenderIcon.java`, а также создаваемые `build/` и `dist/`.
+jpackage сам делает ad-hoc подпись; для JDK major ≥ 24 скрипт добавляет
+`--java-options=--enable-native-access=ALL-UNNAMED`. Фактический прогон `sh mac/build-app.sh` на этой
+машине — код 0 (проверки ниже пройдены; с 30.12.2026 добавлена проверка иконки бандла).
 
 Проверки в конце `build-app.sh` (скрипт проходит целиком, код 0):
 - `codesign --verify --deep --strict` — код 0;
 - `plutil -p Info.plist`: `CFBundleIdentifier = ru.macstudio.colorpicker`,
-  `LSApplicationCategoryType = public.app-category.utilities`,
-  `NSHighResolutionCapable` = `"true"` (строка — так выводит `plutil`), `LSMinimumSystemVersion = 10.11`;
+  `LSApplicationCategoryType = public.app-category.utilities`, `NSHighResolutionCapable` = `"true"`
+  (строка — так выводит `plutil`), `LSMinimumSystemVersion = 10.11`;
+- `Info.plist` содержит `CFBundleIconFile`, файл `Contents/Resources/<имя>.icns` существует, начинается
+  с magic `icns` (`69 63 6e 73`) и байт-в-байт равен `mac/build/AppIcon.icns` (свежая иконка из
+  системного 3D-мастера, а не старая/чужая);
 - `Contents/app/Mac Studio Color Picker.cfg` содержит `java-options=-Dcolorpicker.app=true`.
+- `mac/make-icon.sh` сам проверяет: jar не устарел относительно `assets/app_icon_app.png` (ресурс в jar
+  совпадает с файлом), все 10 PNG iconset на месте и с PNG-magic, итоговый `.icns` непустой с magic
+  `icns` и размером ≥ 4096 байт, печатает SHA256.
 
 Запуск:
-- из `.app`: `open "mac/dist/Mac Studio Color Picker.app"` или напрямую
-  `"mac/dist/Mac Studio Color Picker.app/Contents/MacOS/Mac Studio Color Picker"`;
+- из `.app`: `open "mac/dist/Mac Studio Color Picker.app"` — именно этот запуск даёт системную иконку
+  приложения в Dock/Finder и диалогах (новый прозрачный 3D-мастер ∞/∯); прямой запуск бинарника
+  `"mac/dist/Mac Studio Color Picker.app/Contents/MacOS/Mac Studio Color Picker"` тоже идёт из бандла;
 - из `run_colorPicker.sh`: ищет `./mac/runtime/bin/java`, затем `./runtime/bin/java` (затем
-  `./runtime/bin/java.exe` и системную Java).
+  `./runtime/bin/java.exe` и системную Java). Это запуск `java -jar` вне бандла: окно и шапка получат
+  иконку «вид сбоку» из ресурса, но Dock покажет стандартную иконку Java — проверяйте системную
+  иконку только через `open ...app`.
 
 Gatekeeper macOS 15: при отказе запустить ad-hoc приложение — «System Settings → Open Anyway»
 либо снять карантин: `xattr -dr com.apple.quarantine "mac/dist/Mac Studio Color Picker.app"`.
@@ -274,17 +284,38 @@ cmd /c build.bat
 
 ## Windows-доработка 29.12.2026: иконка и app-image
 
-- Мастер «вид модели сбоку»: кадр постера 1024×1024 (`--stand-poster ... --size 1024x1024 --yaw 0
+- Мастер окна/шапки «вид модели сбоку»: кадр постера 1024×1024 (`--stand-poster ... --size 1024x1024 --yaw 0
   --pitch 7 --zoom 0.55 --theme wildberries`) → `tools/RenderIconMaster.java <poster.png> assets\app_icon_wb.png`
   (скругление углов 0.22, прозрачные углы; копия в `assets\app_icon.png`).
-- Генератор многоразмерного ICO из того же растрового мастера (`AppIconFactory.createMasterIcon(size)`),
+- Системный 3D-мастер (с 30.12.2026): прозрачный ARGB-кадр постера 1024×1024
+  (`--stand-poster assets\app_icon_app.png --size 1024x1024 --yaw 35 --pitch 18 --zoom 0.58 --theme wildberries --transparent`,
+  без стола и фона; вид со стороны угла с ∞ и ∯) — им пользуются Windows ICO, macOS ICNS и app-image.
+- Генератор многоразмерного ICO из системного 3D-мастера (`AppIconFactory.createSystemIcon(size)`/`scaleMaster`),
   что и macOS `RenderIcon`:
   `runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -cp color-picker.jar tools\RenderIconIco.java assets\app_icon.ico`
-  (7 кадров 16,24,32,48,64,128 BMP DIB + 256 PNG; кадры попиксельно равны мастеру).
+  (или с явным мастером: `... RenderIconIco.java assets\app_icon.ico assets\app_icon_app.png`)
+  (7 кадров 16,24,32,48,64,128 BMP DIB + 256 PNG; кадры попиксельно равны системному мастеру, прозрачные).
 - `windows\build-app.bat` пересобирает jar, перегенерирует ICO и собирает исполняемое приложение
   ``windows\dist\Mac Studio Color Picker\Mac Studio Color Picker.exe`` через
   `jpackage --type app-image --icon assets\app_icon.ico --main-class ru.macstudio.colorpicker.ColorPickerApp`
   (без `--win-console`; модули java.base/java.desktop/java.prefs/java.logging/jdk.unsupported).
 - `windows\build-dist.bat` копирует jar/runtime/ICO и вызывает `build-app.bat`; `run_colorPicker.bat --test`
   остаётся прежним (`.\runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -jar color-picker.jar --test`
-  → `SELF-TEST RESULT: PASS (115/115 tests)`).
+  → `SELF-TEST RESULT: PASS (120/120 tests)`).
+
+## Две иконки и фабричные цвета из выбранной схемы (30.12.2026)
+
+Единый источник фабричных цветов — `assets/default_scheme.json` (роли ↓∞∯∇²∂ и цикл выбранных цветов;
+совпадает с цветами иконок). Смена схемы из сохранённого приложением `colors.json` и перегенерация всех
+иконок одним проходом (детерминированно, с проверкой `--test`):
+
+```text
+Windows: powershell -ExecutionPolicy Bypass -File tools\apply-scheme.ps1 -ColorsJson "<colors.json>" -Name "<имя>"
+macOS:   sh tools/apply-scheme.sh "$HOME/Library/Application Support/Mac Studio Color Picker/colors.json" "<имя>"
+```
+
+Подробности и ручной эквивалент (SetDefaultScheme → кадры/мастера → ICO → iconset → сборка → тесты) —
+навык `.kilo/skills/colorpicker-default-colors/SKILL.md`. На macOS после смены схемы выполните
+`sh mac/make-icon.sh` (или `sh mac/build-app.sh` — он сам пересоберёт jar, `.icns`, бандл и проверит
+иконку в `Info.plist`/`Resources`), затем запуск для системной иконки — только
+`open "mac/dist/Mac Studio Color Picker.app"`.
