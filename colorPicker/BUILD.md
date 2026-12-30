@@ -191,8 +191,8 @@ sh mac/build-app.sh
 Скрипт требует macOS и arm64, находит JDK (`JDK_HOME`, `JAVA_HOME`, `/usr/libexec/java_home -v 21`,
 затем 17), проверяет `os.arch = aarch64`, вызывает `build.sh` (тот через `./mvnw` собирает
 `color-picker.jar`), собирает иконку через `mac/make-icon.sh` + `mac/tools/RenderIcon.java`
-(10 PNG 16..1024 из `assets/app_icon.png` — студия с нижней подсветкой без фона, прозрачные поля
-100 px по сетке macOS; запасной вариант — векторный градиент, если ассет недоступен;
+(10 PNG 16..1024 из мастера «вид модели сбоку» `assets/app_icon_wb.png` через `AppIconFactory.createMasterIcon`,
+скруглённые прозрачные углы; запасной вариант — новый векторный силуэт из токенов, если ассет недоступен;
 `iconutil -c icns` → `mac/build/AppIcon.icns`), затем `jpackage` в режиме `app-image`
 кладёт `mac/dist/Mac Studio Color Picker.app`. Состав `mac/`: `build-app.sh`, `make-icon.sh`,
 `tools/RenderIcon.java`, а также создаваемые `build/` и `dist/`. jpackage сам делает ad-hoc подпись;
@@ -274,9 +274,13 @@ cmd /c build.bat
 
 ## Windows-доработка 29.12.2026: иконка и app-image
 
-- Генератор многоразмерного ICO из того же WB-источника, что и macOS `RenderIcon`:
+- Мастер «вид модели сбоку»: кадр постера 1024×1024 (`--stand-poster ... --size 1024x1024 --yaw 0
+  --pitch 7 --zoom 0.55 --theme wildberries`) → `tools/RenderIconMaster.java <poster.png> assets\app_icon_wb.png`
+  (скругление углов 0.22, прозрачные углы; копия в `assets\app_icon.png`).
+- Генератор многоразмерного ICO из того же растрового мастера (`AppIconFactory.createMasterIcon(size)`),
+  что и macOS `RenderIcon`:
   `runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -cp color-picker.jar tools\RenderIconIco.java assets\app_icon.ico`
-  (7 кадров 16,24,32,48,64,128 BMP DIB + 256 PNG).
+  (7 кадров 16,24,32,48,64,128 BMP DIB + 256 PNG; кадры попиксельно равны мастеру).
 - `windows\build-app.bat` пересобирает jar, перегенерирует ICO и собирает исполняемое приложение
   ``windows\dist\Mac Studio Color Picker\Mac Studio Color Picker.exe`` через
   `jpackage --type app-image --icon assets\app_icon.ico --main-class ru.macstudio.colorpicker.ColorPickerApp`
