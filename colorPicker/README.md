@@ -125,13 +125,16 @@ colorPicker (окна — циклом, знаки — ролями), вырез
 - **Главное окно:** `domain.model.WindowBounds` + `DockStateRepository.loadWindowBounds()` /
   `saveWindowBounds(...)` в `PreferencesDockStateRepository` (ключи `mainWindowPresent`,
   `mainWindowX/Y/Width/Height`). `java.util.prefs.Preferences` — системное хранилище (macOS plist,
-  Windows реестр), самодельных файлов нет. Сохранение при перемещении/изменении размера (debounce
-  350 мс) и в `windowClosed`; идентификатор экрана — `screenId` там же. При старте границы
-  валидируются `ColorPickerFrame.restoreBoundsOnScreen(...)` (не меньше контентного минимума,
-  прижатие к экрану; отсутствующий экран → главный/по умолчанию), без сохранённых —
-  `contentBoundsOnScreen(...)` центрирует окно по рабочей области
-  `GraphicsConfiguration`/`Toolkit.getScreenInsets`; для HiDPI вне macOS логические границы экрана
-  получаются делением на `getDefaultTransform()`.
+  Windows реестр), самодельных файлов нет. Границы ведёт `WindowBoundsHost` (сохранение при
+  перемещении/изменении размера debounce 350 мс и в `windowClosed`, стартовый экран по `screenId`,
+  запоминание docked-границ при отстыковке, планы `planStartup/planDocked/planCompact`), чистую
+  политику — `WindowBoundsController` (`startupBounds`, `dockedBounds`, `compactBounds`,
+  `contentBoundsOnScreen` центрирует по рабочей области `GraphicsConfiguration`/
+  `Toolkit.getScreenInsets`, `restoreBoundsOnScreen` прижимает к экрану и контентному минимуму,
+  отсутствующий экран → главный/по умолчанию, `screenIndex`). `GraphicsConfiguration.getBounds()`
+  уже логический (Windows 150%: 2560×1440 при физических 3840×2160), `getDefaultTransform()` только
+  переводит в физические пиксели — деление на масштаб запрещено (BUG-F-01, иначе экран считался
+  1707×960 и сохранённый Y прижимался к 0).
 - **Отдельное окно визуализации:** `DockState` (`docked`, `x`, `y`, `width`, `height`) в том же
   Preferences-узле; сохраняется при пристыковке/закрытии приложения (`StandDockHost.persist`),
   восстанавливается при отстыковке с проверкой попадания на подключённые экраны.
@@ -764,10 +767,18 @@ colorPicker\
     presentation\             Swing/Java2D; не импортирует data.*
       controller\ ColorPickerController, ColorPickerViewModel, StatusMessage, ColorInputParser,
                   RussianPlural, ThemeController (приоритет старта/переключение/откат/предупреждения,
-                  без консоли и static mutable), ColorPickerLayoutState (без Swing)
-      view\ ColorPickerView, ColorPickerFrame (контентный старт/минимум, только рост; правые таблицы
-            без JScrollPane (включая палитру), зазоры таблиц 4, границы главного окна в Preferences
-            `WindowBounds`, экран `screenId`),
+                  без консоли и static mutable), ColorPickerLayoutState (без Swing),
+                  WindowBoundsController (чистая политика границ окна: старт/восстановление/прижатие,
+                  планы dock/compact, минимум, выбор экрана; без Swing/таймеров)
+      view\ ColorPickerView, ColorPickerFrame (тонкое окно: жизненный цикл JFrame, корень/holder,
+            подписка темы, оконные события, минимум/декор; раскладка/карточки/границы делегированы),
+            WindowShell (контракт окна для хостов/оркестратора; реализуется кадром),
+            WindowLayoutOrchestrator (дерево docked/compact, адаптивность, окна карточек/active кнопок,
+            минимум/рост окна, шапка, фоны темы), ColorTablesHost (правая колонка: карточки + плашка +
+            ColorTablesOrchestrator, render/замеры/setButtonActive), CardWindowsHost (три окна карточек:
+            создание/toggle/closeRequested-путь/closeUnavailable/sync/тема/иконки/dispose),
+            WindowBoundsHost (экран, debounce 350 мс, сохранение/восстановление WindowBounds, планы
+            dock/compact через WindowBoundsController),
             HeaderPanel, BrandMark,
             AppIconFactory, ColorPickerCard (WEST hex 300×204 + CENTER компактный пикер 166/SV 150 +
             EAST поля через контракт ColorPicker; подзаголовок с ролью при правке MAIN/NONE),
@@ -1200,7 +1211,7 @@ cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио под�
 multi-release классы FlatLaf (`META-INF/versions/**`). Подробности, правила фильтров Shade и замеры —
 в [`BUILD.md`](BUILD.md).
 
-После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (129/129 tests)`).
+После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (134/134 tests)`).
 
 ## 9. Примечания
 
@@ -1236,7 +1247,7 @@ multi-release классы FlatLaf (`META-INF/versions/**`). Подробнос�
   сохранён без изменений. Пикеры не хранят независимого «истинного» состояния: `showColor(HsvColor)`
   только отображает переданный снимок, события пользователя идут через `ColorPicker.Listener`.
 - Карточка «Назначение цветов окнам 1–44» (`presentation.view.AssignmentCard`) видима
-  (`SHOW_ASSIGNMENT = true` в `ColorPickerFrame`) и обновляется из view-model при каждом изменении;
+  (`SHOW_ASSIGNMENT = true` в `ColorTablesHost`, дубликат окна создаёт `CardWindowsHost`) и обновляется из view-model при каждом изменении;
   назначение в JSON пересчитывается синхронно.
 - Приложение не меняет ничего вне папки `colorPicker` (кроме файла сохранения, если путь
   `--out`/`COLOR_PICKER_OUT` указан наружу).
@@ -1271,7 +1282,7 @@ MIN_HEIGHT`, минимум отдельного окна визуализаци
 обрезается (боковые точки вне кадра), на узком 490×900 связывают бока кольца, на остальных кадрах — низ
 полутени. Перспектива изотропна по X/Y, `viewProj` для ID-кликов тот же, постеры сохраняют прежнюю
 подгонку по аспекту кадра. Проверки: `--test` →
-`SELF-TEST RESULT: PASS (129/129 tests)` (блок A + темы блока B + выделение/крупный план + этап B);
+`SELF-TEST RESULT: PASS (134/134 tests)` (блок A + темы блока B + выделение/крупный план + этапы B/C/D);
 GUI-пункты — в `tools/mac_check.md`.
 
 ### Вертикальное сжатие этапа B (30.12.2026)
@@ -1288,15 +1299,55 @@ GUI-пункты — в `tools/mac_check.md`.
 `AdaptiveColumnPanel` с собственным `AdaptiveColumnLayout` (порядок/приоритеты/пороги в оркестраторе
 и политике `ColorPickerLayoutState`), правая колонка — `ColorTablesOrchestrator` (режимы «Цвет»
 FULL/NO_DETAILS/HEX_ONLY, узкий заголовок списка <430, видимость карточек, детали и метрики плашки
-фолбэка); `ColorPickerFrame.updateResponsiveLayout` оставляет оконные колбэки/минимум/размер.
+фолбэка); оконные колбэки/минимум/размер ведёт `WindowLayoutOrchestrator` (этапы C/D ниже).
 Шапка и внутренняя раскладка плашки фолбэка переведены на MigLayout (динамические ограничения и
 revalidate), общая стратегия замера высот — `PreferredHeightStrategy`, `ColorTablesPanel.measureHeights`
 работает по протоколу без instanceof по типам карточек. Политика учитывает высоту шапки: при
 COLLAPSED docked минимум = `status+18+max(floorH,466)` (малые карточки 514 вместо 592; реальный
-floorH=701 → 749 доминирует). Проверки: `--test` → PASS 129/129; Windows GUI-смоук со скриншотами
+floorH=701 → 749 доминирует). Проверки этапа B: `--test` → PASS 129/129; Windows GUI-смоук со скриншотами
 в `%TEMP%\kilo\stageb_gui2\` (полный/запас/порог/без подзаголовка/шапка исчезла/масштаб/минимум/
 восстановление/узкое окно) и ручные пункты macOS — в `tools/mac_check.md`; багхунт — `docs/BUGS.md`
 раздел «Багхунтинг адаптивного сжатия по вертикали (30.12.2026)».
+
+### Декомпозиция окна этапов C/D и окна карточек (30.12.2026)
+
+`ColorPickerFrame` сокращён с 868 до 255 строк (<400) и остался тонким окном: `JFrame`-жизненный цикл,
+корень/holder, порядок связывания хостов/оркестраторов, подписка на тему и `applyThemeAndRefresh`,
+оконные события (opened/closed/iconified/deiconified, сохранение границ при закрытии), resize/move-
+колбэки, минимум окна (`WindowsResizeGuard` + декорации), `render`/`showStatus`/`beep`. Новые роли
+(один public-класс на файл, конструкторная инъекция, без `*Helper/*Utils/*Manager`):
+- `WindowLayoutOrchestrator` — владеет панелями дерева и шапкой, строит docked/compact-дерево,
+  применяет политику правой колонки, закрывает недоступные окна карточек, обновляет active кнопок
+  плашки, хранит `detailsRequested`, запрашивает минимум/размер и растит окно при росте контента,
+  обрабатывает resize/dock/render/setVisible и сброс фонов темы;
+- `ColorTablesHost` — правая колонка (карточки, плашка, `ColorTablesOrchestrator`): рендер снимка,
+  замеры высоты/ширины, применение политики, активность кнопок;
+- `CardWindowsHost` — три независимых окна карточек (`CardWindowHost`): создание дубликатов,
+  show/toggle/`closeUnavailable`/`sync`/`applyThemeAndRefresh` (дерево UI и иконки окон)/`dispose`,
+  колбэки открытия наружу, опциональный вариант без назначения; `CardWindowHost` и `StandDockHost`
+  сохранены как отдельные окна;
+- `WindowBoundsHost` — выбор стартового экрана и запись `screenId`, debounce-таймер 350 мс,
+  `saveNow`/`stopDebounce`, запоминание docked-границ и планы `planStartup`/`planDocked`/`planCompact`,
+  логические границы экрана без двойного масштаба (`GraphicsConfiguration.getBounds()` уже логический,
+  BUG-F-01: ранее деление на `getDefaultTransform()` давало экран 1707×960 на Windows 150% и
+  прижимало сохранённый Y к 0);
+- `WindowBoundsController` (controller, без Swing/таймеров) — чистая математика старта/восстановления/
+  прижатия к экрану и минимуму, dock/compact-планы, выбор экрана;
+- `WindowShell` — контракт окна (границы/размер/конфигурация экрана), реализуется кадром и позволяет
+  headless-тесты без `JFrame`.
+Поток: `render(vm)` → `ColorTablesHost.render` → `StandDockHost.update` → `CardWindowsHost.sync` →
+статус → `WindowLayoutOrchestrator.onContentRendered`; dock change → `WindowLayoutOrchestrator.onDockChanged`
+→ `WindowBoundsHost.planDocked/planCompact` → `window.setBounds`; окна карточек → колбэки →
+`WindowLayoutOrchestrator.onDetailsWindowChanged/onCardWindowChanged`. Паттерны: Facade/Composite,
+Mediator/оркестратор, Adapter (порт окна), Strategy (политика границ), Observer, DI. Проверки:
+`cmd /c build.bat` → Built; `--test` → `SELF-TEST RESULT: PASS (134/134 tests)` (24 Domain, 16 Data,
+88 Presentation, 6 ArchitectureGuard); новые тесты `CardWindowsHost`, `WindowBoundsController`,
+`WindowBoundsHost` (включая HiDPI), `WindowLayoutOrchestrator`; GUI-смоук Windows со скриншотами
+`%TEMP%\kilo\stagec_gui\` (dock/undock/возврат, компакт 700/430, вертикальный порядок сжатия и роста,
+пороги 1316/886, три окна карточек и синхронизация/подсветка в обе стороны, WB/dark, bounds
+save/restore после рестарта с debounce, Alt+Tab, кнопки управления); багхунт — `docs/BUGS.md` раздел
+«Багхунтинг декомпозиции окна (30.12.2026)», `BUG-F-01..02`; ручные пункты Apple Silicon —
+`tools/mac_check.md` раздел «Этап C/D (30.12.2026)». Compose не входил; новых зависимостей нет.
 
 ---
 
