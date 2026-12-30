@@ -135,12 +135,14 @@ public final class ColorPickerLayoutState {
         Widths widths = widths(in.docked(), in.contentW());
         int tablesWidth = widths.tablesWidth();
         Mode mode = modeForTablesWidth(tablesWidth);
+        // Эффективная высота шапки по её вертикальному состоянию: FULL 78, NO_SUBTITLE динамическая, COLLAPSED 0.
+        int headerH = Math.max(0, Math.min(HEADER_FULL_HEIGHT, in.headerH()));
         int cards = 3 + (in.allowAssignment() ? 1 : 0);
         int fullH = in.colorH() + in.selectedH() + in.paletteH()
                 + (in.allowAssignment() ? in.assignmentH() : 0) + TABLES_GAP * (cards - 1);
         int availableH = (in.docked()
                 ? in.contentH() - in.statusH()
-                : in.contentH() - in.statusH() - in.headerH()) - VERTICAL_INSET;
+                : in.contentH() - in.statusH() - headerH) - VERTICAL_INSET;
         boolean heightFallback = availableH < fullH;
         boolean fallback = tablesWidth < TABLES_FULL_WIDTH || heightFallback;
         boolean detailsOpen = in.detailsRequested() && fallback && mode != Mode.FULL;
@@ -170,14 +172,14 @@ public final class ColorPickerLayoutState {
         }
 
         int requiredContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(visibleH, in.headerH() + VIEW_MIN_HEIGHT)
-                : in.headerH() + VERTICAL_INSET + visibleH + in.statusH();
+                ? in.statusH() + VERTICAL_INSET + Math.max(visibleH, headerH + VIEW_MIN_HEIGHT)
+                : headerH + VERTICAL_INSET + visibleH + in.statusH();
         int requiredFullContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(fullH, in.headerH() + VIEW_MIN_HEIGHT)
-                : in.headerH() + VERTICAL_INSET + fullH + in.statusH();
+                ? in.statusH() + VERTICAL_INSET + Math.max(fullH, headerH + VIEW_MIN_HEIGHT)
+                : headerH + VERTICAL_INSET + fullH + in.statusH();
         int minContentH = in.docked()
-                ? in.statusH() + VERTICAL_INSET + Math.max(floorH, in.headerH() + VIEW_MIN_HEIGHT)
-                : in.headerH() + VERTICAL_INSET + floorH + in.statusH();
+                ? in.statusH() + VERTICAL_INSET + Math.max(floorH, headerH + VIEW_MIN_HEIGHT)
+                : headerH + VERTICAL_INSET + floorH + in.statusH();
         int minContentW = in.docked() ? DOCKED_MIN_WIDTH : COMPACT_MIN_WIDTH;
 
         boolean showColor = !detailsOpen;
