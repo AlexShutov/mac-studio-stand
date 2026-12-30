@@ -197,6 +197,10 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testAdaptiveColumnOrchestratorFake);
         test("adaptive column: horizontal policy thresholds 720/450/260 applied by orchestrator, doLayout has no side effects",
                 this::testAdaptiveColumnHeaderHorizontalPolicy);
+        test("layout state: collapsed header (0) reduces docked minimum to status+18+max(floorH,466), real floorH 701 dominates",
+                this::testLayoutStateCollapsedHeader);
+        test("adaptive column real: StandRenderPanel reserve first, header subtitle/collapse before model scaling, restore",
+                this::testAdaptiveColumnRealStandOrder);
         test("stand pose: 360° orbit through pole, orthonormal basis, yawWorld after roll, zoom/pan/reset", this::testStandOrbitPose);
         test("stand view state: palette, click targets incl. fallback and glow/slit -> MAIN BACKLIGHT, describe", this::testStandViewState);
         test("stand sign hit area: nearby sign within radius including glyph holes/around, windows/center sign priority", this::testStandSignHitArea);
@@ -1258,6 +1262,152 @@ public final class PresentationSelfTest extends TestSuite {
         eq(2, noAssign.buttons().count(), "no assignment -> 2 buttons");
         eq(272 + 208 + 188 + 4 * 2, ColorPickerLayoutState.solve(input(true, 1634, 1200, false)).fullH(),
                 "SHOW_ASSIGNMENT=false fullH uses 3 cards");
+    }
+
+    private void testLayoutStateCollapsedHeader() {
+        ColorPickerLayoutState.Result tinyFull = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1332, 150, 30, 78, 10, 10, 10, 0, false, false));
+        ColorPickerLayoutState.Result tinyNoSub = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1332, 150, 30, 66, 10, 10, 10, 0, false, false));
+        ColorPickerLayoutState.Result tinyCollapsed = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 1332, 150, 30, 0, 10, 10, 10, 0, false, false));
+        eq(84, tinyCollapsed.floorH(), "tiny cards floorH 84");
+        eq(30 + 18 + (78 + 466), tinyFull.minContentH(), "full header tiny cards min keeps 78+466");
+        eq(30 + 18 + (66 + 466), tinyNoSub.minContentH(), "NO_SUBTITLE tiny cards min keeps 66+466");
+        eq(30 + 18 + 466, tinyCollapsed.minContentH(), "collapsed header docked min = status+18+max(floorH,466)");
+        eq(30 + 18 + 466, tinyCollapsed.requiredContentH(), "collapsed header requiredContentH uses 466 view");
+        eq(30 + 18 + 466, tinyCollapsed.requiredFullContentH(), "collapsed header requiredFullContentH uses 466 view");
+        eq(514, tinyCollapsed.minContentH(), "collapsed tiny cards min height 514 instead of 592");
+
+        ColorPickerLayoutState.Result realFull = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 870, 1200, 30, 78, 293, 272, 188, 210, true, false));
+        ColorPickerLayoutState.Result realCollapsed = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(true, 870, 1200, 30, 0, 293, 272, 188, 210, true, false));
+        eq(701, realFull.floorH(), "real colors floorH 701 (293+272+column pager 128+8)");
+        check(realCollapsed.floorH() > 466, "real colors floorH dominates 466: " + realCollapsed.floorH());
+        eq(30 + 18 + Math.max(realCollapsed.floorH(), 466), realCollapsed.minContentH(),
+                "collapsed header docked min uses floorH when floorH > 466");
+        eq(30 + 18 + Math.max(realCollapsed.fullH(), 466),
+                realCollapsed.requiredFullContentH(), "collapsed header requiredFullContentH uses fullH");
+        eq(30 + 18 + 701, realCollapsed.minContentH(), "real floorH 701 -> minContentH 749");
+        eq(realFull.minContentH(), realCollapsed.minContentH(),
+                "floorH 701 dominates header state for minimum window");
+        check(realCollapsed.minContentH() > tinyCollapsed.minContentH(),
+                "real floorH raises minimum above collapsed 514");
+
+        ColorPickerLayoutState.Result compactFull = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(false, 828, 1200, 30, 78, 272, 208, 188, 210, true, false));
+        ColorPickerLayoutState.Result compactCollapsed = ColorPickerLayoutState.solve(
+                new ColorPickerLayoutState.Input(false, 828, 1200, 30, 0, 272, 208, 188, 210, true, false));
+        eq(78 + 18 + compactFull.visibleH() + 30, compactFull.requiredContentH(),
+                "compact full header required height");
+        eq(18 + compactCollapsed.visibleH() + 30, compactCollapsed.requiredContentH(),
+                "compact collapsed header required height drops 78");
+
+        eq(720, ColorPickerLayoutState.HEADER_SUBTITLE_MIN_WIDTH, "policy header threshold 720");
+        eq(450, ColorPickerLayoutState.HEADER_FULL_TITLE_MIN_WIDTH, "policy header threshold 450");
+        eq(260, ColorPickerLayoutState.HEADER_TITLE_MIN_WIDTH, "policy header threshold 260");
+        eq(430, ColorPickerLayoutState.SELECTED_HEADER_TWO_ROWS_BELOW, "policy selected header threshold 430");
+        eq(0, ColorPickerLayoutState.headerHorizontalLevel(720), "policy level 0 at 720");
+        eq(1, ColorPickerLayoutState.headerHorizontalLevel(719), "policy level 1 at 719");
+        eq(1, ColorPickerLayoutState.headerHorizontalLevel(450), "policy level 1 at 450");
+        eq(2, ColorPickerLayoutState.headerHorizontalLevel(449), "policy level 2 at 449");
+        eq(2, ColorPickerLayoutState.headerHorizontalLevel(260), "policy level 2 at 260");
+        eq(3, ColorPickerLayoutState.headerHorizontalLevel(259), "policy level 3 at 259");
+        eq(0, ColorPickerLayoutState.headerHorizontalLevel(0), "policy unknown width 0 keeps full");
+    }
+
+    private void testAdaptiveColumnRealStandOrder() {
+        HeaderPanel header = new HeaderPanel();
+        StandRenderPanel view = new StandRenderPanel(StandTestGeometry.create(), "нет модели", null);
+        AdaptiveColumnPanel panel = new AdaptiveColumnPanel();
+        panel.addFixed(header, header, 0);
+        panel.addStretch(view, view, 1);
+        int width = 792;
+        int threshold = view.unscaledHeightForWidth(width);
+        int fullH = ColorPickerLayoutState.HEADER_FULL_HEIGHT;
+        int subH = header.noSubtitleHeight();
+        check(threshold > StandRenderPanel.MIN_HEIGHT, "real threshold above view minimum: " + threshold);
+        int hReserve = threshold + fullH;
+        int hSub = threshold + subH;
+
+        panel.setSize(width, hReserve + 25);
+        panel.doLayout();
+        eq(HeaderPanel.State.FULL, header.verticalState(), "reserve: header full");
+        eq(threshold + 25, view.getHeight(), "reserve: view gets threshold+25");
+        eq(25, view.freeReserve(Compressible.Axis.VERTICAL), "reserve: view free reserve 25");
+        check(!view.isDegraded(Compressible.Axis.VERTICAL), "reserve: model not scaled");
+
+        panel.setSize(width, hReserve);
+        panel.doLayout();
+        eq(HeaderPanel.State.FULL, header.verticalState(), "exact threshold: header still full");
+        eq(threshold, view.getHeight(), "exact threshold: view unscaled height");
+        eq(0, view.freeReserve(Compressible.Axis.VERTICAL), "exact threshold: reserve 0");
+        check(!view.isDegraded(Compressible.Axis.VERTICAL), "exact threshold: model not scaled");
+
+        panel.setSize(width, hReserve - 1);
+        panel.doLayout();
+        eq(HeaderPanel.State.NO_SUBTITLE, header.verticalState(), "1 px below threshold: subtitle collapses");
+        eq(subH, header.getPreferredSize().height, "header height dynamic NO_SUBTITLE");
+        eq(hReserve - 1 - subH, view.getHeight(), "view grows above threshold after subtitle collapse");
+        check(view.getHeight() >= threshold, "view unscaled after subtitle collapse");
+        check(!view.isDegraded(Compressible.Axis.VERTICAL), "model not scaled after subtitle collapse");
+
+        panel.setSize(width, hSub);
+        panel.doLayout();
+        eq(HeaderPanel.State.NO_SUBTITLE, header.verticalState(), "exact subtitle reserve: still NO_SUBTITLE");
+        eq(threshold, view.getHeight(), "view threshold at subtitle exact boundary");
+
+        panel.setSize(width, hSub - 1);
+        panel.doLayout();
+        eq(HeaderPanel.State.COLLAPSED, header.verticalState(), "1 px below subtitle reserve: full header collapse");
+        eq(0, header.getPreferredSize().height, "collapsed header height 0");
+        eq(hSub - 1, view.getHeight(), "view takes freed header height");
+        check(view.getHeight() >= threshold, "view unscaled after header collapse");
+        check(!view.isDegraded(Compressible.Axis.VERTICAL), "model still unscaled after header collapse");
+
+        panel.setSize(width, threshold);
+        panel.doLayout();
+        eq(HeaderPanel.State.COLLAPSED, header.verticalState(), "header stays collapsed at model threshold");
+        eq(threshold, view.getHeight(), "view threshold with header collapsed");
+        check(!view.isDegraded(Compressible.Axis.VERTICAL), "model unscaled at threshold with collapsed header");
+
+        panel.setSize(width, threshold - 1);
+        panel.doLayout();
+        eq(HeaderPanel.State.COLLAPSED, header.verticalState(), "header exhausted before model scaling");
+        eq(1, view.degradedLevel(Compressible.Axis.VERTICAL), "model scaling only now");
+        eq(threshold - 1, view.getHeight(), "view below threshold scales");
+        float scaleBelow = view.fillScale();
+        check(scaleBelow > 0f && scaleBelow < 1f, "model scale below 1 when scaling: " + scaleBelow);
+
+        panel.setSize(width, threshold);
+        panel.doLayout();
+        eq(0, view.degradedLevel(Compressible.Axis.VERTICAL), "growth restores model scale first");
+        eq(HeaderPanel.State.COLLAPSED, header.verticalState(), "header stays collapsed while view < subtitle reserve");
+
+        panel.setSize(width, hSub);
+        panel.doLayout();
+        eq(HeaderPanel.State.NO_SUBTITLE, header.verticalState(), "growth restores subtitle step at exact threshold");
+        eq(threshold, view.getHeight(), "view threshold at restored NO_SUBTITLE boundary");
+
+        panel.setSize(width, hReserve);
+        panel.doLayout();
+        eq(HeaderPanel.State.FULL, header.verticalState(), "growth restores FULL header at exact threshold");
+        eq(threshold, view.getHeight(), "view threshold at restored FULL boundary");
+
+        panel.setSize(width, hReserve - 1);
+        panel.doLayout();
+        eq(HeaderPanel.State.NO_SUBTITLE, header.verticalState(), "no oscillation: shrink 1 px returns NO_SUBTITLE");
+        panel.setSize(width, hReserve);
+        panel.doLayout();
+        eq(HeaderPanel.State.FULL, header.verticalState(), "no oscillation: expand 1 px returns FULL");
+        panel.setSize(width, threshold - 1);
+        panel.doLayout();
+        eq(HeaderPanel.State.COLLAPSED, header.verticalState(), "deep shrink: header collapsed");
+        eq(1, view.degradedLevel(Compressible.Axis.VERTICAL), "deep shrink: model scaling");
+        panel.setSize(width, threshold);
+        panel.doLayout();
+        eq(0, view.degradedLevel(Compressible.Axis.VERTICAL), "deep expand: scaling restored");
     }
 
     private static ColorPickerLayoutState.Input input(boolean docked, int contentW, int contentH) {
