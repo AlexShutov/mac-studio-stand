@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Постобработка объединённых деталей «знак + подложка»: проверка сетки и печатная ориентация (30.12.2026).
+"""Постобработка объединённых деталей «знак + подложка 2 мм»: проверка сетки и печатная ориентация (31.12.2026).
 Читает вставка_<short>_с_подложкой.stl (в координатах сборки), пишет вставка_<short>_с_подложкой_печать.stl
 (плоско на постели, толщина по Z, центр XY в нуле) и отчёт.
 """
@@ -59,9 +59,9 @@ if __name__ == "__main__":
         # обновить параметры печати знака
         pp = os.path.join(sd, "параметры_печати.json")
         pj = json.load(open(pp, encoding="utf-8")) if os.path.exists(pp) else {}
-        pj["объединенная_вставка_с_подложкой"] = info
+        pj["объединенная_вставка_с_подложкой_2мм"] = info
         json.dump(pj, open(pp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    out = os.path.join(BASE, "крепления led знаки", "объединенные_вставки_отчет.json")
+    out = os.path.join(BASE, "крепления led знаки", "объединенные_вставки_2мм_отчет.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     json.dump(report, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     print("report:", out)
