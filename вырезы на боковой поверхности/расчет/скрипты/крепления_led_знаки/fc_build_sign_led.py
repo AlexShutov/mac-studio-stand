@@ -61,11 +61,8 @@ def build_one(folder, short, sym):
         if not parts: return None
         if len(parts) == 1: return parts[0]
         s = parts[0]
-        try:
-            s = s.fuse(parts[1:])
-        except Exception:
-            for p in parts[1:]:
-                s = s.fuse(p)
+        for p in parts[1:]:
+            s = s.fuse(p)
         return s
 
     def cut_all(solid, cutters):
@@ -99,6 +96,16 @@ def build_one(folder, short, sym):
     for hc in P["circles_holes"]:
         cutters.append(cyl(hc[0], hc[1], float(R["hole"]), -0.5, float(R["web_t"]) + 0.5, base_holder))
     solid = cut_all(solid, cutters)
+    # подрезка по границе щели: ничего не должно выступать ниже нижней кромки стенки (z=-83)
+    wall_bottom = P.get("wall_bottom_z")
+    if wall_bottom is not None:
+        clip = Part.makeBox(4000.0, 4000.0, 4000.0, App.Vector(-2000.0, -2000.0, float(wall_bottom)))
+        try:
+            clipped = solid.common(clip)
+            if len(clipped.Solids) >= 1 and clipped.isValid():
+                solid = clipped
+        except Exception as e:
+            log("  slit clip warn " + repr(e))
     try:
         s2 = solid.removeSplitter()
         if len(s2.Solids) == len(solid.Solids): solid = s2
