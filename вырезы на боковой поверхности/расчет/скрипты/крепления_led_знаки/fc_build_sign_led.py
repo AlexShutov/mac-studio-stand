@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""FreeCAD-построение точных тел держателя LED и тонкой подложки 0,50 мм для знаков (28.12.2026).
+"""FreeCAD-построение точных тел держателя LED и подложки 2,0 мм для знаков (31.12.2026).
 Читает кривые_держателя_<short>.json, пишет STEP/FCStd в папки крепление led знак.
 """
 import os, sys, json, time, traceback
@@ -121,13 +121,15 @@ def build_one(folder, short, sym):
     log("  holder STEP %.2f MB FCStd %.2f MB" % (os.path.getsize(os.path.join(leddir, "держатель_led_%s_плоская.step" % short)) / 1e6,
           os.path.getsize(os.path.join(leddir, "держатель_led_%s_плоская.FCStd" % short)) / 1e6))
 
-    # --------- тонкая панель 0,50 мм ----------
-    panel_parts = extrude_loops(P["loops"]["панель"], 0.0, float(R["panel_t"]), base_panel)
+    # --------- подложка 2,0 мм ----------
+    panel_t = float(R["panel_t"])
+    panel_parts = extrude_loops(P["loops"]["панель"], 0.0, panel_t, base_panel)
     panel = fuse_all(panel_parts)
-    log("%s: панель 0,50 мм vol %.2f solids %d faces %d valid %s closed %s t %.1f" % (
-        sym, panel.Volume, len(panel.Solids), len(panel.Faces), panel.isValid(), panel.isClosed(), time.time() - t0))
-    panel.exportStep(os.path.join(leddir, "подложка_%s_0_5мм.step" % short))
-    log("  panel STEP %.2f MB" % (os.path.getsize(os.path.join(leddir, "подложка_%s_0_5мм.step" % short)) / 1e6))
+    log("%s: панель %.2f мм vol %.2f solids %d faces %d valid %s closed %s t %.1f" % (
+        sym, panel_t, panel.Volume, len(panel.Solids), len(panel.Faces), panel.isValid(), panel.isClosed(), time.time() - t0))
+    panel_export_name = "подложка_%s_2мм.step" % short
+    panel.exportStep(os.path.join(leddir, panel_export_name))
+    log("  panel STEP %.2f MB" % (os.path.getsize(os.path.join(leddir, panel_export_name)) / 1e6))
     log("%s DONE %.1fs" % (sym, time.time() - t0))
 
 

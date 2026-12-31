@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Импорт STEP держателей LED и тонких подложек знаков в КОМПАС-3D -> нативные .m3d (28.12.2026)."""
+"""Импорт STEP держателей LED и подложек 2,0 мм знаков в КОМПАС-3D -> нативные .m3d (31.12.2026)."""
 import os, re, time, shutil, zipfile, win32com.client
 
 PROJ = r"C:\Users\HOME_PC\Documents\мои чертежи\мак студио подставка-фильтр\вырезы на боковой поверхности"
@@ -61,10 +61,9 @@ if __name__ == "__main__":
         import_step(hstep, hm3d, "Держатель LED %s плоская" % sym)
         shutil.copy2(hm3d, os.path.join(leddir, "держатель_led_%s_плоская.m3d" % short))
         shutil.copy2(hm3d, os.path.join(mirsigndir, "держатель_led_%s_плоская.m3d" % short))
-        # тонкая панель (подложка)
-        pstep = os.path.join(leddir, "подложка_%s_0_5мм.step" % short)
+        # подложка 2,0 мм (старые файлы 0,5 мм не перезаписываются)
+        pstep = os.path.join(leddir, "подложка_%s_2мм.step" % short)
         pm3d = os.path.join(signdir, "панель_PETG_%s.m3d" % short)
-        import_step(pstep, pm3d, "Панель PETG %s 0,5 мм" % sym)
-        shutil.copy2(pm3d, os.path.join(leddir, "подложка_%s_0_5мм.m3d" % short))
+        import_step(pstep, pm3d, "Панель PETG %s 2 мм" % sym)
         shutil.copy2(pm3d, os.path.join(mirsigndir, "панель_PETG_%s.m3d" % short))
     print("done")

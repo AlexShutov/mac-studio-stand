@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Объединённые детали знаков: вставка 5 мм + подложка 0,50 мм в одно тело (30.12.2026).
-Создаёт в папке каждого знака: вставка_<short>_с_подложкой.step/.stl/.FCStd
-Старые отдельные вставки и подложки не удаляются.
+"""Объединённые детали знаков: вставка 5 мм + подложка 2,0 мм в одно тело (31.12.2026).
+Создаёт в папке каждого знака канонические файлы вставка_<short>_с_подложкой.step/.stl/.FCStd (толщина 2 мм).
+Старые отдельные вставки сохранены; версии 0,5 мм заменены на актуальные.
 """
 import os, sys, json, time, traceback
 import FreeCAD as App, Part, MeshPart
 
 BASE = r"C:\Users\HOME_PC\Documents\мои чертежи\мак студио подставка-фильтр\вырезы на боковой поверхности"
 LOG = r"C:\Users\HOME_PC\Documents\llm\signled\fc_combined.log"
-REPORT = r"C:\Users\HOME_PC\Documents\llm\signled\fc_combined_report.json"
+REPORT = r"C:\Users\HOME_PC\Documents\llm\signled\fc_combined_2mm_report.json"
 os.makedirs(os.path.dirname(LOG), exist_ok=True)
 open(LOG, "w", encoding="utf-8").write("start\n")
 
@@ -19,10 +19,10 @@ def log(s):
 
 
 SIGNS = [
-    ("бесконечность", "бесконечность", "∞", "Вставка бесконечность с подложкой"),
-    ("замкнутый двойной интеграл", "замкнутый_двойной_интеграл", "∯", "Вставка замкнутый двойной интеграл с подложкой"),
-    ("лапласиан", "лапласиан", "∇²", "Вставка лапласиан с подложкой"),
-    ("частная производная", "частная_производная", "∂", "Вставка частная производная с подложкой"),
+    ("бесконечность", "бесконечность", "∞", "Вставка бесконечность с подложкой 2 мм"),
+    ("замкнутый двойной интеграл", "замкнутый_двойной_интеграл", "∯", "Вставка замкнутый двойной интеграл с подложкой 2 мм"),
+    ("лапласиан", "лапласиан", "∇²", "Вставка лапласиан с подложкой 2 мм"),
+    ("частная производная", "частная_производная", "∂", "Вставка частная производная с подложкой 2 мм"),
 ]
 
 
@@ -30,7 +30,7 @@ def build_one(folder, short, sym, name):
     t0 = time.time()
     signdir = os.path.join(BASE, folder)
     ins_step = os.path.join(signdir, "вставка_%s_без_подложки.step" % short)
-    pan_step = os.path.join(signdir, "крепление led " + folder, "подложка_%s_0_5мм.step" % short)
+    pan_step = os.path.join(signdir, "крепление led " + folder, "подложка_%s_2мм.step" % short)
     a = Part.read(ins_step)
     b = Part.read(pan_step)
     log("%s: insert vol %.2f solids %d z[%.3f..%.3f]; panel vol %.2f solids %d z[%.3f..%.3f]" % (

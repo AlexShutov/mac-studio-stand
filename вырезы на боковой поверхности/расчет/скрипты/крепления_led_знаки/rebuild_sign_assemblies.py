@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Пересборка всех сборок со знаками: объединённые вставки «знак+подложка», точные имена компонентов (30.12.2026).
+"""Пересборка всех сборок со знаками: объединённые вставки «знак+подложка 2 мм», точные имена и цвет как у вставок в углах (31.12.2026).
 - Новые подсборки крышек собираются заново из активных моделей с именами из MetaProductInfo.
+- Цвет объединённых вставок знаков берётся у вставок окон в углах (0xFFE68C).
 - Родительские сборки пересохраняются после обновления дочерних; ножки сохраняются.
 - Старые модели не удаляются; оригиналы сборок копируются в резервную папку.
 """
-import os, re, glob, time, shutil, zipfile, win32com.client
+import os, re, glob, time, shutil, zipfile, win32com.client, pythoncom
+IID_COLOR = pythoncom.MakeIID("{BE6A80EE-38FE-4432-8331-BF864830761C}")
 
 PROJ = r"C:\Users\HOME_PC\Documents\мои чертежи\мак студио подставка-фильтр"
 MIR = r"C:\Users\HOME_PC\Documents\llm\мак студио подставка-фильтр"
@@ -22,6 +24,25 @@ def model_name(path):
     m = z.read("MetaProductInfo").decode("utf-16")
     names = re.findall(r'<property[^>]*id="name"[^>]*value="([^"]*)"', m)
     return names[-1] if names else None
+
+
+def corner_insert_color():
+    """Цвет вставок окон в углах (из угол 1.a3d); по ним красим объединённые вставки знаков."""
+    p = os.path.join(PROJ, "вырезы на боковой поверхности", "угловые части", "угол 1", "угол 1.a3d")
+    try:
+        dd = open_doc(p, read_only=True)
+        col = None
+        for pa in list(dd.TopPart.PartsEx(False) or []):
+            pp = win32com.client.dynamic.DumbDispatch(pa._oleobj_)
+            if pp.Name.startswith("Вставка угол") or pp.Name.startswith("Вставка окна"):
+                col = int(pp.Color)
+                break
+        dd.Close(0)
+        if col is not None:
+            return col
+    except Exception as e:
+        print("corner color warn:", repr(e), flush=True)
+    return 0xFFE68C
 
 
 def backup(path):
@@ -78,6 +99,7 @@ def new_assembly(path, comp_paths, top_name, label):
     except Exception as e:
         print("  top name warn", repr(e), flush=True)
     print("%s: rebuilding %s (%d components)" % (label, os.path.basename(path), len(comp_paths)), flush=True)
+    sign_color = corner_insert_color()
     for src in comp_paths:
         if not os.path.exists(src):
             raise RuntimeError("missing source: " + src)
@@ -91,6 +113,19 @@ def new_assembly(path, comp_paths, top_name, label):
         dd.Update()
     except Exception as e:
         print("  update warn", repr(e), flush=True)
+    # цвет объединённых вставок знаков = цвет вставок окон в углах (после Update объекты получают свойство Color)
+    for pa in list(tp.PartsEx(False) or []):
+        pp2 = win32com.client.dynamic.DumbDispatch(pa._oleobj_)
+        if "с подложкой 2 мм" in pp2.Name:
+            try:
+                qi = pp2._oleobj_.QueryInterface(IID_COLOR, pythoncom.IID_IDispatch)
+                cd = win32com.client.dynamic.DumbDispatch(qi)
+                cd.SetAdvancedColor(int(sign_color), 0.5, 0.6, 0.8, 0.8, 1.0, 0.5)
+                if callable(getattr(pp2, "Update", None)):
+                    pp2.Update()
+            except Exception as e:
+                print("  color warn", pp2.Name, repr(e), flush=True)
+    print("  sign color = %d (0x%06X)" % (sign_color, sign_color), flush=True)
     save_replace(dd, path)
     print("%s: saved %.1fs" % (label, time.time() - t), flush=True)
 
@@ -163,6 +198,8 @@ def verify(path, label, expect_count=None):
     badm = []
     mism = []
     feet = 0
+    n_comb = 0
+    n_comb_color = 0
     for pa in parts:
         pp = win32com.client.dynamic.DumbDispatch(pa._oleobj_)
         nm = pp.Name
@@ -177,14 +214,18 @@ def verify(path, label, expect_count=None):
             badm.append((nm, mk))
         if nm == "Ножка подставки":
             feet += 1
+        if nm.startswith("Вставка ") and nm.endswith(" с подложкой 2 мм"):
+            n_comb += 1
+            if int(pp.Color) == CORNER_COLOR:
+                n_comb_color += 1
         try:
             mn = model_name(pp.FileName)
             if mn and mn != nm:
                 mism.append((nm, mn, os.path.basename(pp.FileName)))
         except Exception:
             pass
-    print("VERIFY %s: parts=%d (expect %s) CASCADE_name=%d CASCADE_marking=%d mismatches=%d feet=%d" % (
-        label, len(parts), expect_count if expect_count is not None else "?", len(bad), len(badm), len(mism), feet), flush=True)
+    print("VERIFY %s: parts=%d (expect %s) CASCADE_name=%d CASCADE_marking=%d mismatches=%d feet=%d comb=%d colored=%d" % (
+        label, len(parts), expect_count if expect_count is not None else "?", len(bad), len(badm), len(mism), feet, n_comb, n_comb_color), flush=True)
     if bad:
         print("   BAD NAMES:", bad, flush=True)
     if badm:
@@ -196,6 +237,8 @@ def verify(path, label, expect_count=None):
 
 
 if __name__ == "__main__":
+    CORNER_COLOR = corner_insert_color()
+    print("COLOR вставок в углах = %d (0x%06X)" % (CORNER_COLOR, CORNER_COLOR), flush=True)
     sync_sign_models()
     # 1) подсборки крышек со знаками
     a_base = os.path.join(PROJ, "вырезы на боковой поверхности")

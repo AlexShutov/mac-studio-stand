@@ -13,7 +13,7 @@
   0.0
  ],
  "wall_inner_coord": 140.0,
- "panel_back_coord": 139.5,
+ "panel_back_coord": 138.0,
  "wall_bottom_z": -83.0,
  "loops": {
   "полотно": [
@@ -8045,7 +8045,7 @@
   "ch_z0": 0.3,
   "cav_z0": 0.599,
   "cav_top": 4.6,
-  "panel_t": 0.5,
+  "panel_t": 2.0,
   "hole_panel": 1.0,
   "flange_r": 8.0
  }
