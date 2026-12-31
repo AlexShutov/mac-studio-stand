@@ -9,7 +9,7 @@
 """
 import os, json, math
 import numpy as np
-from shapely.geometry import Point, LineString, Polygon
+from shapely.geometry import Point, LineString, Polygon, box
 from shapely.ops import unary_union
 import matplotlib
 matplotlib.use('Agg')
@@ -111,28 +111,45 @@ def desc(geom):
                 holes=int(sum(len(g.interiors) for g in gs)), polys=len(gs), valid=bool(geom.is_valid))
 
 
-def recompute_ears(pts, chain, chans):
-    chan_lines = [LineString([tuple(q) for q in c['pts']]) for c in chans]
+def _best_ear(P0, cup, pts, chan_lines, pins, deg_list):
     fx0, fx1 = float(pts[:, 0].min() - FLANGE_R), float(pts[:, 0].max() + FLANGE_R)
     fz0, fz1 = float(pts[:, 1].min() - FLANGE_R), float(pts[:, 1].max() + FLANGE_R)
+    best = None
+    for deg in deg_list:
+        a = math.radians(deg); c = P0 + EAR_R * np.array([math.cos(a), math.sin(a)])
+        dcup = min(np.linalg.norm(c - pts[k]) for k in range(len(pts)) if k != cup) - (CUP_R_IN + HOLE_R)
+        dch = min(l.distance(Point(c)) for l in chan_lines) - (CH_IN_HALF + HOLE_R)
+        dother = min([np.linalg.norm(c - o['center']) for o in pins], default=999) - (2 * HOLE_R + 1.0)
+        ext = max(0.0, fx0 - (c[0] - EAR_PAD_R), (c[0] + EAR_PAD_R) - fx1, fz0 - (c[1] - EAR_PAD_R), (c[1] + EAR_PAD_R) - fz1)
+        score = min(dcup, dch, dother) - 3.0 * ext
+        if best is None or score > best[0]:
+            best = (score, deg, c, dcup, dch, dother, ext)
+    return best
+
+
+def recompute_ears(pts, chain, chans, wall_bottom=None):
+    chan_lines = [LineString([tuple(q) for q in c['pts']]) for c in chans]
     pins = []
     for pos in range(0, len(chain), 2):
-        cup = chain[pos]; P0 = pts[cup]; best = None
-        for deg in np.arange(0, 360, 2.5):
-            a = math.radians(deg); c = P0 + EAR_R * np.array([math.cos(a), math.sin(a)])
-            dcup = min(np.linalg.norm(c - pts[k]) for k in range(len(pts)) if k != cup) - (CUP_R_IN + HOLE_R)
-            dch = min(l.distance(Point(c)) for l in chan_lines) - (CH_IN_HALF + HOLE_R)
-            dother = min([np.linalg.norm(c - o['center']) for o in pins], default=999) - (2 * HOLE_R + 1.0)
-            ext = max(0.0, fx0 - (c[0] - EAR_PAD_R), (c[0] + EAR_PAD_R) - fx1, fz0 - (c[1] - EAR_PAD_R), (c[1] + EAR_PAD_R) - fz1)
-            score = min(dcup, dch, dother) - 3.0 * ext
-            if best is None or score > best[0]:
-                best = (score, deg, c, dcup, dch, dother, ext)
+        cup = chain[pos]; P0 = pts[cup]
+        best = _best_ear(P0, cup, pts, chan_lines, pins, np.arange(0, 360, 2.5))
         pins.append(dict(pos=pos, seq=pos + 1, cup=int(cup), deg=float(best[1]), center=[float(best[2][0]), float(best[2][1])],
                          clearance=dict(cup=float(best[3]), chan=float(best[4]), ear=float(best[5])), ext=float(best[6])))
+    # Ушки у щели (нижняя граница плоской зоны стенки) переносим на верхнюю сторону стакана:
+    # они не должны выпирать в щель и стоять вплотную к ней.
+    if wall_bottom is not None:
+        for i, e in enumerate(pins):
+            if (e['center'][1] - EAR_PAD_R) < (float(wall_bottom) + 5.0):
+                cup = e['cup']; P0 = pts[cup]
+                other = pins[:i] + pins[i + 1:]
+                best = _best_ear(P0, cup, pts, chan_lines, other, np.arange(2.5, 180.0, 2.5))
+                e.update(deg=float(best[1]), center=[float(best[2][0]), float(best[2][1])],
+                         clearance=dict(cup=float(best[3]), chan=float(best[4]), ear=float(best[5])), ext=float(best[6]),
+                         moved_up=True)
     return pins
 
 
-def build_shapes(pts, chans, pins):
+def build_shapes(pts, chans, pins, wall_bottom=None):
     parts = [Point(pts[k]).buffer(FLANGE_R, resolution=24) for k in range(len(pts))]
     for c in chans:
         parts.append(LineString([tuple(q) for q in c['pts']]).buffer(STRIP_HALF, cap_style='round', join_style='round', resolution=8))
@@ -141,7 +158,19 @@ def build_shapes(pts, chans, pins):
     holder = unary_union(parts).buffer(0)
     gs = [holder] if holder.geom_type == 'Polygon' else [g for g in holder.geoms if g.geom_type == 'Polygon']
     holder = max(gs, key=lambda g: g.area) if len(gs) > 1 else holder
+    # Нижний выступ («юбка») у щели подрезаем по границе плоской зоны стенки:
+    # держатель и подложка не должны заходить в щель ниже z стенки.
+    if wall_bottom is not None:
+        hb = holder.bounds
+        clip = box(hb[0] - 50.0, float(wall_bottom), hb[2] + 50.0, hb[3] + 50.0)
+        holder = holder.intersection(clip).buffer(0)
+        gs = [holder] if holder.geom_type == 'Polygon' else [g for g in holder.geoms if g.geom_type == 'Polygon']
+        holder = max(gs, key=lambda g: g.area) if len(gs) > 1 else holder
     panel = holder.buffer(PANEL_MARGIN, join_style='round', resolution=12).buffer(0)
+    if wall_bottom is not None:
+        pb = panel.bounds
+        clip = box(pb[0] - 50.0, float(wall_bottom), pb[2] + 50.0, pb[3] + 50.0)
+        panel = panel.intersection(clip).buffer(0)
     gs = [panel] if panel.geom_type == 'Polygon' else [g for g in panel.geoms if g.geom_type == 'Polygon']
     panel = max(gs, key=lambda g: g.area) if len(gs) > 1 else panel
     return holder, panel
@@ -163,8 +192,13 @@ def build_legend(name, lay, width=148):
     paras.append('ЦЕПОЧКА СОЕДИНЕНИЯ (последовательно; нумерация стаканов = порядок в цепи; стрелки — направление провода; плата LED ориентируется по оси трассы: вход 5V/DIN/GND, выход 5V/DOUT/GND): всего %d стаканов Ø10,0/Ø13,0×4,15 (TPU 95A); цепь поз. 1→2→…→%d. Каналы: %s.' % (n, n, '; '.join(chparts)))
     paras.append('РАСКЛАДКА И СОЕДИНЕНИЕ СТАКАНОВ: стаканы Ø13 НЕ пересекаются и стоят вплотную/касаются (расстояние центров соседних по штриху ≥13,0 мм, шаг по скелету выреза; в местах изгиба/узлов — минимальные зазоры). Полости Ø10 соседних стаканов соединены открытым сверху пазом 3,0 мм (одни вырезы переходят в другие); полотно 0,6 мм, фланец r8. Канал — открытая сверху П-образная ванна 5,0/3,0, стенки 1,0×1,3, без крыши — только переход между частями знака/внешний ввод-вывод.')
     paras.append('ТОПОЛОГИЯ (граф): ' + THEORY[name])
-    paras.append('КРЕПЛЕНИЕ (шпонки из филамента): отверстия Ø1,8 в ушках полотна держателя (ушко r2,4, центр на r8,9 от стакана) и такие же Ø2,0 в панели — через 2 стакана цепи: поз. %s (всего %d). Шпонки Ø1,75 мм из обрезков филамента длиной 1,10 мм = полотно 0,6 + панель 0,50 мм (зазор 0,05–0,1; с тыльной стороны заподлицо); держатель клеится к тыльной стороне панели (B7000/цианоакрилат).' % (pin_pos, len(pins)))
-    paras.append('ПАНЕЛЬ (тонкая, только центровка): PETG прозрачный 0,50 мм, печать горизонтально плоско; контур не прямоугольный = контур крепления + 2,5 мм материала ВЕЗДЕ; габарит %.1f×%.1f мм, площадь %.0f мм², отверстий-окон в контуре %d; в панели %d отв. Ø2,0 по ушкам (поз. %s). Вставки окон 5 мм без изменений.%s' % (panel['ext'], panel['ey'], panel['area'], panel['holes'], len(pins), pin_pos, ext_s))
+    moved = [str(e['seq']) for e in pins if e.get('moved_up')]
+    moved_s = (' Ушки у щели перенесены на верхнюю сторону стаканов (поз. %s).' % ', '.join(moved)) if moved else ''
+    paras.append('КРЕПЛЕНИЕ (шпонки из филамента): отверстия Ø1,8 в ушках полотна держателя (ушко r2,4, центр на r8,9 от стакана) и такие же Ø2,0 в панели — через 2 стакана цепи: поз. %s (всего %d). Шпонки Ø1,75 мм из обрезков филамента длиной 1,10 мм = полотно 0,6 + панель 0,50 мм (зазор 0,05–0,1; с тыльной стороны заподлицо); держатель клеится к тыльной стороне панели (B7000/цианоакрилат).%s' % (pin_pos, len(pins), moved_s))
+    clip_s = ''
+    if pb[1] <= wb[2] + 0.01:
+        clip_s = ' Нижняя кромка держателя и панели подрезана по границе щели z=%.1f мм — в щель ничего не выступает.' % wb[2]
+    paras.append('ПАНЕЛЬ (тонкая, только центровка): PETG прозрачный 0,50 мм, печать горизонтально плоско; контур не прямоугольный = контур крепления + 2,5 мм материала ВЕЗДЕ; габарит %.1f×%.1f мм, площадь %.0f мм², отверстий-окон в контуре %d; в панели %d отв. Ø2,0 по ушкам (поз. %s). Вставки окон 5 мм без изменений.%s%s' % (panel['ext'], panel['ey'], panel['area'], panel['holes'], len(pins), pin_pos, clip_s, ext_s))
     paras.append('ПЕЧАТЬ: держатель — TPU 95A плоско на постели, полотно вниз (Z=0 — плоскость склейки к панели), стаканы и открытые каналы вверх, поддержки не нужны. Светодиоды вставляются в стаканы с тыльной стороны, припаиваются провода 3×AWG30, фиксируются клеем B7000; панель с вставками клеится на стенку изнутри, держатель — позади панели по полотну/фланцам на шпонках.')
     lines = []
     import textwrap
@@ -257,18 +291,21 @@ def process(folder, fn, sym, title):
         kind = {'bridge': 'bridge', 'inlet': 'inlet', 'outlet': 'outlet'}[c['вид']]
         chans.append(dict(id=c['id'], kind=kind, cup_from=c['cup_from'], cup_to=c['cup_to'], pts=[tuple(q) for q in c['pts']],
                           label=c.get('метка'), desc=c.get('описание'), dir_deg=c.get('направление_град')))
-    pins = recompute_ears(pts, chain, chans)
-    holder, panel = build_shapes(pts, chans, pins)
+    wall_bottom = float(d['плоская_зона_стенки'][2])
+    pins = recompute_ears(pts, chain, chans, wall_bottom)
+    holder, panel = build_shapes(pts, chans, pins, wall_bottom)
     hs, ps = desc(holder), desc(panel)
     d['ушки_шпонок'] = [dict(поз=e['seq'], cup_index=e['cup'], угол_град=round(e['deg'], 2), центр=[round(v, 3) for v in e['center']],
-                              зазоры=e['clearance']) for e in pins]
+                              зазоры=e['clearance'], перенесено_вверх=bool(e.get('moved_up', False))) for e in pins]
     d['геометрия']['панель_запас_мм'] = PANEL_MARGIN
     d['геометрия']['панель_толщина_мм'] = PANEL_T
     d['геометрия']['шаг_шпонок'] = 'через 2 стакана цепи (поз. 1, 3, 5, ...)'
+    d['геометрия']['граница_щели_z_мм'] = wall_bottom
+    d['геометрия']['подрезка_по_щели'] = 'нижняя кромка держателя и панели подрезана по границе щели z=%.1f мм; ушки у щели перенесены вверх' % wall_bottom
     d['контур_крепления'] = hs; d['контур_панели'] = ps
     d['крепление_полигоны'] = geom_to_polys(holder); d['панель_полигоны'] = geom_to_polys(panel)
     d['описание'] = ('Эскиз крепления светодиодов знака; плоская печать TPU; стаканы Ø13 касаются (не пересекаются); каналы только между частями/внешние; '
-                     'шпонки через 2 стакана цепи; подложка = контур крепления + 2,5 мм везде.')
+                     'шпонки через 2 стакана цепи; подложка = контур крепления + 2,5 мм везде; нижняя кромка подрезана по границе щели z=%.1f мм, ушки у щели перенесены вверх.' % wall_bottom)
     json.dump(d, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     lay = dict(points=pts, chain=chain, chans=chans, pins=pins, holder_shape=holder, panel_shape=panel, wall_bounds=d['плоская_зона_стенки'],
                holder_stats=hs, panel_stats=ps)

@@ -166,6 +166,12 @@ def build_sign(folder, short, sym):
         cutters.append(cyl(HOLE_R, 5.0, [x, y, 2.0], sections=32))
     holder = trimesh.boolean.difference([holder_raw] + cutters, engine="manifold").process(validate=True)
     if holder.volume < 0: holder.invert()
+    wall_bottom = float(d.get("геометрия", {}).get("граница_щели_z_мм", d["плоская_зона_стенки"][2]))
+    hb0 = holder.bounds
+    clipbox = trimesh.creation.box(extents=[300.0, 300.0, 20.0])
+    clipbox.apply_translation([0.5 * (hb0[0][0] + hb0[1][0]), wall_bottom + 150.0, 10.0])
+    holder = trimesh.boolean.intersection([holder, clipbox], engine="manifold").process(validate=True)
+    if holder.volume < 0: holder.invert()
     print(" holder wt", holder.is_watertight, "vol %.1f" % holder.volume, "faces", len(holder.faces), "bounds", np.round(holder.bounds, 2).tolist())
 
     # --- тонкая панель 0,5 мм ---
@@ -184,7 +190,7 @@ def build_sign(folder, short, sym):
     os.makedirs(leddir, exist_ok=True)
     centered_print(holder).export(os.path.join(leddir, "держатель_led_%s_плоская.stl" % short))
     centered_print(panel).export(os.path.join(leddir, "подложка_%s_0_5мм.stl" % short))
-    holder_w.export(os.path.join(leddir, "подложка_%s_0_5мм_в_сборе.stl" % short)) if False else None
+    holder_w.export(os.path.join(leddir, "держатель_led_%s_плоская_в_сборе.stl" % short))
     panel_w.export(os.path.join(leddir, "подложка_%s_0_5мм_в_сборе.stl" % short))
     # корневые файлы знака (старые имена) + проекция
     sign_dir = os.path.join(BASE, folder)
@@ -227,6 +233,7 @@ def build_sign(folder, short, sym):
     payload = dict(
         знак=sym, файл=folder, short=short,
         normal=normal.tolist(), u_axis=u_axis.tolist(), wall_inner_coord=WALL_INNER_COORD, panel_back_coord=PANEL_DEPTH_BACK,
+        wall_bottom_z=float(wall_bottom),
         loops=dict(
             полотно=polys_from_geom(holder_poly),
             стенки_каналов=polys_from_geom(all_outer),
@@ -285,8 +292,11 @@ def build_sign(folder, short, sym):
             диаметр_шпонки_мм=PIN_D, зазор_мм=round(2 * HOLE_R - PIN_D, 2),
             штифт_длина_мм=round(PIN_LEN, 2),
             назначение="исключает поворот, смещение и провисание держателя относительно панели при склейке"),
+        щель=dict(граница_z_мм=wall_bottom,
+                  подрезка="нижняя кромка держателя и панели подрезана по границе щели — в щель ничего не выступает",
+                  ушки_у_щели="перенесены на верхнюю сторону стакана: поз. %s" % ", ".join(str(e["поз"]) for e in pins if e.get("перенесено_вверх"))),
         панель=dict(материал="PETG прозрачный", толщина_мм=PANEL_T, печать="горизонтально плоско",
-                    форма="контур крепления + 2,5 мм везде (не прямоугольная)",
+                    форма="контур крепления + 2,5 мм везде (не прямоугольная); у щели нижняя кромка подрезана по z=-83",
                     габарит_мм=[round(float(panel_with_holes.bounds[2] - panel_with_holes.bounds[0]), 2), round(float(panel_with_holes.bounds[3] - panel_with_holes.bounds[1]), 2)],
                     площадь_мм2=round(float(panel_with_holes.area), 1),
                     отверстий_окон=int(sum(len(g.interiors) for g in ([panel_with_holes] if panel_with_holes.geom_type == "Polygon" else panel_with_holes.geoms))),
