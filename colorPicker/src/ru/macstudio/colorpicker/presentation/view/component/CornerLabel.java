@@ -20,6 +20,7 @@ public final class CornerLabel extends JComponent {
     private static final int RIGHT_PAD = 3;
     private final int corner;
     private final Supplier<Color> accent;
+    private boolean textHidden;
 
     public CornerLabel(int corner, Supplier<Color> accent) {
         this.corner = corner;
@@ -28,7 +29,7 @@ public final class CornerLabel extends JComponent {
         setMinimumSize(new Dimension(minimumContentWidth(), PREFERRED_HEIGHT));
     }
 
-    /** Ширина подписей угла с отступами: минимальная ширина, при которой текст не обрезается. */
+    /** Ширина подписей угла с отступами: минимальная ширина, при которой обе строки не обрезаются. */
     public int minimumContentWidth() {
         FontMetrics bold = getFontMetrics(UiTheme.font(Font.BOLD, 11));
         FontMetrics plain = getFontMetrics(UiTheme.font(Font.PLAIN, 11));
@@ -36,6 +37,12 @@ public final class CornerLabel extends JComponent {
         int to = corner * Assignment.WINDOWS_PER_CORNER;
         int textWidth = Math.max(bold.stringWidth("УГОЛ " + corner), plain.stringWidth("окна " + from + "–" + to));
         return TEXT_X + textWidth + RIGHT_PAD;
+    }
+
+    /** Минимальная ширина компактной однострочной подписи «УГОЛ N» (без строки «окна …»). */
+    public int minimumCompactContentWidth() {
+        FontMetrics bold = getFontMetrics(UiTheme.font(Font.BOLD, 11));
+        return TEXT_X + bold.stringWidth("УГОЛ " + corner) + RIGHT_PAD;
     }
 
     /** Упругая ширина колонки подписей в диапазоне [минимальная по тексту; 108]. */
@@ -46,29 +53,57 @@ public final class CornerLabel extends JComponent {
     /** Упругая ширина и высота подписи: высота сжимается до {@link #MIN_HEIGHT} вместе с плитками. */
     public void setElasticSize(int width, int height) {
         int clampedWidth = Math.max(minimumContentWidth(), Math.min(PREFERRED_WIDTH, width));
+        applyElastic(clampedWidth, height, textHidden);
+    }
+
+    /**
+     * Размер при глубоком сжатии: ширина может уходить вплоть до нуля (колонка подписей исчезает),
+     * текст можно скрыть раньше, сохраняя акцентную полоску до полного схлопывания.
+     */
+    public void setDegradedSize(int width, int height, boolean hideText) {
+        int clampedWidth = Math.max(0, Math.min(PREFERRED_WIDTH, width));
+        applyElastic(clampedWidth, height, hideText);
+    }
+
+    private void applyElastic(int clampedWidth, int height, boolean hideText) {
         int clampedHeight = Math.max(MIN_HEIGHT, Math.min(PREFERRED_HEIGHT, height));
         if (getPreferredSize().width == clampedWidth && getPreferredSize().height == clampedHeight
-                && getMinimumSize().width == clampedWidth && getMinimumSize().height == clampedHeight) {
+                && getMinimumSize().width == clampedWidth && getMinimumSize().height == clampedHeight
+                && textHidden == hideText) {
             return;
         }
+        textHidden = hideText;
         Dimension size = new Dimension(clampedWidth, clampedHeight);
         setPreferredSize(size);
         setMinimumSize(size);
     }
 
+    public boolean isTextHidden() {
+        return textHidden;
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) {
+            return;
+        }
         Graphics2D g2 = (Graphics2D) g.create();
         UiTheme.aa(g2);
-        int h = getHeight();
         Color accentColor = accent == null ? UiTheme.cyan() : accent.get();
         g2.setColor(UiTheme.alpha(accentColor, 210));
         int barY = Math.max(3, Math.min(8, h / 6));
         int barH = Math.max(6, h - 2 * barY);
         g2.fill(PaintUtils.rr(2, barY, 3, barH, 3));
+        if (textHidden || w < minimumCompactContentWidth()) {
+            g2.dispose();
+            return;
+        }
         g2.setFont(UiTheme.font(Font.BOLD, 11));
         g2.setColor(accentColor);
-        if (h < COMPACT_TEXT_BELOW) {
+        boolean compact = h < COMPACT_TEXT_BELOW || w < minimumContentWidth();
+        if (compact) {
             FontMetrics fm = g2.getFontMetrics();
             int baseline = (h + fm.getAscent() - fm.getDescent()) / 2;
             g2.drawString("УГОЛ " + corner, TEXT_X, baseline);
