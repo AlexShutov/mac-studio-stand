@@ -34,7 +34,8 @@ public final class CardWindowHost {
     private final Frame owner;
     private final JPanel content;
     private final JComponent card;
-    private final JDialog window;
+    private JDialog window;
+    private boolean windowInitialized;
     private boolean open;
     private Consumer<Boolean> onOpenChanged;
 
@@ -57,22 +58,39 @@ public final class CardWindowHost {
         content.setSize(pref);
         content.doLayout();
 
-        if (GraphicsEnvironment.isHeadless()) {
-            window = null;
-        } else {
-            window = new JDialog(owner, this.title, false);
-            window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
-            window.setResizable(false);
-            window.setIconImages(AppIconFactory.createWindowIcons());
-            window.setContentPane(content);
-            window.addWindowListener(new WindowAdapter() {
-                @Override
-                public void windowClosing(WindowEvent e) {
-                    setOpen(false);
-                }
-            });
-            window.pack();
+    }
+
+    /**
+     * Окно создаётся лениво при первом открытии: чтобы скрытые JDialog не создавали нативные пиры
+     * при старте приложения (на macOS они успевают промелькнуть до показа главного окна).
+     */
+    private JDialog ensureWindow() {
+        windowInitialized = true;
+        if (window != null) {
+            return window;
         }
+        if (GraphicsEnvironment.isHeadless()) {
+            return null;
+        }
+        JDialog dialog = new JDialog(owner, title, false);
+        dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        dialog.setResizable(false);
+        dialog.setIconImages(AppIconFactory.createWindowIcons());
+        dialog.setContentPane(content);
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                setOpen(false);
+            }
+        });
+        dialog.pack();
+        window = dialog;
+        return window;
+    }
+
+    /** Создавалось ли окно (в headless-режиме тоже учитывается попытка создать пир при открытии). */
+    public boolean isWindowInitialized() {
+        return windowInitialized;
     }
 
     /** Высота карточки при ширине 792 для её текущего режима/модели. */
@@ -134,18 +152,22 @@ public final class CardWindowHost {
     /** Единственный путь открытия/закрытия: идемпотентен, уведомляет слушателя только при смене. */
     public void setOpen(boolean value) {
         if (open == value) {
-            if (value && window != null && !window.isVisible()) {
-                showWindow();
+            if (value) {
+                JDialog dialog = ensureWindow();
+                if (dialog != null && !dialog.isVisible()) {
+                    showWindow(dialog);
+                }
             }
             return;
         }
         open = value;
-        if (window != null) {
-            if (value) {
-                showWindow();
-            } else {
-                window.setVisible(false);
+        if (value) {
+            JDialog dialog = ensureWindow();
+            if (dialog != null) {
+                showWindow(dialog);
             }
+        } else if (window != null) {
+            window.setVisible(false);
         }
         if (onOpenChanged != null) {
             onOpenChanged.accept(value);
@@ -163,14 +185,15 @@ public final class CardWindowHost {
         if (window != null) {
             window.setVisible(false);
             window.dispose();
+            window = null;
         }
     }
 
-    private void showWindow() {
+    private void showWindow(JDialog dialog) {
         Rectangle screen = screenBounds();
-        Point center = StandDockHost.centerOnScreen(screen, window.getSize());
-        window.setLocation(center.x, center.y);
-        window.setVisible(true);
+        Point center = StandDockHost.centerOnScreen(screen, dialog.getSize());
+        dialog.setLocation(center.x, center.y);
+        dialog.setVisible(true);
     }
 
     private Rectangle screenBounds() {
