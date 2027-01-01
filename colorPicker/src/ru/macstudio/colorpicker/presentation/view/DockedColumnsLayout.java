@@ -4,6 +4,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.LayoutManager;
+import java.util.function.IntFunction;
 
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 
@@ -13,6 +14,21 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
  * Дети занимают назначенные ячейки независимо от своих preferred/min размеров.
  */
 public final class DockedColumnsLayout implements LayoutManager {
+
+    private final IntFunction<ColorPickerLayoutState.Widths> widthsProvider;
+
+    /** Автоматическая политика ширин {@link ColorPickerLayoutState#widths} без перегородки. */
+    public DockedColumnsLayout() {
+        this(null);
+    }
+
+    /**
+     * Раскладка с внешним поставщиком ширин (перегородка/стартовый экранный режим): поставщик получает
+     * фактическую ширину контейнера и возвращает ячейки; null — авто-политика.
+     */
+    public DockedColumnsLayout(IntFunction<ColorPickerLayoutState.Widths> widthsProvider) {
+        this.widthsProvider = widthsProvider;
+    }
 
     @Override
     public void addLayoutComponent(String name, Component comp) {
@@ -54,11 +70,22 @@ public final class DockedColumnsLayout implements LayoutManager {
         }
         int width = Math.max(1, parent.getWidth());
         int height = Math.max(1, parent.getHeight());
-        ColorPickerLayoutState.Widths widths = ColorPickerLayoutState.widths(true, width);
+        ColorPickerLayoutState.Widths widths = widthsProvider != null
+                ? widthsProvider.apply(width)
+                : ColorPickerLayoutState.widths(true, width);
         Component left = children[0];
-        Component right = children[1];
-        left.setBounds(0, 0, widths.leftCell(), height);
-        right.setBounds(widths.leftCell() + ColorPickerLayoutState.HALF_GAP, 0,
-                widths.rightCell(), height);
+        if (children.length >= 3) {
+            Component divider = children[1];
+            Component right = children[2];
+            left.setBounds(0, 0, widths.leftCell(), height);
+            divider.setBounds(widths.leftCell(), 0, ColorPickerLayoutState.HALF_GAP, height);
+            right.setBounds(widths.leftCell() + ColorPickerLayoutState.HALF_GAP, 0,
+                    widths.rightCell(), height);
+        } else {
+            Component right = children[1];
+            left.setBounds(0, 0, widths.leftCell(), height);
+            right.setBounds(widths.leftCell() + ColorPickerLayoutState.HALF_GAP, 0,
+                    widths.rightCell(), height);
+        }
     }
 }

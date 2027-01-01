@@ -10,6 +10,7 @@ import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.WindowBoundsController;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 import ru.macstudio.colorpicker.presentation.view.component.AdaptiveColumnPanel;
+import ru.macstudio.colorpicker.presentation.view.component.SplitDivider;
 
 /**
  * Оркестратор раскладки главного окна: владеет панелями дерева (центр, левая/компактная колонки,
@@ -40,6 +41,7 @@ public final class WindowLayoutOrchestrator {
     private final AdaptiveColumnPanel compactColumn;
     private final JPanel standPane;
     private final JPanel tablesPane;
+    private final SplitDivider splitDivider;
     private boolean detailsRequested;
     private boolean adjustingLayout;
     private boolean switchingLayout;
@@ -53,6 +55,8 @@ public final class WindowLayoutOrchestrator {
     private int dockedContentHeight;
     private int compactContentWidth;
     private int compactContentHeight;
+    private int dividerLeftCellWidth = -1;
+    private boolean screenFitActive;
 
     public WindowLayoutOrchestrator(WindowShell window, JPanel rootPanel, StatusBarPanel statusBar,
                                     StandDockHost standDockHost, ColorTablesHost tablesHost,
@@ -81,6 +85,7 @@ public final class WindowLayoutOrchestrator {
         standPane.setBackground(UiTheme.bgDeep());
         tablesPane = new JPanel(new BorderLayout());
         tablesPane.setBackground(UiTheme.bgDeep());
+        splitDivider = new SplitDivider(this::moveDividerTo, this::persistDivider);
         if (standDockHost != null) {
             standPane.add(standDockHost, BorderLayout.CENTER);
         }
@@ -121,11 +126,92 @@ public final class WindowLayoutOrchestrator {
         return statusHeight + verticalInset + Math.max(tablesHeight, headerHeight + standPreferredHeight);
     }
 
-    /** Подготовка стартовых размеров контента и валидация корня перед планированием границ окна. */
+    /**
+     * Подготовка стартовых размеров контента и валидация корня перед планированием границ окна.
+     * В пристыкованном режиме оценивает экранный план: при нехватке места на мониторе, но если экран
+     * вмещает полные таблицы и минимальную вьюшку с уплотнёнными отступами, включает компактные
+     * отступы и стартует вписанным в рабочую область с приоритетом полных контролов справа.
+     */
     public void prepareStartupLayout() {
+        prepareStartupLayout(null);
+    }
+
+    /**
+     * То же с рабочей областью стартового экрана: только при переданной области оценивается экранный
+     * план «все контролы на экране» (в приложении её передаёт окно через {@link WindowBoundsHost}).
+     */
+    public void prepareStartupLayout(Rectangle screenUsableArea) {
+        screenFitActive = false;
+        if (boundsHost != null) {
+            dividerLeftCellWidth = boundsHost.savedDividerLeftCellWidth();
+        }
         computeContentSizes();
+        boolean docked = standDockHost == null || standDockHost.isDocked();
+        Rectangle usable = docked ? screenUsableArea : null;
+        if (usable != null) {
+            int naturalContentW = dockedContentWidth;
+            int naturalContentH = dockedContentHeight;
+            tablesHost.setCompactSpacing(true);
+            computeContentSizes();
+            int compactContentH = dockedContentHeight;
+            ColorPickerLayoutState.ScreenFit fit = ColorPickerLayoutState.screenFit(true,
+                    usable.width, usable.height, decorationWidth, decorationHeight,
+                    naturalContentW, naturalContentH, compactContentH);
+            if (fit.active()) {
+                screenFitActive = true;
+                dockedContentWidth = fit.contentW();
+                dockedContentHeight = fit.contentH();
+            } else {
+                tablesHost.setCompactSpacing(false);
+                computeContentSizes();
+            }
+        }
         rootPanel.setSize(dockedContentWidth, dockedContentHeight);
         rootPanel.validate();
+    }
+
+    /** Активен ли стартовый экранный режим «все контролы на экране» (полные таблицы + уменьшенная вьюшка). */
+    public boolean screenFitActive() {
+        return screenFitActive;
+    }
+
+    /** Текущая ручная позиция перегородки (ширина левой ячейки) или -1, если не задана. */
+    public int dividerLeftCellWidth() {
+        return dividerLeftCellWidth;
+    }
+
+    /** Компонент-перегородка между 3D и таблицами (для проверок раскладки). */
+    public SplitDivider splitDivider() {
+        return splitDivider;
+    }
+
+    /** Признак уплотнённых вертикальных отступов правой колонки. */
+    public boolean isCompactSpacing() {
+        return tablesHost.isCompactSpacing();
+    }
+
+    /**
+     * Перетаскивание перегородки: прижимает ширину левой ячейки к допустимым границам
+     * (вьюшка ≥490, таблицы ≥330), применяет раскладку и возвращает фактическую ширину левой ячейки.
+     */
+    public int moveDividerTo(int proposedLeftCell) {
+        boolean docked = standDockHost == null || standDockHost.isDocked();
+        if (!docked) {
+            return proposedLeftCell;
+        }
+        int contentW = Math.max(1, window.getWidth() - decorationWidth);
+        ColorPickerLayoutState.Widths widths = ColorPickerLayoutState.splitWidths(contentW, proposedLeftCell);
+        dividerLeftCellWidth = widths.leftCell();
+        updateResponsiveLayout(false);
+        centerPanel.revalidate();
+        centerPanel.repaint();
+        return dividerLeftCellWidth;
+    }
+
+    private void persistDivider(int leftCell) {
+        if (boundsHost != null) {
+            boundsHost.saveDividerLeftCellWidth(leftCell);
+        }
     }
 
     /** Завершение старта: первичное применение раскладки без роста окна и запоминание размера кадра. */
@@ -176,6 +262,7 @@ public final class WindowLayoutOrchestrator {
         compactColumn.setBackground(UiTheme.bgDeep());
         standPane.setBackground(UiTheme.bgDeep());
         tablesPane.setBackground(UiTheme.bgDeep());
+        splitDivider.applyTheme();
     }
 
     /** Высота шапки в текущем вертикальном состоянии (для политики и тестов). */
@@ -185,8 +272,27 @@ public final class WindowLayoutOrchestrator {
 
     /** Контентный минимум высоты для заданного режима и размеров контента (через оркестратор таблиц). */
     public int minContentHeight(boolean docked, int contentW, int contentH) {
-        return tablesHost.apply(docked, contentW, contentH, statusHeight(), headerHeight(), detailsRequested)
+        Integer split = docked ? effectiveSplitLeftCell(contentW) : null;
+        return tablesHost.apply(docked, contentW, contentH, statusHeight(), headerHeight(), detailsRequested, split)
                 .minContentH();
+    }
+
+    /** Эффективная ширина левой ячейки: ручная перегородка, стартовый экранный режим или null (авто). */
+    private Integer effectiveSplitLeftCell(int contentW) {
+        if (dividerLeftCellWidth > 0) {
+            return dividerLeftCellWidth;
+        }
+        if (screenFitActive && contentW < ColorPickerLayoutState.DOCKED_FULL_WIDTH) {
+            return ColorPickerLayoutState.screenFitSplitLeftCell(contentW);
+        }
+        return null;
+    }
+
+    /** Ячейки для DockedColumnsLayout: ручная перегородка/экранный план или авто-политика. */
+    private ColorPickerLayoutState.Widths widthsForLayout(int contentW) {
+        Integer split = effectiveSplitLeftCell(contentW);
+        return split == null ? ColorPickerLayoutState.widths(true, contentW)
+                : ColorPickerLayoutState.splitWidths(contentW, split);
     }
 
     public int dockedContentWidth() {
@@ -221,7 +327,7 @@ public final class WindowLayoutOrchestrator {
         compactColumn.removeAllChildren();
         centerPanel.removeAll();
         leftColumn.removeAllChildren();
-        centerPanel.setLayout(new DockedColumnsLayout());
+        centerPanel.setLayout(new DockedColumnsLayout(this::widthsForLayout));
         centerPanel.setBorder(BorderFactory.createEmptyBorder());
         standPane.setBorder(BorderFactory.createEmptyBorder(10, ColorPickerLayoutState.CELL_INSET, 8, 0));
         leftColumn.addFixed(headerPanel, headerPanel, 0);
@@ -229,6 +335,7 @@ public final class WindowLayoutOrchestrator {
         leftColumn.setHorizontalPolicy(headerPanel, ColorPickerLayoutState::headerHorizontalLevel);
         tablesPane.setBorder(BorderFactory.createEmptyBorder(10, 0, 8, ColorPickerLayoutState.CELL_INSET));
         centerPanel.add(leftColumn);
+        centerPanel.add(splitDivider);
         centerPanel.add(tablesPane);
     }
 
@@ -333,8 +440,9 @@ public final class WindowLayoutOrchestrator {
             boolean docked = standDockHost == null || standDockHost.isDocked();
             int contentW = Math.max(1, window.getWidth() - decorationWidth);
             int contentH = Math.max(1, window.getHeight() - decorationHeight);
+            Integer split = docked ? effectiveSplitLeftCell(contentW) : null;
             ColorPickerLayoutState.Result res = tablesHost.apply(docked, contentW, contentH,
-                    statusHeight(), headerHeight(), detailsRequested);
+                    statusHeight(), headerHeight(), detailsRequested, split);
             boolean previousFull = lastLayout != null && !lastLayout.fallback();
 
             if (cardWindowsHost != null) {

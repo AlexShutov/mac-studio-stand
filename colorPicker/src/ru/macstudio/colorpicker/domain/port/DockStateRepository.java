@@ -1,6 +1,7 @@
 package ru.macstudio.colorpicker.domain.port;
 
 import java.util.Optional;
+import java.util.OptionalInt;
 
 import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.WindowBounds;
@@ -29,5 +30,14 @@ public interface DockStateRepository {
 
     /** Сохранить границы главного окна в системном Preferences (macOS plist / Windows реестр). */
     default void saveWindowBounds(WindowBounds bounds) {
+    }
+
+    /** Ширина левой ячейки (позиция перегородки между 3D и таблицами) в пристыкованном окне. */
+    default OptionalInt loadDividerLeftCellWidth() {
+        return OptionalInt.empty();
+    }
+
+    /** Сохранить позицию перегородки между 3D и таблицами. */
+    default void saveDividerLeftCellWidth(int leftCellWidth) {
     }
 }

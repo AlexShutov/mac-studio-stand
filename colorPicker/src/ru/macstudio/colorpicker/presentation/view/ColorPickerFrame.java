@@ -159,11 +159,11 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView, W
         decorationWidth = decoW;
         decorationHeight = decoH;
         layoutOrchestrator.setDecorations(decoW, decoH);
-        layoutOrchestrator.prepareStartupLayout();
+        layoutOrchestrator.prepareStartupLayout(boundsHost.startupUsableBounds());
         WindowBoundsController.BoundsPlan startup = boundsHost.planStartup(standDockHost.isDocked(),
                 decoW, decoH, layoutOrchestrator.dockedContentWidth(), layoutOrchestrator.dockedContentHeight(),
                 layoutOrchestrator.compactContentWidth(), layoutOrchestrator.compactContentHeight(),
-                layoutOrchestrator::minContentHeight);
+                layoutOrchestrator::minContentHeight, layoutOrchestrator.screenFitActive());
         applyMinimumWindowSize(startup.minWindowWidth(), startup.minWindowHeight());
         setBounds(startup.bounds());
 

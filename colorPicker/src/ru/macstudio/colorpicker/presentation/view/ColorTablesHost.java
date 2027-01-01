@@ -97,10 +97,28 @@ public final class ColorTablesHost {
         return Math.max(ColorTablesPanel.FULL_WIDTH, panel.getPreferredSize().width);
     }
 
+    /** Уплотнение вертикальных отступов карточек без скрытия контролов. */
+    public void setCompactSpacing(boolean compact) {
+        orchestrator.setCompactSpacing(compact);
+    }
+
+    /** Признак уплотнённых отступов правой колонки. */
+    public boolean isCompactSpacing() {
+        return orchestrator.isCompactSpacing();
+    }
+
     /** Применение политики раскладки к карточкам, видимости, деталям и метрикам плашки фолбэка. */
     public ColorPickerLayoutState.Result apply(boolean docked, int contentW, int contentH,
                                                int statusH, int headerH, boolean detailsRequested) {
         return orchestrator.apply(docked, contentW, contentH, statusH, headerH, detailsRequested);
+    }
+
+    /** Применение раскладки с явной перегородкой между 3D и таблицами (null — авто-политика). */
+    public ColorPickerLayoutState.Result apply(boolean docked, int contentW, int contentH,
+                                               int statusH, int headerH, boolean detailsRequested,
+                                               Integer leftCellWidth) {
+        return orchestrator.apply(docked, contentW, contentH, statusH, headerH, detailsRequested,
+                leftCellWidth);
     }
 
     /** Активность кнопки плашки фолбэка (совпадает с открытым окном карточки). */

@@ -26,7 +26,7 @@ public final class RenderIcon {
 
     public static void main(String[] args) {
         if (args.length < 1 || args.length > 2 || args[0].isEmpty()) {
-            System.err.println("Usage: RenderIcon <iconset-dir> [system-master.png]");
+            System.err.println("Usage: RenderIcon <iconset-dir> [master.png]");
             System.exit(1);
         }
         File dir = new File(args[0]);
@@ -54,7 +54,7 @@ public final class RenderIcon {
             int s = SIZES[i];
             File out = new File(dir, NAMES[i]);
             java.awt.image.BufferedImage image = master != null ? AppIconFactory.scaleMaster(master, s)
-                    : AppIconFactory.createSystemIcon(s);
+                    : AppIconFactory.createMasterIcon(s);
             if (!ImageIO.write(image, "png", out)) {
                 throw new IOException("PNG writer not found for " + out);
             }

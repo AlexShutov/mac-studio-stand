@@ -51,7 +51,9 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
     private final JPanel header;
     private final JLabel title;
     private final RoundButton clearButton;
+    private final JPanel inner;
     private boolean narrowHeader;
+    private boolean compactSpacing;
     private List<AppColor> renderedSelected = List.of();
 
     public SelectedColorsCard(ColorPickerController controller) {
@@ -59,7 +61,7 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
         this.controller = controller;
         ColorPickerViewModel vm = controller.viewModel();
 
-        JPanel inner = new JPanel(new BorderLayout(0, 8));
+        inner = new JPanel(new BorderLayout(0, 8));
         inner.setOpaque(false);
         inner.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
 
@@ -94,6 +96,23 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
         inner.add(body, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
         render(vm);
+    }
+
+    /** Уплотнение вертикальных отступов без скрытия заголовка и кнопки «Очистить список». */
+    public void setCompactSpacing(boolean compact) {
+        if (compact == compactSpacing) {
+            return;
+        }
+        compactSpacing = compact;
+        inner.setBorder(BorderFactory.createEmptyBorder(compact ? 6 : 10, 14, compact ? 4 : 10, 14));
+        ((BorderLayout) inner.getLayout()).setVgap(compact ? 4 : 8);
+        revalidate();
+        repaint();
+    }
+
+    /** Признак уплотнённых отступов карточки. */
+    public boolean isCompactSpacing() {
+        return compactSpacing;
     }
 
     /**

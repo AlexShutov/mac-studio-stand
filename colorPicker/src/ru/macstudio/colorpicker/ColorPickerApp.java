@@ -1,7 +1,11 @@
 package ru.macstudio.colorpicker;
 
 import javax.swing.SwingUtilities;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 import ru.macstudio.colorpicker.app.CliOptions;
 import ru.macstudio.colorpicker.app.CliRunner;
@@ -24,6 +28,7 @@ import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
+import ru.macstudio.colorpicker.presentation.view.AppIconFactory;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
 
 /**
@@ -41,6 +46,12 @@ public final class ColorPickerApp {
         // напрямую; имя в строке меню. Оба свойства читаются при инициализации AWT — только до него.
         System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
         System.setProperty("apple.awt.application.name", "Mac Studio Color Picker");
+        if (isMacOs()) {
+            String dockIcon = prepareMacDockIcon();
+            if (dockIcon != null) {
+                System.setProperty("apple.awt.application.icon", dockIcon);
+            }
+        }
         PaletteService paletteService = new PaletteService(new BuiltInPaletteSource(),
                 new JsonDefaultColorSchemeSource());
         ThemeController themeController = new ThemeController(new PropertiesThemeSource(),
@@ -73,6 +84,30 @@ public final class ColorPickerApp {
             }
             frame.setVisible(true);
         });
+    }
+
+    /** Признак macOS по системному свойству ОС. */
+    public static boolean isMacOs() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
+    }
+
+    /**
+     * Готовит файл иконки Dock из ресурса «вид модели сбоку» (как иконка внутри приложения:
+     * шапка/окна/диалоги) для свойства {@code apple.awt.application.icon}, которое AWT читает
+     * только до инициализации. Возвращает абсолютный путь временного PNG или null при сбое.
+     */
+    public static String prepareMacDockIcon() {
+        try (InputStream in = ColorPickerApp.class.getResourceAsStream(AppIconFactory.MASTER_RESOURCE)) {
+            if (in == null) {
+                return null;
+            }
+            Path file = Files.createTempFile("macstudio-colorpicker-icon-", ".png");
+            Files.copy(in, file, StandardCopyOption.REPLACE_EXISTING);
+            file.toFile().deleteOnExit();
+            return file.toAbsolutePath().toString();
+        } catch (IOException | RuntimeException ex) {
+            return null;
+        }
     }
 
     /** Геометрия подставки; null, если ассет недоступен — тогда панель покажет заглушку. */

@@ -50,7 +50,7 @@ echo "== 5/7 regenerate Windows ICO and verify macOS iconset PNG set"
 ICONSET="$TMP/AppIcon.iconset"
 mkdir -p "$ICONSET"
 "$JAVA" -Djava.awt.headless=true -cp color-picker.jar mac/tools/RenderIcon.java "$ICONSET" \
-  assets/app_icon_app.png
+  assets/app_icon_wb.png
 COUNT="$(find "$ICONSET" -name '*.png' -type f | wc -l | tr -d ' ')"
 if [ "$COUNT" != "10" ]; then
   echo "apply-scheme.sh: iconset должен содержать 10 PNG, найдено $COUNT" >&2

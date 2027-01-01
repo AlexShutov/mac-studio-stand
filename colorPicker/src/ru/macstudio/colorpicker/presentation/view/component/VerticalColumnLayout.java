@@ -13,10 +13,19 @@ import java.awt.LayoutManager;
  * растянутой раскладки), поэтому минимум окна стабилен при изменении размеров.
  */
 public final class VerticalColumnLayout implements LayoutManager {
-    private final int gap;
+    private int gap;
 
     public VerticalColumnLayout(int gap) {
         this.gap = Math.max(0, gap);
+    }
+
+    /** Изменение зазора между карточками (уплотнение стартового режима). */
+    public void setGap(int gap) {
+        this.gap = Math.max(0, gap);
+    }
+
+    public int gap() {
+        return gap;
     }
 
     @Override

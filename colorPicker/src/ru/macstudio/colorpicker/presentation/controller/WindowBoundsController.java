@@ -26,6 +26,14 @@ public final class WindowBoundsController {
     public record BoundsPlan(Rectangle bounds, int minWindowWidth, int minWindowHeight) {
     }
 
+    /** Рабочая область экрана: логические границы минус отступы меню-бара/панели задач. */
+    public static Rectangle usableBounds(Rectangle screen, Insets insets) {
+        Insets in = insets == null ? new Insets(0, 0, 0, 0) : insets;
+        return new Rectangle(screen.x + in.left, screen.y + in.top,
+                Math.max(1, screen.width - in.left - in.right),
+                Math.max(1, screen.height - in.top - in.bottom));
+    }
+
     /** Стартовые границы окна по полному контенту: центрирование по рабочей области, прижатие к верху. */
     public static Rectangle contentBoundsOnScreen(Rectangle screen, Insets insets, int width, int height) {
         Insets in = insets == null ? new Insets(0, 0, 0, 0) : insets;
@@ -70,9 +78,41 @@ public final class WindowBoundsController {
     public static BoundsPlan startupBounds(boolean docked, Rectangle savedMain, Rectangle screen, Insets insets,
                                            int decoW, int decoH, int dockedContentW, int dockedContentH,
                                            int compactContentW, int compactContentH, LayoutMinimum minimum) {
+        return startupBounds(docked, savedMain, screen, insets, decoW, decoH, dockedContentW, dockedContentH,
+                compactContentW, compactContentH, minimum, false);
+    }
+
+    /**
+     * Стартовый план с приоритетом полных контролов ({@code screenFitPreferred}): если экран позволяет
+     * стартовать вписанным в рабочую область с полными таблицами и уменьшенной вьюшкой, слишком сжатые
+     * сохранённые границы (например, прижатые ОС при первом запуске на маленьком экране) игнорируются
+     * и окно стартует по экранному плану; сохранённые границы, вмещающие все контролы, восстанавливаются
+     * с прижатием к рабочей области; слишком большие — ужимаются до экрана.
+     */
+    public static BoundsPlan startupBounds(boolean docked, Rectangle savedMain, Rectangle screen, Insets insets,
+                                           int decoW, int decoH, int dockedContentW, int dockedContentH,
+                                           int compactContentW, int compactContentH, LayoutMinimum minimum,
+                                           boolean screenFitPreferred) {
         if (docked) {
             int minWinW = ColorPickerLayoutState.DOCKED_MIN_WIDTH + decoW;
-            if (savedMain != null) {
+            if (savedMain != null && screenFitPreferred) {
+                Rectangle usable = usableBounds(screen, insets);
+                int cappedW = Math.min(Math.max(savedMain.width, minWinW), Math.max(minWinW, usable.width));
+                int cappedH = Math.min(Math.max(savedMain.height, 1), Math.max(1, usable.height));
+                int savedContentW = cappedW - decoW;
+                int savedContentH = cappedH - decoH;
+                boolean fitsAllControls = savedContentW >= ColorPickerLayoutState.FULL_CONTROLS_MIN_WIDTH
+                        && savedContentH >= dockedContentH;
+                if (fitsAllControls) {
+                    int minContentH = minimum.minContentHeight(true, savedContentW, Math.max(1, savedContentH));
+                    int minWinH = minContentH + decoH;
+                    cappedH = Math.max(cappedH, minWinH);
+                    Rectangle clamped = new Rectangle(savedMain.x, savedMain.y, cappedW, cappedH);
+                    Rectangle bounds = restoreBoundsOnScreen(clamped, usable, minWinW, minWinH);
+                    return new BoundsPlan(bounds, minWinW, minWinH);
+                }
+            }
+            if (savedMain != null && !screenFitPreferred) {
                 int targetWinW = Math.max(savedMain.width, minWinW);
                 int minContentH = minimum.minContentHeight(true, targetWinW - decoW,
                         Math.max(1, savedMain.height - decoH));
