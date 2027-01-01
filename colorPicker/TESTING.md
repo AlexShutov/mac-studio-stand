@@ -606,3 +606,77 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
 `colors.json` не менялся. Ручные пункты Apple Silicon — `tools/mac_check.md` раздел «Порядок деградации
 при ресайзе по ширине (30.12.2026)»; багхунт — `docs/BUGS.md` раздел «Багхунтинг порядка деградации при
 ресайзе (30.12.2026)», `BUG-R-01..02`.
+
+
+## 16. Стартовый экранный режим, компактные отступы и перегородка (01.01.2027)
+
+Ветка `agent/2027-01-01-mac-layout-divider-icon`; жалоба пользователя на Mac Retina 1512×982:
+при каждом запуске слева большая 3D-визуализация, справа контролы схлопнуты (только HEX_ONLY «Цвет»,
+список и плашка кнопок; палитра/назначение скрыты) из-за сохранённых ОС/устаревших границ ~1343×884 —
+естественный пристыкованный контент 1634×973 не помещался в рабочую область 1512×944. Дополнительно
+запрошены перегородка между секциями для ручного изменения ширины и иконка приложения macOS «вид сбоку»
+как внутри приложения (на Windows ICO работает, в Dock macOS показывалась стандартная иконка Java).
+
+Реализация:
+- `ColorPickerLayoutState`: константы `VIEW_MIN_CELL_WIDTH=508`, `FULL_CONTROLS_MIN_WIDTH=1332`,
+  `TABLES_COMPACT_GAP=2`; `splitWidths(contentW, leftCell)` (клэмп left 508..W−14−348, right получает
+  остаток, таблицы/вьюшка из ячеек), `screenFitSplitLeftCell(contentW)=W−14−810`, чистый план
+  `screenFit(docked, usableW, usableH, decoW, decoH, naturalW, naturalH, compactContentH)` (не активен
+  для 1200×800/800×600/1366×768/узкого портрета; для 1512×982 логического экрана с usable 1512×944 и
+  deco 0×28 → active 1512×862/910); перегрузка `solve(Input, Integer leftCell)`.
+- Компактные отступы без скрытия контролов: `setCompactSpacing` у `ColorPickerCard` (border 6/4, vgap 4,
+  FULL высота 258 вместо 272; `fullHeight()` учитывает режим), `SelectedColorsCard` (6/4, vgap 4 → 194),
+  `PaletteCard` (вертикальные поля 4, title gap 2 → 173), `AssignmentCard` (6/4, vgap 2, скрыт strut
+  заголовка, верхние поля групп 0, зазоры рядов 1 → 225), `ColorTablesPanel.setVerticalGap` через
+  мутабельный `VerticalColumnLayout.gap`; `ColorTablesOrchestrator.setCompactSpacing` переключает все
+  карточки и зазор; `tablesHeightForWidth(792)` 925→862, заголовки и кнопка «Очистить список» остаются
+  видимыми (`testCompactSpacing`).
+- Старт: `ColorPickerFrame` передаёт `boundsHost.startupUsableBounds()` в
+  `WindowLayoutOrchestrator.prepareStartupLayout(usableArea)`; при active включаются компактные отступы,
+  contentW=min(1634, usableW), contentH=компактная высота; `WindowBoundsController.startupBounds(...,
+  screenFitPreferred=true)` игнорирует сжатые сохранённые границы (не вмещают полный контрол-план по
+  ширине ≥1332 и высоте ≥compact height), принимает вмещающие с прижатием к рабочей области,
+  ужимает слишком большие. `WindowBoundsHost.startupConfiguration()` возвращает конфигурацию окна,
+  если её границы не совпадают ни с одним экраном среды (детерминизм headless-тестов на macOS).
+- Перегородка: новый `SplitDivider` (14 px, курсор E_RESIZE, линия и ручка с 3 точками, тема UiTheme,
+  MouseAdapter: press запоминает смещение захвата, drag вызывает `IntUnaryOperator`, release —
+  `IntConsumer` коммита); `DockedColumnsLayout(IntFunction<Widths>)` раскладывает
+  left|divider|tablesPane; `WindowLayoutOrchestrator.effectiveSplitLeftCell` (ручная позиция → экранный
+  авто-сплит при W<1634 → null-авто), `widthsForLayout`, `moveDividerTo` (клэмп+relayout), сохранение
+  в `DockStateRepository.loadDividerLeftCellWidth/saveDividerLeftCellWidth` (`PreferencesDockStateRepository`
+  ключ `dividerLeftCellWidth`), загрузка в `prepareStartupLayout`; `ColorTablesHost.apply(..., leftCell)`
+  и `ColorTablesOrchestrator.apply(..., leftCell)`.
+- Иконка macOS: `AppIconFactory.MASTER_RESOURCE` (вид сбоку `app_icon_wb.png`) используется для
+  `mac/tools/RenderIcon.java` по умолчанию (`createMasterIcon`), `mac/make-icon.sh` проверяет свежесть
+  `assets/app_icon_wb.png` в jar; `ColorPickerApp.prepareMacDockIcon()` извлекает временный PNG мастера
+  и ставит `apple.awt.application.icon` до AWT; `run_colorPicker.sh` на macOS запускает свежий
+  `.app` (совпадает jar по `cmp`), иначе `java -Xdock:icon=... -jar`; `.app` собран через
+  `sh mac/build-app.sh` (ICNS из вида сбоку, код 0, проверки CFBundleIconFile/cmp пройдены).
+
+Фактические проверки (01.01.2027, Apple Silicon, macOS):
+- `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (143/143 tests)`
+  (24 Domain, 16 Data, 97 Presentation, 6 ArchitectureGuard); 6 новых тестов:
+  `testScreenFitPlan` (1512×982 active, 1728×1117 inactive natural, 1728×982 wide-short active
+  1634×862, 1200×800/800×600/1366×768/портрет inactive, undocked inactive),
+  `testSplitWidthsAndSolve` (split 688/810 → таблицы 792 FULL/вьюшка 670, клампы 508/348, solve с
+  leftCell не даёт fallback в отличие от авто-политики на 1512),
+  `testCompactSpacing` (925→862, высоты карточек 258/194/173/225, заголовки палитры/назначения и кнопка
+  очистки видны, возврат к 925), `testScreenFitStartupOrchestrator` (StubWindow 1512×982, сохранённые
+  992×780 игнорируются, экранный план вписан в монитор, divider x=688, таблицы pane 810/panel 792,
+  FULL, все 4 карточки видны, плашка скрыта), `testSplitDividerDragAndPersistence` (курсор/ширина 14,
+  отрисовка пикселей линии/ручки, drag мышью 810→600, сохранение 600 один раз на release, relayout
+  панелей 600/1020/1002 и FULL, клампы 508/1272 и HEX_ONLY/плашка на таблицах 330, reload сохранённой
+  перегородки 600 после prepareStartupLayout), `testMacDockIconResource` (временный файл совпадает
+  байт-в-байт с ресурсом `app_icon_wb.png`, `isMacOs`); расширен `testDockStateRepository` (round-trip
+  ключа перегородки и очистка нулём).
+- Живой запуск jar с `--out` во временный файл: лог старта показал `fit=true content=1512x910`,
+  `plan=Rectangle[x=0,y=44,width=1512,height=938]`, окно реально 1512×938 в (0,44) (помещается в
+  рабочую область 1512×944), больше не ужимается ОС до 1343×884/992×780.
+- Собран `mac/dist/Mac Studio Color Picker.app` (`sh mac/build-app.sh` код 0, проверки бандла пройдены);
+  запуск через `./run_colorPicker.sh --out ...` ушёл в бинарник бандла (процесс
+  `.../Contents/MacOS/Mac Studio Color Picker`), окно 1512×938 в (0,44); `NSRunningApplication.icon`
+  процесса = 1024 PNG «вид сбоку» с ∞ (совпадает с мастером внутри приложения), bundleId
+  `ru.macstudio.colorpicker`.
+- Ручные GUI-пункты (перетаскивание перегородки мышью, полный визуальный осмотр всех карточек на
+  1512×982, иконка в реальном Dock/Finder, крошечные экраны) — `tools/mac_check.md`,
+  раздел «Экранный старт, перегородка и иконка macOS (01.01.2027)» (статус: ждёт пользователя).

@@ -124,10 +124,11 @@ src/ru/macstudio/colorpicker/
       PaletteStrip.java                  # Scrollable-полоса фиксированной сетки палитры
       AssignmentCard.java                # карточка назначения окон 1–44 (4×11 плиток)
       StatusBarPanel.java                # нижняя строка статуса и цикла
-      AppIconFactory.java                # окно/шапка — «вид модели сбоку» из ресурса темы или векторный fallback; система (ICO/ICNS) — прозрачный 3D-мастер ∞/∯
+      AppIconFactory.java                # окно/шапка/иконка macOS Dock+ICNS — «вид модели сбоку» (MASTER_RESOURCE); Windows ICO — прозрачный 3D-мастер ∞/∯ (SYSTEM_MASTER_RESOURCE)
       BrandMark.java                     # кэш иконки шапки с перегенерацией в applyTheme
       CardWindowHost.java                # немодальный диалог карточки 792 px с обновлением темы и иконки
       ColorTablesPanel.java, FallbackButtonsPanel.java, HeaderPanel.java, DockedColumnsLayout.java
+      # DockedColumnsLayout принимает IntFunction<Widths> (перегородка/экранный план) и раскладывает left|SplitDivider(14)|tables
     view/component/
       PaintUtils.java                    # rr(), paintSwatch(), truncateDraw(), paintSelectionOutline()
       CardPanel.java, AccentButton.java, RoundButton.java, MainSwatch.java, PaletteSwatch.java
@@ -777,11 +778,16 @@ NORTH с удалением из старого родителя (`buildDockedTr
   мастер «вид модели сбоку» для WB и dark), при отсутствии/ошибке PNG строит новый векторный силуэт
   подставки сбоку из текущих токенов (тёмная плитка, корпус, свечение cyan/pink, знак ∞);
   `createMasterIcon(size)` явно грузит `MASTER_RESOURCE` независимо от темы; `createWindowIcons()`
-  даёт набор 64/256/1024 для `setIconImages` окон и диалогов. Системная/упаковочная иконка
-  (Windows ICO, macOS ICNS, app-image) — отдельный прозрачный 3D-мастер со стороны угла со знаками
-  ∞ и ∯ `SYSTEM_MASTER_RESOURCE = "/assets/app_icon_app.png"`: `createSystemIcon(size)` и
-  `scaleMaster(master,size)` (общий `renderScaled`), им пользуются `tools/RenderIconIco.java` и
-  `mac/tools/RenderIcon.java`; мастер рендерится постером с `--transparent` (alpha 0 вне модели).
+  даёт набор 64/256/1024 для `setIconImages` окон и диалогов. С 01.01.2027 иконка macOS (ICNS бандла
+  и Dock) — тот же вид сбоку `MASTER_RESOURCE`: `mac/tools/RenderIcon.java` по умолчанию вызывает
+  `createMasterIcon(size)`, `mac/make-icon.sh` проверяет свежесть `assets/app_icon_wb.png` в jar;
+  `ColorPickerApp.prepareMacDockIcon()` до инициализации AWT извлекает временный PNG мастера и ставит
+  свойство `apple.awt.application.icon`, а `run_colorPicker.sh` на macOS предпочитает свежий `.app`
+  (совпадающий jar), иначе `java -jar` с `-Xdock:icon`. Windows-иконка (ICO) и app-image остаются на
+  отдельном прозрачном 3D-мастере со стороны угла со знаками ∞ и ∯
+  `SYSTEM_MASTER_RESOURCE = "/assets/app_icon_app.png"`: `createSystemIcon(size)` и
+  `scaleMaster(master,size)` (общий `renderScaled`), им пользуется `tools/RenderIconIco.java`;
+  мастер рендерится постером с `--transparent` (alpha 0 вне модели).
   Цвета схемы ролей/цикла едины для дефолтного состояния, постера без `--colors` и мастеров иконок
   (`assets/default_scheme.json`; смена схемы — навык `.kilo/skills/colorpicker-default-colors`).
   `BrandMark.applyTheme()` перегенерирует кэшированный `BufferedImage` (46×46, прозрачные углы
@@ -902,10 +908,24 @@ NORTH с удалением из старого родителя (`buildDockedTr
   `CardWindowHost` (одно окно) и `StandDockHost` не менялись по роли.
 - **`WindowLayoutOrchestrator`** (`presentation.view`, Mediator/оркестратор раскладки окна): владеет
   панелями дерева (`centerPanel`, `leftColumn`, `compactColumn`, `standPane`, `tablesPane`,
-  `HeaderPanel`), строит docked/compact дерево через `AdaptiveColumnPanel` и `DockedColumnsLayout`,
-  готовит стартовые размеры (`prepareStartupLayout`, `computeContentSizes`), хранит
-  `dockedContentWidth/Height`, `compactContentWidth/Height`, `detailsRequested`, флаги
-  `startupPhase/adjustingLayout/switchingLayout`, `lastLayout`, декорации; обрабатывает оконные
+  `splitDivider`, `HeaderPanel`), строит docked/compact дерево через `AdaptiveColumnPanel` и
+  `DockedColumnsLayout(this::widthsForLayout)` (три компонента: leftColumn | SplitDivider 14 px |
+  tablesPane), готовит стартовые размеры (`prepareStartupLayout(Rectangle usableArea)`,
+  `computeContentSizes`), хранит `dockedContentWidth/Height`, `compactContentWidth/Height`,
+  `detailsRequested`, флаги `startupPhase/adjustingLayout/switchingLayout/screenFitActive`,
+  `dividerLeftCellWidth` (−1 — авто), `lastLayout`, декорации. Стартовый экранный план
+  (`ColorPickerLayoutState.screenFit`): при нехватке места для естественных 1634×973, но если рабочая
+  область ≥1332 по ширине и ≥ компактной высоты контента (карточки с уплотнёнными отступами:
+  `ColorTablesOrchestrator.setCompactSpacing(true)`, высоты 258/194/173/225, таблицы 862 вместо 925),
+  включает компактные отступы и стартует contentW = min(1634, ширина экрана), contentH = компактная
+  высота (1512×982 → 1512×910, окно 1512×938 в (0,44)); правые таблицы держат FULL 792, левая вьюшка
+  сжимается до 670 (`effectiveSplitLeftCell`/`screenFitSplitLeftCell`). Ручная перегородка
+  `SplitDivider` (14 px, E_RESIZE, линия и ручка-захват, тема UiTheme) вызывает
+  `moveDividerTo(proposedLeftCell)` → `splitWidths` (клэмп ячейки 508..W−362), `updateResponsiveLayout`,
+  сохраняет позицию при отпускании (`WindowBoundsHost.saveDividerLeftCellWidth` →
+  `DockStateRepository.dividerLeftCellWidth`); `prepareStartupLayout` загружает её при старте.
+  `ColorTablesHost.apply(..., splitLeft)` передаёт явную левую ячейку в `ColorPickerLayoutState.solve(in, leftCell)`.
+  Обрабатывает оконные
   колбэки: `onFrameSizeChanged` (игнор одинакового размера, `updateResponsiveLayout(false)`, перерисовка
   шапки), `onContentRendered` (рост контента в рабочем режиме), `setVisible` через `updateResponsiveLayout(false)`,
   смена стыковки `onDockChanged` → `applyDockLayout` (дерево + `WindowBoundsHost.planDocked/planCompact`
