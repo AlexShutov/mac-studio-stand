@@ -29,6 +29,12 @@ public final class ColorPickerLayoutState {
     public static final int DOCKED_MIN_WIDTH = CELL_INSET + VIEW_MIN_WIDTH + HALF_GAP
             + TABLES_MIN_WIDTH + CELL_INSET;
     /**
+     * Стартовая ширина левой ячейки (позиция перегородки) по умолчанию: на экране 1512 px
+     * таблицы получают 879 px (полные контролы 792 без деградации), а 3D-вьюшка остаётся
+     * крупной (583 px). Совпадает с положением перегородки из эталонного скриншота.
+     */
+    public static final int DEFAULT_DIVIDER_LEFT_CELL_WIDTH = 601;
+    /**
      * Минимальная контентная ширина, при которой ещё можно показать полные таблицы 792
      * и минимальную вьюшку 490 одновременно (ячейки 810 + 508 и зазор 14).
      */
@@ -90,7 +96,8 @@ public final class ColorPickerLayoutState {
                          boolean showAssignment, boolean showFallback, boolean showPaletteButton,
                          boolean showAssignmentButton, boolean showDetailsButton,
                          ButtonMetrics buttons, int visibleH, int fullH, int floorH,
-                         int requiredContentH, int requiredFullContentH, int minContentH, int minContentW) {
+                         int requiredContentH, int requiredFullContentH, int minContentH, int minContentW,
+                         boolean widthFallback, int heightShortage) {
     }
 
     /**
@@ -140,10 +147,15 @@ public final class ColorPickerLayoutState {
         return new Widths(cell, rightCell, tables, view);
     }
 
-    /** Стартовая ширина левой ячейки для экранного режима: правые таблицы держат полные 792, вьюшка сжимается. */
+    /** Стартовая ширина левой ячейки для экранного режима: фиксированная перегородка 601 в допустимых границах. */
     public static int screenFitSplitLeftCell(int contentW) {
         int w = Math.max(DOCKED_MIN_WIDTH, contentW);
-        return w - HALF_GAP - LEFT_FULL_CELL_WIDTH;
+        return clamp(DEFAULT_DIVIDER_LEFT_CELL_WIDTH, VIEW_MIN_CELL_WIDTH, w - HALF_GAP - RIGHT_MIN_CELL_WIDTH);
+    }
+
+    /** Горизонтальная ступень карточки выбранных цветов (пока только узкий двухстрочный заголовок). */
+    public static int selectedHorizontalLevel(int tablesWidth) {
+        return tablesWidth < SELECTED_HEADER_TWO_ROWS_BELOW ? 1 : 0;
     }
 
     /**
@@ -218,19 +230,41 @@ public final class ColorPickerLayoutState {
         Mode mode = modeForTablesWidth(tablesWidth);
         // Эффективная высота шапки по её вертикальному состоянию: FULL 78, NO_SUBTITLE динамическая, COLLAPSED 0.
         int headerH = Math.max(0, Math.min(HEADER_FULL_HEIGHT, in.headerH()));
-        int cards = 3 + (in.allowAssignment() ? 1 : 0);
+        int gap = TABLES_GAP;
+        boolean allowAssignment = in.allowAssignment();
+        int cards = 3 + (allowAssignment ? 1 : 0);
         int fullH = in.colorH() + in.selectedH() + in.paletteH()
-                + (in.allowAssignment() ? in.assignmentH() : 0) + TABLES_GAP * (cards - 1);
+                + (allowAssignment ? in.assignmentH() : 0) + gap * (cards - 1);
         int availableH = (in.docked()
                 ? in.contentH() - in.statusH()
                 : in.contentH() - in.statusH() - headerH) - VERTICAL_INSET;
+        boolean widthFallback = tablesWidth < TABLES_FULL_WIDTH;
         boolean heightFallback = availableH < fullH;
-        boolean fallback = tablesWidth < TABLES_FULL_WIDTH || heightFallback;
-        boolean detailsOpen = in.detailsRequested() && fallback && mode != Mode.FULL;
+        boolean fallback = widthFallback || heightFallback;
 
-        ButtonMetrics buttons = fallback
-                ? buttons(tablesWidth, in.allowAssignment(), mode != Mode.FULL)
-                : ButtonMetrics.none();
+        // Поэтапная вертикальная деградация: сначала палитра сворачивается в одну кнопку,
+        // затем (если места всё ещё мало) сжимается карточка выбранных цветов, и только после
+        // исчерпания её шагов сворачивается назначение цветов окнам.
+        boolean assignmentCollapsed = false;
+        if (widthFallback) {
+            assignmentCollapsed = allowAssignment;
+        } else if (heightFallback) {
+            ButtonMetrics paletteOnly = buttons(tablesWidth, true, false, false);
+            int stage1Children = allowAssignment ? 4 : 3;
+            int stage1Need = in.colorH() + in.selectedH() + (allowAssignment ? in.assignmentH() : 0)
+                    + paletteOnly.pagerHeight() + gap * (stage1Children - 1);
+            assignmentCollapsed = allowAssignment && availableH < stage1Need;
+        }
+
+        boolean detailsOpen = in.detailsRequested() && fallback && mode != Mode.FULL;
+        ButtonMetrics buttons;
+        if (widthFallback) {
+            buttons = buttons(tablesWidth, true, allowAssignment, mode != Mode.FULL);
+        } else if (heightFallback) {
+            buttons = buttons(tablesWidth, true, allowAssignment && assignmentCollapsed, false);
+        } else {
+            buttons = ButtonMetrics.none();
+        }
         int pagerH = fallback ? buttons.pagerHeight() : 0;
 
         int visibleH;
@@ -238,18 +272,23 @@ public final class ColorPickerLayoutState {
             visibleH = fullH;
         } else if (detailsOpen) {
             visibleH = pagerH;
+        } else if (widthFallback) {
+            visibleH = in.colorH() + in.selectedH() + pagerH + 2 * gap;
+        } else if (allowAssignment && !assignmentCollapsed) {
+            int paletteOnlyPager = buttons(tablesWidth, true, false, false).pagerHeight();
+            visibleH = in.colorH() + in.selectedH() + in.assignmentH() + paletteOnlyPager + 3 * gap;
         } else {
-            visibleH = in.colorH() + in.selectedH() + pagerH + 8;
+            visibleH = in.colorH() + in.selectedH() + pagerH + 2 * gap;
         }
 
         int floorH;
         if (mode == Mode.FULL) {
-            int floorPagerH = buttons(tablesWidth, in.allowAssignment(), false).pagerHeight();
-            floorH = in.colorH() + in.selectedH() + floorPagerH + 8;
+            int floorPagerH = buttons(tablesWidth, true, allowAssignment, false).pagerHeight();
+            floorH = in.colorH() + in.selectedH() + floorPagerH + 2 * gap;
         } else if (detailsOpen) {
             floorH = pagerH;
         } else {
-            floorH = in.colorH() + in.selectedH() + pagerH + 8;
+            floorH = in.colorH() + in.selectedH() + pagerH + 2 * gap;
         }
 
         int requiredContentH = in.docked()
@@ -266,15 +305,19 @@ public final class ColorPickerLayoutState {
         boolean showColor = !detailsOpen;
         boolean showSelected = !detailsOpen;
         boolean showPalette = !fallback;
-        boolean showAssignment = in.allowAssignment() && !fallback;
+        boolean showAssignment = allowAssignment && !detailsOpen && !widthFallback
+                && (!heightFallback || !assignmentCollapsed);
         boolean showFallback = fallback;
         boolean paletteButton = fallback;
-        boolean assignmentButton = fallback && in.allowAssignment();
+        boolean assignmentButton = fallback && allowAssignment
+                && (widthFallback || (heightFallback && assignmentCollapsed));
         boolean detailsButton = fallback && mode != Mode.FULL;
+        int heightShortage = Math.max(0, visibleH - availableH);
         return new Result(widths, mode, fallback, heightFallback, detailsOpen,
                 showColor, showSelected, showPalette, showAssignment, showFallback,
                 paletteButton, assignmentButton, detailsButton, buttons,
-                visibleH, fullH, floorH, requiredContentH, requiredFullContentH, minContentH, minContentW);
+                visibleH, fullH, floorH, requiredContentH, requiredFullContentH, minContentH, minContentW,
+                widthFallback, heightShortage);
     }
 
     /**
@@ -283,7 +326,16 @@ public final class ColorPickerLayoutState {
      * ширину таблиц (одинаковая высота, шрифт и зазоры между кнопками в высоте плашки).
      */
     public static ButtonMetrics buttons(int tablesWidth, boolean allowAssignment, boolean detailsButton) {
-        int n = 1 + (allowAssignment ? 1 : 0) + (detailsButton ? 1 : 0);
+        return buttons(tablesWidth, true, allowAssignment, detailsButton);
+    }
+
+    /**
+     * Метрики кнопок плашки для явного подмножества кнопок: палитра (кнопка всегда при
+     * сворачивании), назначение (если включено и свёрнуто) и детали (при режиме карточки не FULL).
+     */
+    public static ButtonMetrics buttons(int tablesWidth, boolean paletteButton, boolean assignmentButton,
+                                        boolean detailsButton) {
+        int n = (paletteButton ? 1 : 0) + (assignmentButton ? 1 : 0) + (detailsButton ? 1 : 0);
         if (n <= 0) {
             return ButtonMetrics.none();
         }

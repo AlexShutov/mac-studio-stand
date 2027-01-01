@@ -27,7 +27,6 @@ import ru.macstudio.colorpicker.presentation.view.component.ColorSequence;
 import ru.macstudio.colorpicker.presentation.view.component.ColorSlot;
 import ru.macstudio.colorpicker.presentation.view.component.Compressible;
 import ru.macstudio.colorpicker.presentation.view.component.MainColorsContainer;
-import ru.macstudio.colorpicker.presentation.view.component.PreferredHeightStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
 import ru.macstudio.colorpicker.presentation.view.component.SelectedColorsPanel;
 
@@ -52,6 +51,18 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
     private final JLabel title;
     private final RoundButton clearButton;
     private final JPanel inner;
+    private static final int SIDE_PADDING = 14;
+    /** Минимальный вертикальный отступ карточки при деградации (px). */
+    private static final int MIN_VERTICAL_PADDING = 2;
+    /** Минимальный зазор «заголовок → грид» (визуально около 2 мм с учётом центрирования заголовка). */
+    private static final int MIN_HEADER_GAP = 2;
+    /** Ступени вертикальной деградации: 0 база, 1 минимальные отступы, 2..4 сжатие грида 0.9/0.8/0.7, 5 скрытие заголовка. */
+    private static final int MAX_VERTICAL_LEVEL = 5;
+    private static final double[] GRID_SCALES = {1.0, 1.0, 0.9, 0.8, 0.7, 0.7};
+    private int baseBorderTop = 10;
+    private int baseBorderBottom = 10;
+    private int baseVgap = 8;
+    private int verticalLevel;
     private boolean narrowHeader;
     private boolean compactSpacing;
     private List<AppColor> renderedSelected = List.of();
@@ -104,10 +115,64 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
             return;
         }
         compactSpacing = compact;
-        inner.setBorder(BorderFactory.createEmptyBorder(compact ? 6 : 10, 14, compact ? 4 : 10, 14));
-        ((BorderLayout) inner.getLayout()).setVgap(compact ? 4 : 8);
+        baseBorderTop = compact ? 6 : 10;
+        baseBorderBottom = compact ? 4 : 10;
+        baseVgap = compact ? 4 : 8;
+        verticalLevel = 0;
+        applyVerticalState(verticalLevel);
+    }
+
+    /** Применяет состояние вертикальной деградации: отступы, масштаб грида и видимость заголовка. */
+    private void applyVerticalState(int level) {
+        int clamped = Math.max(0, Math.min(MAX_VERTICAL_LEVEL, level));
+        verticalLevel = clamped;
+        boolean minSpacing = clamped >= 1;
+        int top = minSpacing ? MIN_VERTICAL_PADDING : baseBorderTop;
+        int bottom = minSpacing ? MIN_VERTICAL_PADDING : baseBorderBottom;
+        int gap = minSpacing ? MIN_HEADER_GAP : baseVgap;
+        header.setVisible(clamped < MAX_VERTICAL_LEVEL);
+        inner.setBorder(BorderFactory.createEmptyBorder(top, SIDE_PADDING, bottom, SIDE_PADDING));
+        ((BorderLayout) inner.getLayout()).setVgap(gap);
+        body.setGridScale(GRID_SCALES[clamped]);
         revalidate();
         repaint();
+    }
+
+    /** Высота карточки на заданной ступени вертикальной деградации без побочных эффектов. */
+    private int heightAtLevel(int level, int width) {
+        int clamped = Math.max(0, Math.min(MAX_VERTICAL_LEVEL, level));
+        boolean minSpacing = clamped >= 1;
+        int top = minSpacing ? MIN_VERTICAL_PADDING : baseBorderTop;
+        int bottom = minSpacing ? MIN_VERTICAL_PADDING : baseBorderBottom;
+        int gap = minSpacing ? MIN_HEADER_GAP : baseVgap;
+        boolean headerVisibleState = clamped < MAX_VERTICAL_LEVEL;
+        int headerHeight = headerVisibleState ? header.getPreferredSize().height : 0;
+        int contentWidth = Math.max(0, width - 2 * SIDE_PADDING);
+        int bodyHeight = body.contentHeightForScale(contentWidth, GRID_SCALES[clamped]);
+        return top + bottom + (headerVisibleState ? headerHeight + gap : 0) + bodyHeight;
+    }
+
+    /**
+     * Зарезервированный шаг горизонтального поглощения ширины вьюшкой текущих цветов
+     * (аналогично шагам карточки выбора цвета). Пока пустой: в будущем сожмёт грид/отступы.
+     */
+    private int horizontalAbsorptionStepRelease() {
+        return 0;
+    }
+
+    /** Применяет зарезервированный шаг горизонтального поглощения; пока пустой. */
+    private int applyHorizontalAbsorptionStep() {
+        return 0;
+    }
+
+    /** Отменяет зарезервированный шаг горизонтального поглощения; пока пустой. */
+    private int restoreHorizontalAbsorptionStep() {
+        return 0;
+    }
+
+    /** Признак применённого зарезервированного шага горизонтального поглощения; пока false. */
+    private boolean isHorizontalAbsorptionApplied() {
+        return false;
     }
 
     /** Признак уплотнённых отступов карточки. */
@@ -146,7 +211,7 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
     /** Высота карточки при заданной ширине без смены видимости (общая стратегия замера). */
     @Override
     public int preferredHeightForWidth(int width) {
-        return PreferredHeightStrategy.measure(this, width);
+        return heightAtLevel(verticalLevel, width);
     }
 
     private int headerRowWidth(boolean narrow) {
@@ -164,36 +229,45 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
     @Override
     public int nextStepRelease(Axis axis) {
         if (axis == Axis.HORIZONTAL) {
-            return narrowHeader ? 0 : Math.max(1, headerRowWidth(false) - headerRowWidth(true));
+            if (!narrowHeader) {
+                return Math.max(1, headerRowWidth(false) - headerRowWidth(true));
+            }
+            return horizontalAbsorptionStepRelease();
         }
-        return header.isVisible() ? Math.max(1, header.getPreferredSize().height + 8) : 0;
+        if (verticalLevel >= MAX_VERTICAL_LEVEL) {
+            return 0;
+        }
+        int width = getWidth() > 0 ? getWidth() : 792;
+        return Math.max(0, heightAtLevel(verticalLevel, width) - heightAtLevel(verticalLevel + 1, width));
     }
 
     @Override
     public int applyNextStep(Axis axis) {
         if (axis == Axis.HORIZONTAL) {
-            if (narrowHeader) {
-                return 0;
+            if (!narrowHeader) {
+                int released = Math.max(1, headerRowWidth(false) - headerRowWidth(true));
+                applyNarrowHeader(true);
+                return released;
             }
-            int released = Math.max(1, headerRowWidth(false) - headerRowWidth(true));
-            applyNarrowHeader(true);
-            return released;
+            return applyHorizontalAbsorptionStep();
         }
-        if (!header.isVisible()) {
+        if (verticalLevel >= MAX_VERTICAL_LEVEL) {
             return 0;
         }
         int width = getWidth() > 0 ? getWidth() : 792;
-        int before = PreferredHeightStrategy.measure(this, width);
-        header.setVisible(false);
-        revalidate();
-        repaint();
-        int after = PreferredHeightStrategy.measure(this, width);
+        int before = heightAtLevel(verticalLevel, width);
+        int next = verticalLevel + 1;
+        int after = heightAtLevel(next, width);
+        applyVerticalState(next);
         return Math.max(1, before - after);
     }
 
     @Override
     public int restoreStep(Axis axis) {
         if (axis == Axis.HORIZONTAL) {
+            if (isHorizontalAbsorptionApplied()) {
+                return restoreHorizontalAbsorptionStep();
+            }
             if (!narrowHeader) {
                 return 0;
             }
@@ -201,26 +275,28 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
             applyNarrowHeader(false);
             return occupied;
         }
-        if (header.isVisible()) {
+        if (verticalLevel <= 0) {
             return 0;
         }
         int width = getWidth() > 0 ? getWidth() : 792;
-        int before = PreferredHeightStrategy.measure(this, width);
-        header.setVisible(true);
-        revalidate();
-        repaint();
-        int after = PreferredHeightStrategy.measure(this, width);
+        int before = heightAtLevel(verticalLevel, width);
+        int previous = verticalLevel - 1;
+        int after = heightAtLevel(previous, width);
+        applyVerticalState(previous);
         return Math.max(1, after - before);
     }
 
     @Override
     public boolean isDegraded(Axis axis) {
-        return axis == Axis.HORIZONTAL ? narrowHeader : !header.isVisible();
+        return degradedLevel(axis) > 0;
     }
 
     @Override
     public int degradedLevel(Axis axis) {
-        return isDegraded(axis) ? 1 : 0;
+        if (axis == Axis.HORIZONTAL) {
+            return (narrowHeader ? 1 : 0) + (isHorizontalAbsorptionApplied() ? 1 : 0);
+        }
+        return verticalLevel;
     }
 
     /** Переустановка цвета заголовка карточки после смены темы. */

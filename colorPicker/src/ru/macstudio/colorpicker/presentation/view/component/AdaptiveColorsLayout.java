@@ -54,16 +54,15 @@ public final class AdaptiveColorsLayout implements LayoutManager {
         int contentW = Math.max(0, panel.getWidth() - in.left - in.right);
         ColorSequence sequence = panel.sequence();
         MainColorsContainer main = panel.mainColors();
-        MainColorsContainer.Orientation orientation = orientationStrategy.choose(contentW, sequence.getSlots().size());
+        MainColorsContainer.Orientation orientation = panel.orientationForWidth(contentW);
         main.setOrientation(orientation);
-        int mainW = orientation == MainColorsContainer.Orientation.WIDE
-                ? MainColorsContainer.WIDE_WIDTH : MainColorsContainer.VERTICAL_WIDTH;
-        int mainH = orientation == MainColorsContainer.Orientation.WIDE
-                ? MainColorsContainer.WIDE_HEIGHT : MainColorsContainer.VERTICAL_HEIGHT;
+        boolean wide = orientation == MainColorsContainer.Orientation.WIDE;
+        int mainW = wide ? main.wideWidth() : main.verticalWidth();
+        int mainH = wide ? main.wideHeight() : main.verticalHeight();
         main.setBounds(in.left, in.top, mainW, mainH);
-        int gap = ColorSequence.MAIN_TO_LIST_GAP;
+        int gap = CapacityOrientationStrategy.mainToListGap(panel.gridScale());
         int seqX = in.left + mainW + gap;
-        int seqW = Math.max(ColorSlot.SMALL_W, contentW - mainW - gap);
+        int seqW = Math.max(sequence.slotWidthPx(), contentW - mainW - gap);
         int seqH = sequence.contentHeightForWidth(seqW);
         sequence.setBounds(seqX, in.top, seqW, seqH);
     }

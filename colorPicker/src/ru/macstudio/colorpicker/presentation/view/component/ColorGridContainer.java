@@ -30,6 +30,7 @@ public abstract class ColorGridContainer extends JPanel {
     protected final List<ColorSlot> slots = new ArrayList<>();
     private ColumnStrategy columnStrategy;
     private int lastHeight = -1;
+    private double gridScale = 1.0;
 
     protected ColorGridContainer(ColumnStrategy strategy) {
         super(new GridLayoutManager());
@@ -54,22 +55,61 @@ public abstract class ColorGridContainer extends JPanel {
         return columnStrategy;
     }
 
-    /** Ширина одного слота сетки (хук шаблона; по умолчанию 64 px). */
-    protected int slotWidth() {
-        return ColorSlot.SMALL_W;
+    /** Масштаб грида для деградации (1.0 — полные слоты 64×44 и шаги; меньше — пропорционально меньше). */
+    public final double gridScale() {
+        return gridScale;
     }
 
-    /** Высота одного слота сетки (хук шаблона; по умолчанию 44 px). */
+    /** Устанавливает масштаб слотов/шагов сетки (кламп 0.5..1.0); пересчитывает размеры. */
+    public void setGridScale(double scale) {
+        double clamped = Math.max(0.5, Math.min(1.0, scale));
+        if (Math.abs(clamped - gridScale) < 1e-9) {
+            return;
+        }
+        gridScale = clamped;
+        revalidateHeight();
+        revalidate();
+        repaint();
+    }
+
+    /** Пропорциональный масштаб базового размера сетки (минимум 1 px). */
+    protected final int scaled(int base) {
+        return Math.max(1, (int) Math.round(base * gridScale));
+    }
+
+    /** Ширина одного слота сетки (хук шаблона; база 64 px, масштабируется гридом). */
+    protected int slotWidth() {
+        return scaled(ColorSlot.SMALL_W);
+    }
+
+    /** Высота одного слота сетки (хук шаблона; база 44 px, масштабируется гридом). */
     protected int slotHeight() {
-        return ColorSlot.SMALL_H;
+        return scaled(ColorSlot.SMALL_H);
     }
 
     protected int hgap() {
-        return HGAP;
+        return scaled(HGAP);
     }
 
     protected int vgap() {
-        return VGAP;
+        return scaled(VGAP);
+    }
+
+    /** Публичные размеры текущих слотов/шагов для компоновки композита. */
+    public final int slotWidthPx() {
+        return slotWidth();
+    }
+
+    public final int slotHeightPx() {
+        return slotHeight();
+    }
+
+    public final int hgapPx() {
+        return hgap();
+    }
+
+    public final int vgapPx() {
+        return vgap();
     }
 
     /** Ширина содержимого в одну колонку/строку для preferred size (хук наследника). */

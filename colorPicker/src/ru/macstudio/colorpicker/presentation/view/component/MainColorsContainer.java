@@ -103,8 +103,28 @@ public final class MainColorsContainer extends ColorGridContainer {
         repaint();
     }
 
+    /** Ширина wide-ориентации при текущем масштабе грида. */
+    public int wideWidth() {
+        return WIDE_COLUMNS * slotWidthPx() + (WIDE_COLUMNS - 1) * hgapPx();
+    }
+
+    /** Высота wide-ориентации при текущем масштабе грида. */
+    public int wideHeight() {
+        return WIDE_ROWS * slotHeightPx() + (WIDE_ROWS - 1) * vgapPx();
+    }
+
+    /** Ширина vertical-ориентации при текущем масштабе грида. */
+    public int verticalWidth() {
+        return slotWidthPx();
+    }
+
+    /** Высота vertical-ориентации при текущем масштабе грида. */
+    public int verticalHeight() {
+        return VERTICAL_ROWS * slotHeightPx() + (VERTICAL_ROWS - 1) * vgapPx();
+    }
+
     @Override
     protected int preferredWidthHint() {
-        return orientation == Orientation.WIDE ? WIDE_WIDTH : VERTICAL_WIDTH;
+        return orientation == Orientation.WIDE ? wideWidth() : verticalWidth();
     }
 }

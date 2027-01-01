@@ -36,7 +36,6 @@ import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.ColorPickerPanel;
 import ru.macstudio.colorpicker.presentation.view.component.Compressible;
-import ru.macstudio.colorpicker.presentation.view.component.PreferredHeightStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.HexagonalColorPicker;
 import ru.macstudio.colorpicker.presentation.view.component.MainSwatch;
 
@@ -333,7 +332,25 @@ public final class ColorPickerCard extends CardPanel implements ThemeAware, Comp
     /** Высота карточки при заданной ширине (по текущему режиму) без смены видимости. */
     @Override
     public int preferredHeightForWidth(int width) {
-        return PreferredHeightStrategy.measure(this, width);
+        return modeHeightPure(mode);
+    }
+
+    private int noDetailsHeight() {
+        int top = compactSpacing ? 6 : 10;
+        int bottom = compactSpacing ? 4 : 10;
+        int vgap = compactSpacing ? 4 : 8;
+        int titlesH = titleLabel.getPreferredSize().height + 2 + mainNameLabel.getPreferredSize().height;
+        return top + bottom + titlesH + vgap + 204;
+    }
+
+    private int modeHeightPure(ColorPickerLayoutState.Mode target) {
+        if (target == ColorPickerLayoutState.Mode.FULL) {
+            return fullHeight();
+        }
+        if (target == ColorPickerLayoutState.Mode.NO_DETAILS) {
+            return noDetailsHeight();
+        }
+        return 224;
     }
 
     private static int modeLevel(ColorPickerLayoutState.Mode m) {
@@ -358,15 +375,7 @@ public final class ColorPickerCard extends CardPanel implements ThemeAware, Comp
     }
 
     private int measureHeightInMode(ColorPickerLayoutState.Mode target, int width) {
-        ColorPickerLayoutState.Mode saved = mode;
-        if (saved != target) {
-            applyMode(target);
-        }
-        int height = PreferredHeightStrategy.measure(this, width);
-        if (saved != target) {
-            applyMode(saved);
-        }
-        return height;
+        return modeHeightPure(target);
     }
 
     @Override
