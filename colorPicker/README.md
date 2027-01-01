@@ -39,8 +39,15 @@
   .\runtime\bin\java.exe -jar color-picker.jar
   ```
 - **Linux / macOS:** `./run_colorPicker.sh` (ищет `./mac/runtime/bin/java`, затем `./runtime/bin/java`,
-  иначе системная Java 17+; Windows-рантайм там не исполняется). Упаковка в `.app`:
-  `sh mac/build-app.sh` (JDK 21 LTS arm64) → `mac/dist/Mac Studio Color Picker.app`; подробности — в `BUILD.md`.
+  иначе системная Java 17+; Windows-рантайм там не исполняется). На macOS скрипт предпочитает свежий
+  собранный бандл `.app` (совпадает с `color-picker.jar` по содержимому) и запускает его исполняемый файл —
+  так приложение получает системную иконку Dock; если бандла нет/он устарел, запускается `java -jar`
+  с `-Xdock:icon=./assets/app_icon_wb.png` (и свойство `apple.awt.application.icon` ставится из
+  `ColorPickerApp`). Скрипт также выставляет `COLOR_PICKER_OUT=<папка скрипта>/colors.json`, если
+  переменная не задана, поэтому запуск `.app` через скрипт по-прежнему использует рабочий
+  `colors.json` рядом с приложением (как jar), а не путь Application Support. Упаковка в `.app`:
+  `sh mac/build-app.sh` (JDK 21 LTS arm64) →
+  `mac/dist/Mac Studio Color Picker.app`; подробности — в `BUILD.md`.
 - **Аргументы CLI:**
   - `--test` (или `--selftest`) — автономные проверки логики без GUI (см. раздел 6);
   - `--theme <id>` или `--theme=<id>` — выбрать встроенную тему UI + 3D (`wildberries` по умолчанию, `dark` — прежняя схема 1:1; id из `assets/themes/catalog.txt`). Успешный выбор сохраняется в Preferences (`macstudio/colorpicker/theme`, ключ `themeId`) и запоминается при следующем запуске без флага; неизвестный id/битая тема → предупреждение и откат на `wildberries`/fallback без изменения сохранённого выбора; пустой или пропущенный id — ошибка CLI. Постеры берут тему из `--theme` или `wildberries` независимо от Preferences;
@@ -81,11 +88,15 @@ Maven Central в `~/.m2`, затем работает офлайн — подр�
 из ресурса темы `MacStudio.iconResource` (`/assets/app_icon_wb.png` для WB и тот же рисунок в
 `/assets/app_icon.png` для dark), при отсутствии/ошибке ресурса рисуется векторный fallback —
 упрощённый силуэт подставки сбоку из текущих токенов; `BrandMark` и окна обновляют её вместе с темой.
-Системная/упаковочная иконка приложения (Windows ICO, macOS ICNS, app-image) — отдельный прозрачный
-3D-мастер со стороны угла со знаками ∞ и ∯ `/assets/app_icon_app.png` (`AppIconFactory.createSystemIcon`);
-на macOS системную иконку в Dock/Finder даёт только запуск собранного бандла `.app` через
-`open "mac/dist/Mac Studio Color Picker.app"`, а не `run_colorPicker.sh`/`java -jar` (у последних
-стандартная иконка Java).
+Иконка приложения для macOS (ICNS бандла, Dock) — с 01.01.2027 тот же 3D-вид сбоку со знаком ∞
+`/assets/app_icon_wb.png` (`AppIconFactory.createMasterIcon`, «как внутри приложения»): его рендерит
+`mac/tools/RenderIcon.java` в 10 PNG iconset → `iconutil` → `AppIcon.icns`, он же подключается в Dock:
+`ColorPickerApp` до инициализации AWT кладёт копию мастера во временный PNG и ставит
+`apple.awt.application.icon`, а `run_colorPicker.sh` на macOS запускает свежий бандл `.app`, если он
+собран (`sh mac/build-app.sh`). Windows-иконка (ICO) и app-image остаются на отдельном прозрачном
+3D-мастере со стороны угла со знаками ∞ и ∯ `/assets/app_icon_app.png`
+(`AppIconFactory.createSystemIcon`); при устаревшем/отсутствующем `.app` запуск jar показывает
+стандартную иконку Java (пересоберите `mac/build-app.sh`).
 Подробности формата, таблицы токенов и инструкция «Как добавить тему» — в разделе 11.
 
 ### Визуализация подставки — левая половина окна (вкладок нет)
@@ -616,8 +627,10 @@ color_index_in_cycle = (N − 1) mod M   (индексация с 0)
      `~/Library/Application Support/Mac Studio Color Picker/colors.json`;
   4. `<рабочая папка запуска>\colors.json` — лаунчер запускает процесс из папки `colorPicker`,
      поэтому по умолчанию это `colorPicker\colors.json`.
-     Jar вне `.app` и `run_colorPicker.sh` работают как раньше (`<рабочая папка запуска>\colors.json`);
-     миграции нет.
+     Jar вне `.app` и `run_colorPicker.sh` работают как раньше (`<рабочая папка запуска>/colors.json`):
+     скрипт при отсутствии `COLOR_PICKER_OUT` сам задаёт его на `<папка colorPicker>/colors.json` —
+     в том числе когда запускает свежий `.app`-бандл (иначе `.app` ушёл бы в Application Support);
+     прямой запуск `open "...app"` без скрипта использует Application Support; миграции нет.
 
   Примеры:
   ```powershell
@@ -1211,7 +1224,7 @@ cd "C:\Users\HOME_PC\Documents\мои чертежи\мак студио под�
 multi-release классы FlatLaf (`META-INF/versions/**`). Подробности, правила фильтров Shade и замеры —
 в [`BUILD.md`](BUILD.md).
 
-После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (137/137 tests)`).
+После пересборки проверьте: `run_colorPicker.bat --test` (ожидается `SELF-TEST RESULT: PASS (143/143 tests)`).
 
 ## 9. Примечания
 
@@ -1331,6 +1344,49 @@ FULL→NO_DETAILS (1633→1412)→HEX_ONLY (1411 и ниже) с плашкой 
 (24 Domain, 16 Data, 91 Presentation, 6 ArchitectureGuard); багхунт — `docs/BUGS.md` раздел «Багхунтинг
 порядка деградации при ресайзе (30.12.2026)» (`BUG-R-01..02`); GUI-смоук Windows со скриншотами
 `%TEMP%\kilo\resizeorder\r_*.png`; ручные пункты macOS — `tools/mac_check.md`.
+
+### Стартовый экранный режим и перегородка между секциями (01.01.2027)
+
+На небольших мониторах (MacBook 1512×982 логических, рабочая область 1512×944 при меню-баре 38 px)
+естественный пристыкованный контент 1634×973 не помещается: окно ужималось ОС до ~1343×884/992×780,
+таблицы справа получали <570 px, правая колонка заменялась плашкой кнопок, палитра и назначение
+скрывались — старт выглядел «схлопнутым» при большой 3D-слева. Теперь `ColorPickerFrame` передаёт в
+`WindowLayoutOrchestrator.prepareStartupLayout(usableArea)` рабочую область стартового экрана, и если
+естественный контент не помещается, но экран вмещает полные таблицы 792 с минимальной вьюшкой 490 при
+уплотнённых отступах (ширина ≥ `FULL_CONTROLS_MIN_WIDTH = 810+14+508 = 1332`, высота ≥ компактной
+высоте контента), включается стартовый экранный режим: `screenFitActive=true`, компактные отступы
+карточек (`ColorTablesOrchestrator.setCompactSpacing`: карточки 258/194/173/225 вместо 272/208/187/246,
+таблицы 862 вместо 925, заголовки и кнопка «Очистить список» остаются видимыми), ширина контента —
+ширина экрана (1512), правые ячейки фиксируются полными (ячейка 810 / таблицы 792 FULL), левая вьюшка
+уменьшается до 670 (`W−842`). Очень маленькие экраны (1200×800, 800×600, узкие/низкие 1366×768) режим
+не активируют и деградируют по прежней политике. Сжатые сохранённые границы (1343×884 и т. п.), не
+вмещающие все контролы, в этом режиме заменяются экранным планом; сохранённые границы, вмещающие
+контролы, восстанавливаются с прижатием к рабочей области. На 1512×982 окно стартует 1512×938 в (0,44)
+и показывает все четыре карточки (FULL «Цвет», список, палитра, назначение) без плашки-фолбэка.
+Тестовая изоляция: `WindowBoundsHost.startupConfiguration()` не подменяет конфигурацию окна физическим
+экраном машины, если её границы не совпадают ни с одним устройством среды (headless-тесты со
+`StubWindow` стали детерминированными на macOS).
+
+Между левой и правой колонками добавлена видимая вертикальная перегородка `SplitDivider` (14 px,
+курсор `E_RESIZE`, линия и ручка-захват с точками в середине, тема через `UiTheme`): перетаскивание
+мышью влево-вправо задаёт ширину левой ячейки, прижимается к минимумам (вьюшка ≥490 → ячейка 508,
+таблицы ≥330 → правая ячейка 348), синхронно перестраивает таблицы/режимы карточки и вьюшку
+(`WindowLayoutOrchestrator.moveDividerTo` → `ColorTablesHost.apply(..., splitLeft)` →
+`ColorPickerLayoutState.solve(input, leftCell)`/`splitWidths`), а `DockedColumnsLayout` раскладывает
+три компонента через поставщика ширин. Позиция перегородки сохраняется в Preferences
+(`dividerLeftCellWidth`, методы `loadDividerLeftCellWidth/saveDividerLeftCellWidth` порта
+`DockStateRepository`) и загружается при старте; при отсутствии ручной позиции в экранном режиме
+действует авто-разбиение 688/810, вне него — прежняя политика ширины.
+
+Проверки: `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (143/143 tests)`
+(24 Domain, 16 Data, 97 Presentation, 6 ArchitectureGuard); новые тесты `testScreenFitPlan`,
+`testSplitWidthsAndSolve`, `testCompactSpacing`, `testScreenFitStartupOrchestrator`,
+`testSplitDividerDragAndPersistence`, `testMacDockIconResource`, расширен
+`testDockStateRepository` (round-trip перегородки). Живой запуск на Mac Retina: окно 1512×938 в (0,44),
+FULL-таблицы 792, компактные карточки видны все; собранный `.app` имеет `CFBundleIdentifier
+ru.macstudio.colorpicker` и иконку Dock «вид сбоку» (проверено `NSRunningApplication.icon` = мастер
+`app_icon_wb.png`). Ручные GUI-пункты — `tools/mac_check.md` раздел «Экранный старт, перегородка и иконка
+macOS (01.01.2027)»; багхунт — `docs/BUGS.md` раздел «Багхунтинг macOS UI (01.01.2027)».
 
 ### Декомпозиция окна этапов C/D и окна карточек (30.12.2026)
 

@@ -74,6 +74,7 @@ public final class ColorPickerCard extends CardPanel implements ThemeAware, Comp
     private final List<JLabel> channelLabels = new ArrayList<>();
     private ColorPickerLayoutState.Mode mode = ColorPickerLayoutState.Mode.FULL;
     private boolean syncing;
+    private boolean compactSpacing;
 
     public ColorPickerCard(ColorPickerController controller) {
         super(new BorderLayout());
@@ -228,6 +229,23 @@ public final class ColorPickerCard extends CardPanel implements ThemeAware, Comp
     }
 
     /** Текущий режим карточки «Цвет»: FULL, NO_DETAILS или HEX_ONLY. */
+    /** Уплотнение вертикальных отступов без скрытия контролов (стартовый режим «все контролы на экране»). */
+    public void setCompactSpacing(boolean compact) {
+        if (compact == compactSpacing) {
+            return;
+        }
+        compactSpacing = compact;
+        inner.setBorder(BorderFactory.createEmptyBorder(compact ? 6 : 10, 14, compact ? 4 : 10, 16));
+        ((BorderLayout) inner.getLayout()).setVgap(compact ? 4 : 8);
+        revalidate();
+        repaint();
+    }
+
+    /** Признак уплотнённых отступов карточки. */
+    public boolean isCompactSpacing() {
+        return compactSpacing;
+    }
+
     public ColorPickerLayoutState.Mode mode() {
         return mode;
     }
@@ -285,10 +303,15 @@ public final class ColorPickerCard extends CardPanel implements ThemeAware, Comp
         repaint();
     }
 
+    private int fullHeight() {
+        // 272 = поля 10+10 + заголовок 40 + зазор 8 + контент 204; компактно поля 6+4 и зазор 4 → 258.
+        return compactSpacing ? 258 : 272;
+    }
+
     @Override
     public Dimension getPreferredSize() {
         if (mode == ColorPickerLayoutState.Mode.FULL) {
-            return new Dimension(792, 272);
+            return new Dimension(792, fullHeight());
         }
         if (mode == ColorPickerLayoutState.Mode.NO_DETAILS) {
             return new Dimension(570, super.getPreferredSize().height);
@@ -299,7 +322,7 @@ public final class ColorPickerCard extends CardPanel implements ThemeAware, Comp
     @Override
     public Dimension getMinimumSize() {
         if (mode == ColorPickerLayoutState.Mode.FULL) {
-            return new Dimension(792, 272);
+            return new Dimension(792, fullHeight());
         }
         if (mode == ColorPickerLayoutState.Mode.NO_DETAILS) {
             return new Dimension(570, super.getPreferredSize().height);

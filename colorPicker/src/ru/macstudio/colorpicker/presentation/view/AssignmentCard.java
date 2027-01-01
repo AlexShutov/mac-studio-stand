@@ -37,18 +37,23 @@ import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 public final class AssignmentCard extends CardPanel implements ThemeAware, Compressible {
 
     private final JPanel header;
+    private final JPanel inner;
     private final JLabel title;
     private final PillLabel cyclePill;
     private final JLabel assignmentSubtitle;
     private final JPanel pillWrap;
     private final List<WindowTile> windowTiles = new ArrayList<>();
+    private final Component titleGap;
+    private final JPanel groups;
+    private final List<Box.Filler> cornerGaps = new ArrayList<>();
     private ColorPickerViewModel lastVm;
     private int horizontalLevel;
     private int verticalLevel;
+    private boolean compactSpacing;
 
     public AssignmentCard(ColorPickerViewModel vm) {
         super(new BorderLayout());
-        JPanel inner = new JPanel(new BorderLayout(0, 4));
+        inner = new JPanel(new BorderLayout(0, 4));
         inner.setOpaque(false);
         inner.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
 
@@ -64,7 +69,8 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
         assignmentSubtitle.setFont(UiTheme.font(Font.PLAIN, 12));
         assignmentSubtitle.setForeground(UiTheme.textMuted());
         titles.add(title);
-        titles.add(Box.createVerticalStrut(2));
+        titleGap = Box.createVerticalStrut(2);
+        titles.add(titleGap);
         titles.add(assignmentSubtitle);
         header.add(titles, BorderLayout.WEST);
         cyclePill = new PillLabel("Цикл: 1 цвет", UiTheme::cyan, UiTheme::ice);
@@ -78,7 +84,7 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
         List<Assignment.Entry> initial = vm.assignment();
         @SuppressWarnings("unchecked")
         Supplier<Color>[] accents = new Supplier[] {UiTheme::cyan, UiTheme::pink, UiTheme::coral, UiTheme::lavender};
-        JPanel groups = new JPanel();
+        groups = new JPanel();
         groups.setOpaque(false);
         groups.setLayout(new BoxLayout(groups, BoxLayout.Y_AXIS));
         groups.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
@@ -101,7 +107,9 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
             row.add(tiles, BorderLayout.CENTER);
             groups.add(row);
             if (corner < Assignment.CORNERS) {
-                groups.add(Box.createVerticalStrut(4));
+                Box.Filler gap = (Box.Filler) Box.createVerticalStrut(4);
+                cornerGaps.add(gap);
+                groups.add(gap);
             }
         }
         JPanel groupsWrap = new JPanel(new BorderLayout());
@@ -110,6 +118,30 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
         inner.add(groupsWrap, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
         update(vm);
+    }
+
+    /** Уплотнение вертикальных отступов без скрытия заголовка, сводки цикла и плиток окон. */
+    public void setCompactSpacing(boolean compact) {
+        if (compact == compactSpacing) {
+            return;
+        }
+        compactSpacing = compact;
+        inner.setBorder(BorderFactory.createEmptyBorder(compact ? 6 : 8, 14, compact ? 4 : 8, 14));
+        ((BorderLayout) inner.getLayout()).setVgap(compact ? 2 : 4);
+        titleGap.setVisible(!compact);
+        groups.setBorder(BorderFactory.createEmptyBorder(compact ? 0 : 2, 0, 0, 0));
+        int gapHeight = compact ? 1 : 4;
+        Dimension gapSize = new Dimension(0, gapHeight);
+        for (Box.Filler gap : cornerGaps) {
+            gap.changeShape(gapSize, gapSize, gapSize);
+        }
+        revalidate();
+        repaint();
+    }
+
+    /** Признак уплотнённых отступов карточки. */
+    public boolean isCompactSpacing() {
+        return compactSpacing;
     }
 
     /** Высота карточки при заданной ширине без смены видимости (общая стратегия замера). */
