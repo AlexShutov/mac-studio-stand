@@ -251,8 +251,12 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testSplitWidthsAndSolve);
         test("compact spacing: heights shrink without hiding titles/clear button, normal restores",
                 this::testCompactSpacing);
-        test("screen-fit startup: degraded saved bounds replaced, all cards visible, divider 688/tables 792",
+        test("screen-fit startup: default divider 601/tables 879, all cards visible, compact spacing",
                 this::testScreenFitStartupOrchestrator);
+        test("screen-fit startup restores saved bounds and same width degradation state, divider persisted",
+                this::testScreenFitStartupRestoresSavedBounds);
+        test("staged height degradation: palette collapses first, selected grid absorbs, assignment collapses last",
+                this::testStagedHeightDegradationOrchestrator);
         test("split divider drag: mouse drag clamps, relayouts tables/view, persists and reloads position",
                 this::testSplitDividerDragAndPersistence);
         test("macOS Dock icon: side-view master extracted for apple.awt.application.icon",
@@ -1434,17 +1438,45 @@ public final class PresentationSelfTest extends TestSuite {
             }
             check(selTitle != null, "selected title found");
             check(selected.nextStepRelease(Compressible.Axis.VERTICAL) > 0,
-                    "selected vertical hide-header step available");
+                    "selected vertical spacing step available");
             int sh = selected.applyNextStep(Compressible.Axis.HORIZONTAL);
             check(sh > 0, "selected horizontal narrow step releases width px: " + sh);
             eq(1, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "selected horizontal level 1");
+            eq(0, selected.nextStepRelease(Compressible.Axis.HORIZONTAL),
+                    "reserved horizontal absorption step is empty for now");
             check(sh == selected.restoreStep(Compressible.Axis.HORIZONTAL), "selected horizontal restore occupied");
             eq(0, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "selected horizontal restored");
-            int sv = selected.applyNextStep(Compressible.Axis.VERTICAL);
-            check(sv > 0, "selected vertical hide header releases height: " + sv);
+            int sv1 = selected.applyNextStep(Compressible.Axis.VERTICAL);
+            check(sv1 > 0, "selected vertical spacing step releases height: " + sv1);
             eq(1, selected.degradedLevel(Compressible.Axis.VERTICAL), "selected vertical level 1");
-            check(!isVisibleInTree(selTitle, selected), "selected vertical step hides header");
-            check(selected.restoreStep(Compressible.Axis.VERTICAL) > 0, "selected vertical restore shows header");
+            check(isVisibleInTree(selTitle, selected), "selected header stays visible after spacing step");
+            int sv2 = selected.applyNextStep(Compressible.Axis.VERTICAL);
+            check(sv2 > 0, "selected vertical grid scale step releases height: " + sv2);
+            eq(2, selected.degradedLevel(Compressible.Axis.VERTICAL), "selected vertical level 2 grid scale");
+            selected.setSize(810, 500);
+            layoutTree(selected);
+            List<ColorSlot> scaledSlots = new ArrayList<>();
+            collectComponents(selected, ColorSlot.class, scaledSlots);
+            check(!scaledSlots.isEmpty(), "selected card has color slots");
+            check(scaledSlots.get(0).getWidth() < ColorSlot.SMALL_W
+                            && scaledSlots.get(0).getHeight() < ColorSlot.SMALL_H,
+                    "grid tiles shrink proportionally at scale 0.9: "
+                            + scaledSlots.get(0).getWidth() + "x" + scaledSlots.get(0).getHeight());
+            int guard = 0;
+            while (selected.degradedLevel(Compressible.Axis.VERTICAL) < 5 && guard++ < 10) {
+                check(selected.applyNextStep(Compressible.Axis.VERTICAL) > 0,
+                        "selected vertical step " + selected.degradedLevel(Compressible.Axis.VERTICAL) + " applies");
+            }
+            eq(5, selected.degradedLevel(Compressible.Axis.VERTICAL), "selected vertical reaches header hide");
+            check(!isVisibleInTree(selTitle, selected), "selected header hidden at final vertical level");
+            check(selected.reset(Compressible.Axis.VERTICAL) > 0, "selected vertical reset restores occupied px");
+            eq(0, selected.degradedLevel(Compressible.Axis.VERTICAL), "selected vertical restored to full");
+            selected.setSize(810, 500);
+            layoutTree(selected);
+            List<ColorSlot> restoredSlots = new ArrayList<>();
+            collectComponents(selected, ColorSlot.class, restoredSlots);
+            eq(ColorSlot.SMALL_W, restoredSlots.get(0).getWidth(), "selected grid tile width restored");
+            eq(ColorSlot.SMALL_H, restoredSlots.get(0).getHeight(), "selected grid tile height restored");
             check(isVisibleInTree(selTitle, selected), "selected header restored");
 
             PaletteCard palette = new PaletteCard(PALETTE_SERVICE.all());
@@ -3884,7 +3916,12 @@ public final class PresentationSelfTest extends TestSuite {
         check(!atThreshold.heightFallback(), "at fullH threshold no height fallback");
         eq(fullH, atThreshold.visibleH(), "at threshold visible fullH");
         check(belowThreshold.heightFallback(), "1 px below fullH enters height fallback");
-        eq(belowThreshold.floorH(), belowThreshold.visibleH(), "degraded visible equals floorH");
+        check(!belowThreshold.showPalette(), "palette collapses first below fullH");
+        check(belowThreshold.showAssignment(), "assignment card stays visible after palette collapse");
+        eq(1, belowThreshold.buttons().count(), "only palette button appears at first height fallback");
+        eq(272 + 208 + 210 + 56 + 12, belowThreshold.visibleH(),
+                "stage1 visible height keeps assignment card plus palette-only pager");
+        eq(544, belowThreshold.floorH(), "deep degraded floor remains 544");
         check(30 + 18 + belowThreshold.floorH() <= atThreshold.requiredContentH(),
                 "fallback required height is at most full height");
         check(!backAbove.heightFallback(), "1 px above fullH exits height fallback");
@@ -4094,7 +4131,9 @@ public final class PresentationSelfTest extends TestSuite {
             check(rightFallback.heightFallback(), "right column enters height fallback at first px");
             check(rightFallback.fallback(), "height fallback implies fallback");
             check(rightFallback.showFallback(), "fallback plaque visible first");
-            eq(2, rightFallback.buttons().count(), "FULL mode height fallback offers palette + assignment buttons");
+            check(!rightFallback.showPalette(), "height fallback collapses palette card first");
+            check(rightFallback.showAssignment(), "assignment card remains visible after palette collapse");
+            eq(1, rightFallback.buttons().count(), "first height fallback offers only palette button");
             check(!view.isDegraded(Compressible.Axis.VERTICAL), "model not scaled when right panels turn to buttons");
             eq(1f, view.fillScale(), "model pixel scale still full when right panels turn to buttons");
             eq(threshold, view.unscaledHeightForWidth(view.getWidth()), "view threshold unchanged at full width");
@@ -4217,6 +4256,7 @@ public final class PresentationSelfTest extends TestSuite {
             root.add(layout.centerPanel(), BorderLayout.CENTER);
             root.add(status, BorderLayout.SOUTH);
             layout.setDecorations(0, 0);
+            repo.dividerLeftCell = 810;
             layout.prepareStartupLayout();
             layout.finishStartup();
             root.setSize(1634, 1200);
@@ -4782,6 +4822,14 @@ public final class PresentationSelfTest extends TestSuite {
         eq(884, args[1], "compact saved plan measures content width from saved width minimum");
         eq(562, args[2], "compact saved plan measures content height from saved height");
 
+        WindowBoundsController.BoundsPlan savedFitPreferred = WindowBoundsController.startupBounds(true,
+                new Rectangle(95, 52, 992, 780), screen, insets, decoW, decoH, 1634, 973, 828, 1051,
+                (d, w, h) -> 800, true);
+        eq(new Rectangle(95, 52, 992, 838), savedFitPreferred.bounds(),
+                "screenFitPreferred still restores saved bounds instead of replacing them with screen plan");
+        eq(886, savedFitPreferred.minWindowWidth(), "screenFitPreferred restored plan keeps minimum width");
+        eq(838, savedFitPreferred.minWindowHeight(), "screenFitPreferred restored plan keeps measured minimum");
+
         WindowBoundsController.LayoutMinimum dockMin = (d, w, h) -> {
             args[0] = d ? 1 : 0;
             args[1] = w;
@@ -4998,7 +5046,7 @@ public final class PresentationSelfTest extends TestSuite {
         eq(348, minWindow.rightCell(), "min window right cell 348");
         eq(330, minWindow.tablesWidth(), "min window tables 330");
         eq(490, minWindow.viewWidth(), "min window view 490");
-        eq(688, ColorPickerLayoutState.screenFitSplitLeftCell(1512), "screen-fit left cell for 1512");
+        eq(601, ColorPickerLayoutState.screenFitSplitLeftCell(1512), "screen-fit default left cell 601 for 1512");
 
         ColorPickerLayoutState.Input fullInput = new ColorPickerLayoutState.Input(true,
                 1512, 910, 30, 78, 258, 194, 173, 225, true, false);
@@ -5065,7 +5113,6 @@ public final class PresentationSelfTest extends TestSuite {
             CardWindowsHost cards = new CardWindowsHost(null, h.controller, vm, true);
             FakeDockRepository repo = new FakeDockRepository();
             repo.screenId = "MacBook";
-            repo.bounds = new WindowBounds(95, 52, 992, 780);
             StubGraphicsDevice device = new StubGraphicsDevice("MacBook");
             StubGraphicsConfiguration config = new StubGraphicsConfiguration(device,
                     new Rectangle(0, 0, 1512, 982));
@@ -5108,13 +5155,13 @@ public final class PresentationSelfTest extends TestSuite {
             center.doLayout();
             Component divider = center.getComponent(1);
             Component tablesPane = center.getComponent(2);
-            eq(688, center.getComponent(0).getWidth(), "screen-fit left column 688 (view 670)");
-            eq(688, divider.getX(), "screen-fit divider sits at x=688");
+            eq(601, center.getComponent(0).getWidth(), "screen-fit default left column 601 (view 583)");
+            eq(601, divider.getX(), "screen-fit divider sits at default x=601");
             eq(14, divider.getWidth(), "divider width 14");
-            eq(702, tablesPane.getX(), "right tables pane starts at 702");
-            eq(810, tablesPane.getWidth(), "right tables pane width 810");
+            eq(615, tablesPane.getX(), "right tables pane starts at 615");
+            eq(897, tablesPane.getWidth(), "right tables pane width 897");
             ((JPanel) tablesPane).doLayout();
-            eq(792, tables.panel().getWidth(), "tables panel width 792 FULL");
+            eq(879, tables.panel().getWidth(), "tables panel width 879 FULL");
             eq(ColorPickerLayoutState.Mode.FULL, tables.colorPickerCard().mode(),
                     "screen-fit startup shows FULL color card controls");
             check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible()
@@ -5126,6 +5173,155 @@ public final class PresentationSelfTest extends TestSuite {
         } finally {
             deleteTree(tmpDir(h));
         }
+    }
+
+    private void testScreenFitStartupRestoresSavedBounds() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerViewModel vm = h.controller.viewModel();
+            ColorTablesHost tables = new ColorTablesHost(h.controller, vm, () -> { }, () -> { }, () -> { });
+            CardWindowsHost cards = new CardWindowsHost(null, h.controller, vm, true);
+            FakeDockRepository repo = new FakeDockRepository();
+            repo.screenId = "MacBook";
+            repo.bounds = new WindowBounds(54, 61, 1360, 832);
+            repo.dividerLeftCell = 601;
+            StubGraphicsDevice device = new StubGraphicsDevice("MacBook");
+            StubGraphicsConfiguration config = new StubGraphicsConfiguration(device,
+                    new Rectangle(0, 0, 1512, 982));
+            device.attach(config);
+            StubWindow win = new StubWindow(new Rectangle(54, 61, 1360, 832), config);
+            JPanel root = new JPanel();
+            StatusBarPanel status = new StatusBarPanel();
+            StandDockHost dock = new StandDockHost(null, h.controller, vm, null, null);
+            WindowBoundsHost bounds = new WindowBoundsHost(win, repo);
+            WindowLayoutOrchestrator layout = new WindowLayoutOrchestrator(win, root, status, dock,
+                    tables, cards, bounds, (w, hh) -> { });
+            layout.setDecorations(0, 28);
+            Rectangle usable = bounds.startupUsableBounds();
+            layout.prepareStartupLayout(usable);
+            check(layout.screenFitActive(), "screen-fit mode detected on 1512 screen");
+            check(layout.isCompactSpacing(), "screen-fit startup enables compact spacing");
+            eq(601, layout.dividerLeftCellWidth(), "saved divider 601 loaded");
+            WindowBoundsController.BoundsPlan plan = bounds.planStartup(true, 0, 28,
+                    layout.dockedContentWidth(), layout.dockedContentHeight(),
+                    layout.compactContentWidth(), layout.compactContentHeight(),
+                    layout::minContentHeight, layout.screenFitActive());
+            eq(new Rectangle(54, 61, 1360, 832), plan.bounds(),
+                    "saved window bounds restored on repeat launch even with screen-fit available");
+            check(plan.minWindowWidth() <= 1360 && plan.minWindowHeight() <= 832,
+                    "saved bounds satisfy restored minimum: " + plan.minWindowWidth() + "x" + plan.minWindowHeight());
+            win.setBounds(plan.bounds());
+            layout.finishStartup();
+            JPanel center = layout.centerPanel();
+            center.setSize(1360, 832 - 28);
+            center.doLayout();
+            Component divider = center.getComponent(1);
+            Component tablesPane = center.getComponent(2);
+            eq(601, divider.getX(), "restored divider sits at persisted x=601");
+            eq(14, divider.getWidth(), "restored divider width 14");
+            eq(615, tablesPane.getX(), "tables pane starts after restored divider");
+            eq(745, tablesPane.getWidth(), "right tables pane width 745 at saved 1360 width");
+            ((JPanel) tablesPane).doLayout();
+            eq(727, tables.panel().getWidth(), "tables width 727 from restored window and divider");
+            eq(ColorPickerLayoutState.Mode.NO_DETAILS, tables.colorPickerCard().mode(),
+                    "restored saved width reproduces NO_DETAILS degradation state");
+            check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible(),
+                    "restored state keeps color and selected cards visible");
+            check(!tables.paletteCard().isVisible() && !tables.assignmentCard().isVisible(),
+                    "restored narrow width hides palette and assignment into buttons");
+            check(tables.fallbackPanel().isVisible() && tables.fallbackPanel().buttons().size() == 3,
+                    "restored fallback plaque has palette/assignment/details buttons");
+            eq(0, tables.selectedColorsCard().degradedLevel(Compressible.Axis.VERTICAL),
+                    "restored layout has no unnecessary vertical degradation");
+            cards.dispose();
+            dock.dispose();
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testStagedHeightDegradationOrchestrator() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerViewModel vm = h.controller.viewModel();
+            ColorTablesHost tables = new ColorTablesHost(h.controller, vm, () -> { }, () -> { }, () -> { });
+            int statusH = new StatusBarPanel().getPreferredSize().height;
+            int headerH = new HeaderPanel().getPreferredSize().height;
+            int gap = ColorPickerLayoutState.TABLES_GAP;
+            int[] heights = tables.panel().measureHeights(792);
+            check(heights.length >= 4, "measured color/selected/palette/assignment heights");
+            int colorH = heights[0];
+            int selectedH = heights[1];
+            int paletteH = heights[2];
+            int assignmentH = heights[3];
+            int fullH = colorH + selectedH + paletteH + assignmentH + 3 * gap;
+            int paletteOnlyPagerH = ColorPickerLayoutState.buttons(792, true, false, false).pagerHeight();
+            int stage1Need = colorH + selectedH + assignmentH + paletteOnlyPagerH + 3 * gap;
+            int twoButtonsPagerH = ColorPickerLayoutState.buttons(792, true, true, false).pagerHeight();
+            int stage2Need = colorH + selectedH + twoButtonsPagerH + 2 * gap;
+
+            ColorPickerLayoutState.Result full = tables.apply(true, 1634,
+                    statusH + 18 + fullH + 50, statusH, headerH, false, 810);
+            check(!full.fallback(), "tall frame keeps all cards visible");
+            eq(0, tables.selectedColorsCard().degradedLevel(Compressible.Axis.VERTICAL),
+                    "tall frame keeps selected card undegraded");
+
+            int stage1WithDeficit = stage1Need - 30;
+            ColorPickerLayoutState.Result staged = tables.apply(true, 1634,
+                    statusH + 18 + stage1WithDeficit, statusH, headerH, false, 810);
+            check(staged.heightFallback(), "height deficit triggers height fallback");
+            check(!staged.showPalette(), "palette card collapsed first");
+            check(staged.showAssignment(), "assignment card stays visible while selected card absorbs deficit");
+            check(staged.showFallback(), "fallback plaque visible with palette button");
+            eq(1, tables.fallbackPanel().buttons().size(), "only one palette button shown at first stage");
+            eq(FallbackButtonsPanel.Kind.PALETTE, fallbackKind(tables, 0), "palette button shown alone");
+            int selectedLevel = tables.selectedColorsCard().degradedLevel(Compressible.Axis.VERTICAL);
+            check(selectedLevel >= 1 && selectedLevel < 5,
+                    "selected card absorbs height deficit before assignment collapses: level " + selectedLevel);
+            check(tables.selectedColorsCard().preferredHeightForWidth(792) < selectedH,
+                    "selected card preferred height reduced by degradation");
+            check(stage1Need - 110 >= stage2Need, "test deficit stays in stage2 floor range");
+
+            ColorPickerLayoutState.Result twoButtons = tables.apply(true, 1634,
+                    statusH + 18 + stage1Need - 110, statusH, headerH, false, 810);
+            check(twoButtons.heightFallback(), "deeper deficit stays in height fallback");
+            check(!twoButtons.showPalette() && !twoButtons.showAssignment(),
+                    "palette and assignment both collapsed once selected grid exhausted");
+            check(twoButtons.showFallback(), "fallback plaque shows palette and assignment buttons");
+            eq(2, tables.fallbackPanel().buttons().size(), "only after selected exhaustion second button appears");
+            eq(FallbackButtonsPanel.Kind.ASSIGNMENT, fallbackKind(tables, 0), "assignment button first");
+            eq(FallbackButtonsPanel.Kind.PALETTE, fallbackKind(tables, 1), "palette button second");
+            eq(5, tables.selectedColorsCard().degradedLevel(Compressible.Axis.VERTICAL),
+                    "selected card reaches full vertical degradation before assignment collapses");
+            check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible(),
+                    "color and selected cards stay visible at deepest height stage");
+
+            ColorPickerLayoutState.Result restored = tables.apply(true, 1634,
+                    statusH + 18 + fullH + 50, statusH, headerH, false, 810);
+            check(!restored.fallback() && restored.showPalette() && restored.showAssignment(),
+                    "growing frame restores palette and assignment cards");
+            eq(0, tables.selectedColorsCard().degradedLevel(Compressible.Axis.VERTICAL),
+                    "growing frame resets selected card degradation");
+            check(tables.paletteCard().isVisible() && tables.assignmentCard().isVisible(),
+                    "palette and assignment visible again after growth");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private static FallbackButtonsPanel.Kind fallbackKind(ColorTablesHost tables, int index) {
+        List<TranslucentButton> buttons = tables.fallbackPanel().buttons();
+        if (index < 0 || index >= buttons.size()) {
+            return null;
+        }
+        TranslucentButton button = buttons.get(index);
+        if (button == tables.fallbackPanel().button(FallbackButtonsPanel.Kind.ASSIGNMENT)) {
+            return FallbackButtonsPanel.Kind.ASSIGNMENT;
+        }
+        if (button == tables.fallbackPanel().button(FallbackButtonsPanel.Kind.PALETTE)) {
+            return FallbackButtonsPanel.Kind.PALETTE;
+        }
+        return FallbackButtonsPanel.Kind.DETAILS;
     }
 
     private void testSplitDividerDragAndPersistence() throws IOException {
@@ -5169,14 +5365,14 @@ public final class PresentationSelfTest extends TestSuite {
                 }
             }
             check(painted, "divider paints visible line/handle pixels");
-            eq(810, divider.getX(), "default divider x=810 for 1634 content");
+            eq(601, divider.getX(), "default divider x=601 for 1634 content");
             JPanel tablesPane = (JPanel) center.getComponent(2);
             tablesPane.doLayout();
-            eq(792, tables.panel().getWidth(), "default tables width 792");
+            eq(1001, tables.panel().getWidth(), "default tables width 1001");
 
             divider.dispatchEvent(mouseEvent(divider, MouseEvent.MOUSE_PRESSED, 7, 50,
                     MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
-            divider.dispatchEvent(mouseEvent(divider, MouseEvent.MOUSE_DRAGGED, -203, 50,
+            divider.dispatchEvent(mouseEvent(divider, MouseEvent.MOUSE_DRAGGED, 6, 50,
                     0, MouseEvent.BUTTON1_DOWN_MASK));
             divider.dispatchEvent(mouseEvent(divider, MouseEvent.MOUSE_RELEASED, 7, 50,
                     MouseEvent.BUTTON1, 0));
@@ -5259,6 +5455,7 @@ public final class PresentationSelfTest extends TestSuite {
             WindowLayoutOrchestrator layout = new WindowLayoutOrchestrator(win, root, status, dock,
                     tables, cards, bounds, (mw, mh) -> minRequests.add(new Dimension(mw, mh)));
             layout.setDecorations(0, 0);
+            repo.dividerLeftCell = 810;
             layout.prepareStartupLayout();
             layout.finishStartup();
             check(layout.canScheduleBoundsSave(), "bounds save allowed after startup");

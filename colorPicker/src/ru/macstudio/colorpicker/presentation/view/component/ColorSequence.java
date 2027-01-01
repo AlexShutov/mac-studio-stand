@@ -64,21 +64,21 @@ public final class ColorSequence extends ColorGridContainer {
 
     @Override
     protected int hgap() {
-        return HGAP;
+        return scaled(HGAP);
     }
 
     @Override
     protected int vgap() {
-        return VGAP;
+        return scaled(VGAP);
     }
 
     @Override
     protected int preferredWidthHint() {
-        return ColorSlot.SMALL_W;
+        return scaled(ColorSlot.SMALL_W);
     }
 
     @Override
     protected int fallbackPreferenceWidth() {
-        return 3 * ColorSlot.SMALL_W + 2 * HGAP;
+        return 3 * scaled(ColorSlot.SMALL_W) + 2 * scaled(HGAP);
     }
 }

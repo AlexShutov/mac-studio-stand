@@ -93,17 +93,35 @@ public final class ColorTablesOrchestrator {
         int tablesWidth = widths.tablesWidth();
         ColorPickerLayoutState.Mode mode = ColorPickerLayoutState.modeForTablesWidth(tablesWidth);
         syncHorizontal(color, modeLevel(mode));
-        syncHorizontal(selected, tablesWidth < ColorPickerLayoutState.SELECTED_HEADER_TWO_ROWS_BELOW ? 1 : 0);
-        int[] heights = measureHeights(tablesWidth);
-        int colorH = heights.length > 0 ? heights[0] : 0;
-        int selectedH = heights.length > 1 ? heights[1] : 0;
-        int paletteH = heights.length > 2 ? heights[2] : 0;
-        int assignmentH = heights.length > 3 ? heights[3] : 0;
+        syncHorizontal(selected, ColorPickerLayoutState.selectedHorizontalLevel(tablesWidth));
         boolean allowAssignment = assignment != null;
-        ColorPickerLayoutState.Input input = new ColorPickerLayoutState.Input(docked,
-                Math.max(1, contentW), Math.max(1, contentH), statusH, headerH,
-                colorH, selectedH, paletteH, assignmentH, allowAssignment, detailsRequested);
-        ColorPickerLayoutState.Result result = ColorPickerLayoutState.solve(input, splitLeft);
+        // Поэтапная вертикальная деградация: полный сброс шагов выбранных цветов, затем
+        // политика решает видимость; при нехватке высоты сжимаем карточку выбранных цветов
+        // (сначала зазор заголовок→грид, затем масштаб плиток), чтобы палитра ушла первой,
+        // а назначение оставалось видимым как можно дольше.
+        selected.reset(Compressible.Axis.VERTICAL);
+        ColorPickerLayoutState.Result result = solveLayout(docked, contentW, contentH, statusH, headerH,
+                detailsRequested, splitLeft, tablesWidth, allowAssignment);
+        int guard = 0;
+        while (guard++ < 16) {
+            boolean needMoreCapacity;
+            if (result.widthFallback()) {
+                needMoreCapacity = result.heightShortage() > 0;
+            } else if (result.heightFallback()) {
+                needMoreCapacity = (allowAssignment && !result.showAssignment())
+                        || result.heightShortage() > 0;
+            } else {
+                needMoreCapacity = false;
+            }
+            if (!needMoreCapacity || selected.nextStepRelease(Compressible.Axis.VERTICAL) <= 0) {
+                break;
+            }
+            if (selected.applyNextStep(Compressible.Axis.VERTICAL) <= 0) {
+                break;
+            }
+            result = solveLayout(docked, contentW, contentH, statusH, headerH,
+                    detailsRequested, splitLeft, tablesWidth, allowAssignment);
+        }
         color.setVisible(result.showColor());
         selected.setVisible(result.showSelected());
         palette.setVisible(result.showPalette());
@@ -111,10 +129,27 @@ public final class ColorTablesOrchestrator {
             assignment.setVisible(result.showAssignment());
         }
         fallback.setVisible(result.showFallback());
+        fallback.setShowPaletteButton(result.showPaletteButton());
+        fallback.setShowAssignmentButton(result.showAssignmentButton());
         fallback.setShowDetails(result.showDetailsButton());
         fallback.applyMetrics(result.showFallback() ? result.buttons()
                 : ColorPickerLayoutState.ButtonMetrics.none());
         return result;
+    }
+
+    private ColorPickerLayoutState.Result solveLayout(boolean docked, int contentW, int contentH,
+                                                     int statusH, int headerH, boolean detailsRequested,
+                                                     Integer splitLeft, int tablesWidth,
+                                                     boolean allowAssignment) {
+        int[] heights = measureHeights(tablesWidth);
+        int colorH = heights.length > 0 ? heights[0] : 0;
+        int selectedH = heights.length > 1 ? heights[1] : 0;
+        int paletteH = heights.length > 2 ? heights[2] : 0;
+        int assignmentH = heights.length > 3 ? heights[3] : 0;
+        ColorPickerLayoutState.Input input = new ColorPickerLayoutState.Input(docked,
+                Math.max(1, contentW), Math.max(1, contentH), statusH, headerH,
+                colorH, selectedH, paletteH, assignmentH, allowAssignment, detailsRequested);
+        return ColorPickerLayoutState.solve(input, splitLeft);
     }
 
     private static int modeLevel(ColorPickerLayoutState.Mode mode) {
