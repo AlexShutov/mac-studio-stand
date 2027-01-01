@@ -165,6 +165,15 @@ public final class ColorPickerLayoutState {
     }
 
     /**
+     * Горизонтальная ступень карточки назначения: ниже полной ширины таблиц 792 карточка
+     * остаётся видимой и сжимается по горизонтали (плитки до квадратов 20 px, надписи скрыты,
+     * шаги сетки 6→2), для этого скрываются пилюля цикла и подзаголовок заголовка.
+     */
+    public static int assignmentHorizontalLevel(int tablesWidth) {
+        return tablesWidth < TABLES_FULL_WIDTH ? 2 : 0;
+    }
+
+    /**
      * Стартовый экранный план для пристыкованного окна: если естественный контент не помещается
      * в рабочую область, но экран вмещает полные таблицы и минимальную вьюшку при уплотнённых
      * отступах ({@code compactContentH}) и достаточно широк (не меньше {@link #FULL_CONTROLS_MIN_WIDTH}),
@@ -252,20 +261,26 @@ public final class ColorPickerLayoutState {
         // затем (если места всё ещё мало) сжимается карточка выбранных цветов, и только после
         // исчерпания её шагов сворачивается назначение цветов окнам.
         boolean assignmentCollapsed = false;
-        if (widthFallback) {
-            assignmentCollapsed = allowAssignment;
-        } else if (heightFallback) {
-            ButtonMetrics paletteOnly = buttons(tablesWidth, true, false, false);
-            int stage1Children = allowAssignment ? 4 : 3;
-            int stage1Need = in.colorH() + in.selectedH() + (allowAssignment ? in.assignmentH() : 0)
-                    + paletteOnly.pagerHeight() + gap * (stage1Children - 1);
-            assignmentCollapsed = allowAssignment && availableH < stage1Need;
+        if (allowAssignment) {
+            if (widthFallback) {
+                ButtonMetrics inlineButtons = buttons(tablesWidth, true, false, mode != Mode.FULL);
+                int inlineNeed = in.colorH() + in.selectedH() + in.assignmentH()
+                        + inlineButtons.pagerHeight() + 3 * gap;
+                assignmentCollapsed = availableH < inlineNeed;
+            } else if (heightFallback) {
+                ButtonMetrics paletteOnly = buttons(tablesWidth, true, false, false);
+                int stage1Children = 4;
+                int stage1Need = in.colorH() + in.selectedH() + in.assignmentH()
+                        + paletteOnly.pagerHeight() + gap * (stage1Children - 1);
+                assignmentCollapsed = availableH < stage1Need;
+            }
         }
 
         boolean detailsOpen = in.detailsRequested() && fallback && mode != Mode.FULL;
         ButtonMetrics buttons;
         if (widthFallback) {
-            buttons = buttons(tablesWidth, true, allowAssignment, mode != Mode.FULL);
+            buttons = buttons(tablesWidth, true, allowAssignment && (detailsOpen || assignmentCollapsed),
+                    mode != Mode.FULL);
         } else if (heightFallback) {
             buttons = buttons(tablesWidth, true, allowAssignment && assignmentCollapsed, false);
         } else {
@@ -279,7 +294,13 @@ public final class ColorPickerLayoutState {
         } else if (detailsOpen) {
             visibleH = pagerH;
         } else if (widthFallback) {
-            visibleH = in.colorH() + in.selectedH() + pagerH + 2 * gap;
+            if (allowAssignment && !assignmentCollapsed) {
+                ButtonMetrics inlineButtons = buttons(tablesWidth, true, false, mode != Mode.FULL);
+                visibleH = in.colorH() + in.selectedH() + in.assignmentH()
+                        + inlineButtons.pagerHeight() + 3 * gap;
+            } else {
+                visibleH = in.colorH() + in.selectedH() + pagerH + 2 * gap;
+            }
         } else if (allowAssignment && !assignmentCollapsed) {
             int paletteOnlyPager = buttons(tablesWidth, true, false, false).pagerHeight();
             visibleH = in.colorH() + in.selectedH() + in.assignmentH() + paletteOnlyPager + 3 * gap;
@@ -294,7 +315,8 @@ public final class ColorPickerLayoutState {
         } else if (detailsOpen) {
             floorH = pagerH;
         } else {
-            floorH = in.colorH() + in.selectedH() + pagerH + 2 * gap;
+            int floorPagerH = buttons(tablesWidth, true, allowAssignment, true).pagerHeight();
+            floorH = in.colorH() + in.selectedH() + floorPagerH + 2 * gap;
         }
 
         int requiredContentH = in.docked()
@@ -311,12 +333,11 @@ public final class ColorPickerLayoutState {
         boolean showColor = !detailsOpen;
         boolean showSelected = !detailsOpen;
         boolean showPalette = !fallback;
-        boolean showAssignment = allowAssignment && !detailsOpen && !widthFallback
-                && (!heightFallback || !assignmentCollapsed);
+        boolean showAssignment = allowAssignment && !detailsOpen && !assignmentCollapsed;
         boolean showFallback = fallback;
         boolean paletteButton = fallback;
         boolean assignmentButton = fallback && allowAssignment
-                && (widthFallback || (heightFallback && assignmentCollapsed));
+                && (detailsOpen || assignmentCollapsed);
         boolean detailsButton = fallback && mode != Mode.FULL;
         int heightShortage = Math.max(0, visibleH - availableH);
         return new Result(widths, mode, fallback, heightFallback, detailsOpen,
