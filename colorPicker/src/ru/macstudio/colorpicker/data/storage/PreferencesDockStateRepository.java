@@ -1,6 +1,7 @@
 package ru.macstudio.colorpicker.data.storage;
 
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
@@ -107,6 +108,30 @@ public final class PreferencesDockStateRepository implements DockStateRepository
             preferences.flush();
         } catch (IllegalStateException | BackingStoreException ex) {
             // Границы главного окна не критичны: если хранилище недоступно, они просто не запомнятся.
+        }
+    }
+
+    @Override
+    public OptionalInt loadDividerLeftCellWidth() {
+        try {
+            int width = preferences.getInt("dividerLeftCellWidth", -1);
+            return width > 0 ? OptionalInt.of(width) : OptionalInt.empty();
+        } catch (IllegalStateException ex) {
+            return OptionalInt.empty();
+        }
+    }
+
+    @Override
+    public void saveDividerLeftCellWidth(int leftCellWidth) {
+        try {
+            if (leftCellWidth <= 0) {
+                preferences.remove("dividerLeftCellWidth");
+            } else {
+                preferences.putInt("dividerLeftCellWidth", leftCellWidth);
+            }
+            preferences.flush();
+        } catch (IllegalStateException | BackingStoreException ex) {
+            // Позиция перегородки не критична: если хранилище недоступно, она просто не запомнится.
         }
     }
 }

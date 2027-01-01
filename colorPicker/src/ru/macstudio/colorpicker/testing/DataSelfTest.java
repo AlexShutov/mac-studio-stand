@@ -972,6 +972,13 @@ public final class DataSelfTest extends TestSuite {
             repository.saveWindowBounds(new WindowBounds(40, 70, 1000, 700));
             eq(Optional.of(new WindowBounds(40, 70, 1000, 700)), repository.loadWindowBounds(),
                     "main window bounds overwritten with new values");
+            check(repository.loadDividerLeftCellWidth().isEmpty(), "no saved divider position");
+            repository.saveDividerLeftCellWidth(688);
+            eq(java.util.OptionalInt.of(688), repository.loadDividerLeftCellWidth(),
+                    "divider left cell width round-trip");
+            repository.saveDividerLeftCellWidth(0);
+            check(repository.loadDividerLeftCellWidth().isEmpty(),
+                    "zero divider width clears saved divider position");
         } finally {
             node.removeNode();
         }

@@ -10,6 +10,8 @@ public final class ColorPickerLayoutState {
     public static final int HALF_GAP = 14;
     public static final int VERTICAL_INSET = 18;
     public static final int TABLES_GAP = 4;
+    /** Уплотнённый зазор между карточками правой колонки в режиме «все контролы на экране». */
+    public static final int TABLES_COMPACT_GAP = 2;
     public static final int TABLES_FULL_WIDTH = 792;
     public static final int TABLES_MIN_WIDTH = 330;
     public static final int VIEW_MIN_WIDTH = 490;
@@ -18,12 +20,19 @@ public final class ColorPickerLayoutState {
     public static final int LEFT_FULL_CELL_WIDTH = TABLES_FULL_WIDTH + CELL_INSET;
     /** Минимальная ячейка правой колонки: минимальные таблицы 330 + боковое поле 18. */
     public static final int RIGHT_MIN_CELL_WIDTH = TABLES_MIN_WIDTH + CELL_INSET;
+    /** Минимальная ячейка левой колонки: минимальная вьюшка 490 + боковое поле 18. */
+    public static final int VIEW_MIN_CELL_WIDTH = VIEW_MIN_WIDTH + CELL_INSET;
     /** Полная контентная ширина пристыкованного окна: две полные ячейки через зазор 14. */
     public static final int DOCKED_FULL_WIDTH = 2 * LEFT_FULL_CELL_WIDTH + HALF_GAP;
     /** Ниже этой ширины правая колонка уже на минимуме и начинает сжиматься левая/вьюшка. */
     public static final int DOCKED_RIGHT_ABSORB_MIN_WIDTH = LEFT_FULL_CELL_WIDTH + HALF_GAP + RIGHT_MIN_CELL_WIDTH;
     public static final int DOCKED_MIN_WIDTH = CELL_INSET + VIEW_MIN_WIDTH + HALF_GAP
             + TABLES_MIN_WIDTH + CELL_INSET;
+    /**
+     * Минимальная контентная ширина, при которой ещё можно показать полные таблицы 792
+     * и минимальную вьюшку 490 одновременно (ячейки 810 + 508 и зазор 14).
+     */
+    public static final int FULL_CONTROLS_MIN_WIDTH = LEFT_FULL_CELL_WIDTH + HALF_GAP + VIEW_MIN_CELL_WIDTH;
     public static final int COMPACT_MIN_WIDTH = 366;
     public static final int COLOR_FULL_MIN = 792;
     public static final int COLOR_NO_DETAILS_MIN = 570;
@@ -58,6 +67,10 @@ public final class ColorPickerLayoutState {
     }
 
     public record Widths(int leftCell, int rightCell, int tablesWidth, int viewWidth) {
+    }
+
+    /** Стартовый экранный план: помещаются ли все контролы при уплотнённых отступах и какой размер контента взять. */
+    public record ScreenFit(boolean active, int contentW, int contentH) {
     }
 
     public record ButtonMetrics(int count, int buttonWidth, int buttonHeight, int fontSize, int pagerHeight,
@@ -112,6 +125,51 @@ public final class ColorPickerLayoutState {
         return new Widths(leftCell, rightCell, tables, view);
     }
 
+    /**
+     * Ширины при явной перегородке между секциями: левая ячейка в пределах
+     * [минимальная вьюшка 490 + поле 18; ширина контента − зазор 14 − минимальная правая ячейка 348],
+     * правая получает остаток; таблицы и вьюшка считаются из ячеек как в {@link #widths}.
+     */
+    public static Widths splitWidths(int contentW, int leftCell) {
+        int w = Math.max(DOCKED_MIN_WIDTH, contentW);
+        int maxLeft = w - HALF_GAP - RIGHT_MIN_CELL_WIDTH;
+        int cell = clamp(leftCell, VIEW_MIN_CELL_WIDTH, maxLeft);
+        int rightCell = w - HALF_GAP - cell;
+        int tables = Math.max(TABLES_MIN_WIDTH, rightCell - CELL_INSET);
+        int view = Math.max(VIEW_MIN_WIDTH, cell - CELL_INSET);
+        return new Widths(cell, rightCell, tables, view);
+    }
+
+    /** Стартовая ширина левой ячейки для экранного режима: правые таблицы держат полные 792, вьюшка сжимается. */
+    public static int screenFitSplitLeftCell(int contentW) {
+        int w = Math.max(DOCKED_MIN_WIDTH, contentW);
+        return w - HALF_GAP - LEFT_FULL_CELL_WIDTH;
+    }
+
+    /**
+     * Стартовый экранный план для пристыкованного окна: если естественный контент не помещается
+     * в рабочую область, но экран вмещает полные таблицы и минимальную вьюшку при уплотнённых
+     * отступах ({@code compactContentH}) и достаточно широк (не меньше {@link #FULL_CONTROLS_MIN_WIDTH}),
+     * окно стартует вписанным в экран с приоритетом полных контролов справа и уменьшенной вьюшкой слева.
+     * Очень маленькие экраны (800×600, 1200×800 и т. п.) не активируют режим и деградируют как раньше.
+     */
+    public static ScreenFit screenFit(boolean docked, int usableWidth, int usableHeight,
+                                      int decorationWidth, int decorationHeight,
+                                      int naturalContentW, int naturalContentH, int compactContentH) {
+        if (!docked) {
+            return new ScreenFit(false, Math.max(1, naturalContentW), Math.max(1, naturalContentH));
+        }
+        int maxContentW = Math.max(0, usableWidth - Math.max(0, decorationWidth));
+        int maxContentH = Math.max(0, usableHeight - Math.max(0, decorationHeight));
+        if (maxContentW >= naturalContentW && maxContentH >= naturalContentH) {
+            return new ScreenFit(false, Math.max(1, naturalContentW), Math.max(1, naturalContentH));
+        }
+        if (maxContentW < FULL_CONTROLS_MIN_WIDTH || compactContentH <= 0 || maxContentH < compactContentH) {
+            return new ScreenFit(false, Math.max(1, naturalContentW), Math.max(1, naturalContentH));
+        }
+        return new ScreenFit(true, Math.min(naturalContentW, maxContentW), compactContentH);
+    }
+
     /** Горизонтальная ступень деградации шапки по ширине: 0 полная, 1 без подзаголовка, 2 короткий заголовок, 3 только знак. */
     public static int headerHorizontalLevel(int width) {
         if (width <= 0) {
@@ -142,10 +200,20 @@ public final class ColorPickerLayoutState {
 
     /** Полное решение раскладки по измеренным высотам карточек (без побочных эффектов Swing). */
     public static Result solve(Input in) {
+        return solve(in, null);
+    }
+
+    /**
+     * То же решение при явной перегородке: {@code leftCell} задаёт ширину левой ячейки (для docked),
+     * null — автоматическая политика {@link #widths}.
+     */
+    public static Result solve(Input in, Integer leftCell) {
         if (in == null) {
             throw new IllegalArgumentException("Вход раскладки не задан");
         }
-        Widths widths = widths(in.docked(), in.contentW());
+        Widths widths = in.docked() && leftCell != null
+                ? splitWidths(in.contentW(), leftCell)
+                : widths(in.docked(), in.contentW());
         int tablesWidth = widths.tablesWidth();
         Mode mode = modeForTablesWidth(tablesWidth);
         // Эффективная высота шапки по её вертикальному состоянию: FULL 78, NO_SUBTITLE динамическая, COLLAPSED 0.

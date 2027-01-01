@@ -192,8 +192,9 @@ sh mac/build-app.sh
 Скрипт требует macOS и arm64, находит JDK (`JDK_HOME`, `JAVA_HOME`, `/usr/libexec/java_home -v 21`,
 затем 17), проверяет `os.arch = aarch64`, вызывает `build.sh` (тот через `./mvnw` собирает
 `color-picker.jar`), собирает иконку через `mac/make-icon.sh` + `mac/tools/RenderIcon.java`
-(10 PNG 16..1024 из прозрачного системного 3D-мастера со стороны угла ∞/∯ `assets/app_icon_app.png`
-через `AppIconFactory.createSystemIcon`/`scaleMaster`; `iconutil -c icns` → `mac/build/AppIcon.icns`),
+(10 PNG 16..1024 из мастера «вид модели сбоку» `assets/app_icon_wb.png` через
+`AppIconFactory.createMasterIcon`/`scaleMaster` — с 01.01.2027 иконка macOS совпадает с иконкой
+внутри приложения; `iconutil -c icns` → `mac/build/AppIcon.icns`),
 затем `jpackage` в режиме `app-image` кладёт `mac/dist/Mac Studio Color Picker.app`. Состав `mac/`:
 `build-app.sh`, `make-icon.sh`, `tools/RenderIcon.java`, а также создаваемые `build/` и `dist/`.
 jpackage сам делает ad-hoc подпись; для JDK major ≥ 24 скрипт добавляет
@@ -206,21 +207,26 @@ jpackage сам делает ad-hoc подпись; для JDK major ≥ 24 ск
   `LSApplicationCategoryType = public.app-category.utilities`, `NSHighResolutionCapable` = `"true"`
   (строка — так выводит `plutil`), `LSMinimumSystemVersion = 10.11`;
 - `Info.plist` содержит `CFBundleIconFile`, файл `Contents/Resources/<имя>.icns` существует, начинается
-  с magic `icns` (`69 63 6e 73`) и байт-в-байт равен `mac/build/AppIcon.icns` (свежая иконка из
-  системного 3D-мастера, а не старая/чужая);
+  с magic `icns` (`69 63 6e 73`) и байт-в-байт равен `mac/build/AppIcon.icns` (свежая иконка вида
+  сбоку, а не старая/чужая);
 - `Contents/app/Mac Studio Color Picker.cfg` содержит `java-options=-Dcolorpicker.app=true`.
-- `mac/make-icon.sh` сам проверяет: jar не устарел относительно `assets/app_icon_app.png` (ресурс в jar
+- `mac/make-icon.sh` сам проверяет: jar не устарел относительно `assets/app_icon_wb.png` (ресурс в jar
   совпадает с файлом), все 10 PNG iconset на месте и с PNG-magic, итоговый `.icns` непустой с magic
   `icns` и размером ≥ 4096 байт, печатает SHA256.
 
 Запуск:
-- из `.app`: `open "mac/dist/Mac Studio Color Picker.app"` — именно этот запуск даёт системную иконку
-  приложения в Dock/Finder и диалогах (новый прозрачный 3D-мастер ∞/∯); прямой запуск бинарника
+- из `.app`: `open "mac/dist/Mac Studio Color Picker.app"` — Dock/Finder получают иконку бандла
+  «вид сбоку» с ∞ (та же, что в шапке и окнах приложения); прямой запуск бинарника
   `"mac/dist/Mac Studio Color Picker.app/Contents/MacOS/Mac Studio Color Picker"` тоже идёт из бандла;
-- из `run_colorPicker.sh`: ищет `./mac/runtime/bin/java`, затем `./runtime/bin/java` (затем
-  `./runtime/bin/java.exe` и системную Java). Это запуск `java -jar` вне бандла: окно и шапка получат
-  иконку «вид сбоку» из ресурса, но Dock покажет стандартную иконку Java — проверяйте системную
-  иконку только через `open ...app`.
+- из `run_colorPicker.sh`: если `.app` собран и его `Contents/app/color-picker.jar` совпадает с
+  `color-picker.jar` (`cmp`), скрипт на macOS сразу запускает исполняемый файл бандла (`exec ...`), так
+  Dock/Finder показывают иконку вида сбоку; скрипт выставляет `COLOR_PICKER_OUT=<папка скрипта>/colors.json`
+  при отсутствии переменной, чтобы `.app` через скрипт работал с тем же `colors.json` рядом с
+  приложением, что и jar (прямой `open "...app"` — Application Support); если бандла нет/он устарел — ищет
+  `./mac/runtime/bin/java`, затем `./runtime/bin/java` и запускает `java -Xdock:icon=./assets/app_icon_wb.png
+  -jar color-picker.jar` (плюс `ColorPickerApp.prepareMacDockIcon()` ставит временный PNG в
+  `apple.awt.application.icon` до инициализации AWT). Устаревший `.app` (после `build.sh` без
+  `mac/build-app.sh`) не используется — пересоберите бандл.
 
 Gatekeeper macOS 15: при отказе запустить ad-hoc приложение — «System Settings → Open Anyway»
 либо снять карантин: `xattr -dr com.apple.quarantine "mac/dist/Mac Studio Color Picker.app"`.
@@ -289,9 +295,10 @@ cmd /c build.bat
   (скругление углов 0.22, прозрачные углы; копия в `assets\app_icon.png`).
 - Системный 3D-мастер (с 30.12.2026): прозрачный ARGB-кадр постера 1024×1024
   (`--stand-poster assets\app_icon_app.png --size 1024x1024 --yaw 35 --pitch 18 --zoom 0.58 --theme wildberries --transparent`,
-  без стола и фона; вид со стороны угла с ∞ и ∯) — им пользуются Windows ICO, macOS ICNS и app-image.
-- Генератор многоразмерного ICO из системного 3D-мастера (`AppIconFactory.createSystemIcon(size)`/`scaleMaster`),
-  что и macOS `RenderIcon`:
+  без стола и фона; вид со стороны угла с ∞ и ∯) — им пользуются Windows ICO и app-image; с 01.01.2027
+  macOS ICNS/Dock собираются из мастера вида сбоку `assets/app_icon_wb.png` (`RenderIcon` по умолчанию
+  `createMasterIcon`).
+- Генератор многоразмерного ICO из системного 3D-мастера (`AppIconFactory.createSystemIcon(size)`/`scaleMaster`):
   `runtime\jdk\bin\java.exe "-Djava.awt.headless=true" -cp color-picker.jar tools\RenderIconIco.java assets\app_icon.ico`
   (или с явным мастером: `... RenderIconIco.java assets\app_icon.ico assets\app_icon_app.png`)
   (7 кадров 16,24,32,48,64,128 BMP DIB + 256 PNG; кадры попиксельно равны системному мастеру, прозрачные).

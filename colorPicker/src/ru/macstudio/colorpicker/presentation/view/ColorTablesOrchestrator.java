@@ -17,6 +17,7 @@ public final class ColorTablesOrchestrator {
     private final PaletteCard palette;
     private final AssignmentCard assignment;
     private final FallbackButtonsPanel fallback;
+    private boolean compactSpacing;
 
     public ColorTablesOrchestrator(ColorTablesPanel panel, ColorPickerCard color,
                                    SelectedColorsCard selected, PaletteCard palette,
@@ -27,6 +28,30 @@ public final class ColorTablesOrchestrator {
         this.palette = palette;
         this.assignment = assignment;
         this.fallback = fallback;
+    }
+
+    /**
+     * Уплотнение вертикальных отступов карточек и зазора колонки без скрытия контролов:
+     * стартовый режим «все контролы на экране» при небольшой высоте монитора.
+     */
+    public void setCompactSpacing(boolean compact) {
+        if (compact == compactSpacing) {
+            return;
+        }
+        compactSpacing = compact;
+        color.setCompactSpacing(compact);
+        selected.setCompactSpacing(compact);
+        palette.setCompactSpacing(compact);
+        if (assignment != null) {
+            assignment.setCompactSpacing(compact);
+        }
+        panel.setVerticalGap(compact ? ColorPickerLayoutState.TABLES_COMPACT_GAP
+                : ColorPickerLayoutState.TABLES_GAP);
+    }
+
+    /** Признак уплотнённых отступов правой колонки. */
+    public boolean isCompactSpacing() {
+        return compactSpacing;
     }
 
     /** Высоты карточек по протоколу Compressible при заданной ширине таблиц (без смены видимости). */
@@ -51,7 +76,20 @@ public final class ColorTablesOrchestrator {
      */
     public ColorPickerLayoutState.Result apply(boolean docked, int contentW, int contentH,
                                                int statusH, int headerH, boolean detailsRequested) {
-        ColorPickerLayoutState.Widths widths = ColorPickerLayoutState.widths(docked, Math.max(1, contentW));
+        return apply(docked, contentW, contentH, statusH, headerH, detailsRequested, null);
+    }
+
+    /**
+     * Применение раскладки с явной перегородкой: {@code leftCellWidth} задаёт ширину левой ячейки
+     * (null — автоматическая политика ширины {@link ColorPickerLayoutState#widths}).
+     */
+    public ColorPickerLayoutState.Result apply(boolean docked, int contentW, int contentH,
+                                               int statusH, int headerH, boolean detailsRequested,
+                                               Integer leftCellWidth) {
+        Integer splitLeft = docked ? leftCellWidth : null;
+        ColorPickerLayoutState.Widths widths = splitLeft != null
+                ? ColorPickerLayoutState.splitWidths(Math.max(1, contentW), splitLeft)
+                : ColorPickerLayoutState.widths(docked, Math.max(1, contentW));
         int tablesWidth = widths.tablesWidth();
         ColorPickerLayoutState.Mode mode = ColorPickerLayoutState.modeForTablesWidth(tablesWidth);
         syncHorizontal(color, modeLevel(mode));
@@ -65,7 +103,7 @@ public final class ColorTablesOrchestrator {
         ColorPickerLayoutState.Input input = new ColorPickerLayoutState.Input(docked,
                 Math.max(1, contentW), Math.max(1, contentH), statusH, headerH,
                 colorH, selectedH, paletteH, assignmentH, allowAssignment, detailsRequested);
-        ColorPickerLayoutState.Result result = ColorPickerLayoutState.solve(input);
+        ColorPickerLayoutState.Result result = ColorPickerLayoutState.solve(input, splitLeft);
         color.setVisible(result.showColor());
         selected.setVisible(result.showSelected());
         palette.setVisible(result.showPalette());

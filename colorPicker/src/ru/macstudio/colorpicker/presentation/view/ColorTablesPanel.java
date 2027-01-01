@@ -9,6 +9,7 @@ import java.util.List;
 import javax.swing.JPanel;
 
 import ru.macstudio.colorpicker.presentation.view.component.Compressible;
+import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 
 /**
  * Колонка таблиц цветов: полная ширина карточек 792 px, минимальная ширина 330 px.
@@ -22,6 +23,15 @@ public final class ColorTablesPanel extends JPanel {
     public ColorTablesPanel(LayoutManager layout) {
         super(layout);
         setOpaque(false);
+    }
+
+    /** Зазор между карточками колонки: 4 px обычно, 2 px в уплотнённом стартовом режиме. */
+    public void setVerticalGap(int gap) {
+        if (getLayout() instanceof VerticalColumnLayout layout) {
+            layout.setGap(gap);
+            revalidate();
+            repaint();
+        }
     }
 
     /**

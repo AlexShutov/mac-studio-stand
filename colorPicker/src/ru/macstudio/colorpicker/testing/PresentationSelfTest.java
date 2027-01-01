@@ -3,6 +3,7 @@ package ru.macstudio.colorpicker.testing;
 import java.awt.Color;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -154,6 +155,7 @@ import ru.macstudio.colorpicker.presentation.view.component.TranslucentButton;
 import ru.macstudio.colorpicker.presentation.view.component.WidthColumnsStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
+import ru.macstudio.colorpicker.presentation.view.component.SplitDivider;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /** Проверки слоя представления без Swing-окна: контроллер+фейковая view, парсеры, отрисовка, раскладка. */
@@ -243,6 +245,18 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testWindowBoundsHostHiDpiScreenBounds);
         test("WindowLayoutOrchestrator: frame resize dispatches card modes/window close/fallback active/min/growth",
                 this::testWindowLayoutOrchestratorFrameDispatch);
+        test("screen-fit: 1512x982 keeps full tables 792 and compact card spacing, tiny screens stay legacy",
+                this::testScreenFitPlan);
+        test("split divider: split widths clamp, solve with left cell keeps FULL tables, auto policy degrades",
+                this::testSplitWidthsAndSolve);
+        test("compact spacing: heights shrink without hiding titles/clear button, normal restores",
+                this::testCompactSpacing);
+        test("screen-fit startup: degraded saved bounds replaced, all cards visible, divider 688/tables 792",
+                this::testScreenFitStartupOrchestrator);
+        test("split divider drag: mouse drag clamps, relayouts tables/view, persists and reloads position",
+                this::testSplitDividerDragAndPersistence);
+        test("macOS Dock icon: side-view master extracted for apple.awt.application.icon",
+                this::testMacDockIconResource);
         test("docked columns layout: policy widths, full preferred 1634 and min 870; stand panel min 490x466", this::testDockedColumnsAndStandMin);
         test("responsive header and selected card header rows: 207/348/366/810 and narrow 330", this::testResponsiveHeaderAndSelectedCard);
         test("dialog card duplicates sync color/HSV/palette/assignment from view-model", this::testDialogCardSync);
@@ -4928,6 +4942,303 @@ public final class PresentationSelfTest extends TestSuite {
                 "HiDPI saved bounds clamp to logical screen edges (2560-1400, 1440-1000)");
     }
 
+
+    private void testScreenFitPlan() {
+        ColorPickerLayoutState.ScreenFit mac = ColorPickerLayoutState.screenFit(true,
+                1512, 944, 0, 28, 1634, 973, 862);
+        check(mac.active(), "1512x982 logical screen (944 usable) activates screen-fit");
+        eq(1512, mac.contentW(), "screen-fit width equals screen width 1512");
+        eq(862, mac.contentH(), "screen-fit height is compact full tables");
+        ColorPickerLayoutState.ScreenFit wide = ColorPickerLayoutState.screenFit(true,
+                1728, 1079, 0, 28, 1634, 973, 862);
+        check(!wide.active(), "1728x1117 (1079 usable) fits natural content, no compact needed");
+        eq(1634, wide.contentW(), "natural width kept on large screen");
+        eq(973, wide.contentH(), "natural height kept on large screen");
+        ColorPickerLayoutState.ScreenFit wideShort = ColorPickerLayoutState.screenFit(true,
+                1728, 944, 0, 28, 1634, 973, 862);
+        check(wideShort.active(), "1728x982 is wide but short: compact spacing with natural width");
+        eq(1634, wideShort.contentW(), "wide short screen keeps natural 1634 width");
+        eq(862, wideShort.contentH(), "wide short screen uses compact height 862");
+        ColorPickerLayoutState.ScreenFit small1200 = ColorPickerLayoutState.screenFit(true,
+                1200, 762, 0, 28, 1634, 973, 862);
+        check(!small1200.active(), "1200x800 is too narrow for full controls, legacy degradation");
+        ColorPickerLayoutState.ScreenFit tiny = ColorPickerLayoutState.screenFit(true,
+                800, 562, 0, 28, 1634, 973, 862);
+        check(!tiny.active(), "800x600 is too small for full controls");
+        ColorPickerLayoutState.ScreenFit short1366 = ColorPickerLayoutState.screenFit(true,
+                1366, 730, 0, 28, 1634, 973, 862);
+        check(!short1366.active(), "1366x768 lacks height for compact all-controls plan");
+        ColorPickerLayoutState.ScreenFit portrait = ColorPickerLayoutState.screenFit(true,
+                1000, 1300, 0, 28, 1634, 973, 862);
+        check(!portrait.active(), "narrow portrait screen cannot fit 1332 full-controls width");
+        ColorPickerLayoutState.ScreenFit compact = ColorPickerLayoutState.screenFit(false,
+                1512, 944, 0, 28, 828, 1051, 1075);
+        check(!compact.active(), "undocked compact mode never uses screen-fit split");
+        eq(828, compact.contentW(), "undocked keeps compact content width");
+    }
+
+    private void testSplitWidthsAndSolve() {
+        ColorPickerLayoutState.Widths split = ColorPickerLayoutState.splitWidths(1512, 688);
+        eq(688, split.leftCell(), "screen-fit split left cell 688");
+        eq(810, split.rightCell(), "screen-fit split right cell 810");
+        eq(792, split.tablesWidth(), "screen-fit split keeps full tables 792");
+        eq(670, split.viewWidth(), "screen-fit split shrinks view to 670");
+        ColorPickerLayoutState.Widths minView = ColorPickerLayoutState.splitWidths(1512, 100);
+        eq(508, minView.leftCell(), "left cell clamps to view min 490 + inset 18");
+        eq(990, minView.rightCell(), "right cell gets remainder");
+        eq(972, minView.tablesWidth(), "right tables absorb extra width");
+        eq(490, minView.viewWidth(), "view width clamps at 490");
+        ColorPickerLayoutState.Widths minTables = ColorPickerLayoutState.splitWidths(1512, 5000);
+        eq(1150, minTables.leftCell(), "left cell clamps to leave right minimum cell 348");
+        eq(348, minTables.rightCell(), "right cell clamps at minimum");
+        eq(330, minTables.tablesWidth(), "tables clamp at 330");
+        eq(1132, minTables.viewWidth(), "view takes all remaining width");
+        ColorPickerLayoutState.Widths minWindow = ColorPickerLayoutState.splitWidths(870, 999);
+        eq(508, minWindow.leftCell(), "min window left cell 508");
+        eq(348, minWindow.rightCell(), "min window right cell 348");
+        eq(330, minWindow.tablesWidth(), "min window tables 330");
+        eq(490, minWindow.viewWidth(), "min window view 490");
+        eq(688, ColorPickerLayoutState.screenFitSplitLeftCell(1512), "screen-fit left cell for 1512");
+
+        ColorPickerLayoutState.Input fullInput = new ColorPickerLayoutState.Input(true,
+                1512, 910, 30, 78, 258, 194, 173, 225, true, false);
+        ColorPickerLayoutState.Result withSplit = ColorPickerLayoutState.solve(fullInput, 688);
+        eq(ColorPickerLayoutState.Mode.FULL, withSplit.mode(), "split keeps FULL color card at tables 792");
+        check(!withSplit.fallback(), "split layout fits all four compact cards without fallback");
+        eq(792, withSplit.widths().tablesWidth(), "split result tables width 792");
+        eq(670, withSplit.widths().viewWidth(), "split result view width 670");
+        check(withSplit.showPalette() && withSplit.showAssignment(),
+                "palette and assignment cards visible with split");
+        ColorPickerLayoutState.Result withoutSplit = ColorPickerLayoutState.solve(fullInput);
+        eq(ColorPickerLayoutState.Mode.NO_DETAILS, withoutSplit.mode(),
+                "auto policy at width 1512 degrades color card to NO_DETAILS");
+        check(withoutSplit.fallback(), "auto policy at width 1512 hides palette/assignment behind fallback");
+        eq(670, withoutSplit.widths().tablesWidth(), "auto policy tables width 670 at 1512");
+        eq(792, withoutSplit.widths().viewWidth(), "auto policy keeps view 792 at 1512");
+    }
+
+    private void testCompactSpacing() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorTablesHost tables = new ColorTablesHost(h.controller, h.controller.viewModel(),
+                    () -> { }, () -> { }, () -> { });
+            eq(925, tables.tablesHeightForWidth(792), "normal tables height at 792 remains 925");
+            check(!tables.isCompactSpacing(), "normal spacing by default");
+            tables.setCompactSpacing(true);
+            check(tables.isCompactSpacing(), "compact spacing enabled");
+            eq(258, tables.colorPickerCard().preferredHeightForWidth(792), "compact color card 258");
+            eq(194, tables.selectedColorsCard().preferredHeightForWidth(792), "compact selected card 194");
+            eq(173, tables.paletteCard().preferredHeightForWidth(792), "compact palette card 173");
+            eq(225, tables.assignmentCard().preferredHeightForWidth(792), "compact assignment card 225");
+            eq(862, tables.tablesHeightForWidth(792), "compact tables height at 792 is 862");
+            check(tables.colorPickerCard().isCompactSpacing() && tables.selectedColorsCard().isCompactSpacing()
+                            && tables.paletteCard().isCompactSpacing() && tables.assignmentCard().isCompactSpacing(),
+                    "all cards report compact spacing");
+            eq(ColorPickerLayoutState.Mode.FULL, tables.colorPickerCard().mode(),
+                    "compact spacing keeps color card FULL");
+            List<javax.swing.JLabel> paletteLabels = new ArrayList<>();
+            collectComponents(tables.paletteCard(), javax.swing.JLabel.class, paletteLabels);
+            check(paletteLabels.stream().anyMatch(l -> "Палитра проекта".equals(l.getText()) && l.isVisible()),
+                    "compact palette keeps its title visible");
+            List<javax.swing.JLabel> assignmentLabels = new ArrayList<>();
+            collectComponents(tables.assignmentCard(), javax.swing.JLabel.class, assignmentLabels);
+            check(assignmentLabels.stream().anyMatch(l -> "Назначение цветов окнам 1–44".equals(l.getText())
+                            && l.isVisible()),
+                    "compact assignment keeps title visible");
+            List<RoundButton> selectedButtons = new ArrayList<>();
+            collectComponents(tables.selectedColorsCard(), RoundButton.class, selectedButtons);
+            check(selectedButtons.stream().anyMatch(b -> "Очистить список".equals(b.getText()) && b.isVisible()),
+                    "compact selected card keeps clear button visible");
+            tables.setCompactSpacing(false);
+            eq(925, tables.tablesHeightForWidth(792), "normal spacing restores tables height 925");
+            eq(272, tables.colorPickerCard().preferredHeightForWidth(792), "normal color card restored to 272");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testScreenFitStartupOrchestrator() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerViewModel vm = h.controller.viewModel();
+            ColorTablesHost tables = new ColorTablesHost(h.controller, vm, () -> { }, () -> { }, () -> { });
+            CardWindowsHost cards = new CardWindowsHost(null, h.controller, vm, true);
+            FakeDockRepository repo = new FakeDockRepository();
+            repo.screenId = "MacBook";
+            repo.bounds = new WindowBounds(95, 52, 992, 780);
+            StubGraphicsDevice device = new StubGraphicsDevice("MacBook");
+            StubGraphicsConfiguration config = new StubGraphicsConfiguration(device,
+                    new Rectangle(0, 0, 1512, 982));
+            device.attach(config);
+            StubWindow win = new StubWindow(new Rectangle(95, 52, 992, 780), config);
+            JPanel root = new JPanel();
+            StatusBarPanel status = new StatusBarPanel();
+            StandDockHost dock = new StandDockHost(null, h.controller, vm, null, null);
+            WindowBoundsHost bounds = new WindowBoundsHost(win, repo);
+            WindowLayoutOrchestrator layout = new WindowLayoutOrchestrator(win, root, status, dock,
+                    tables, cards, bounds, (w, hh) -> { });
+            layout.setDecorations(0, 28);
+            Rectangle usable = bounds.startupUsableBounds();
+            eq(1512, usable.width, "stub screen work area width is logical 1512");
+            check(usable.height >= 938 && usable.height <= 982,
+                    "stub screen usable height leaves room for screen-fit window: " + usable.height);
+            layout.prepareStartupLayout(usable);
+            check(layout.screenFitActive(), "1512x982 startup activates screen-fit mode");
+            check(layout.isCompactSpacing(), "screen-fit startup enables compact spacing");
+            eq(1512, layout.dockedContentWidth(), "screen-fit content width fills usable width 1512");
+            int fitContentH = layout.dockedContentHeight();
+            check(fitContentH > 0 && fitContentH <= 954, "screen-fit content height fits 982-28: " + fitContentH);
+
+            WindowBoundsController.BoundsPlan plan = bounds.planStartup(true, 0, 28,
+                    layout.dockedContentWidth(), layout.dockedContentHeight(),
+                    layout.compactContentWidth(), layout.compactContentHeight(),
+                    layout::minContentHeight, layout.screenFitActive());
+            check(plan.bounds().width <= 1512 && plan.bounds().height <= 982
+                            && plan.bounds().x >= 0 && plan.bounds().y >= 0
+                            && plan.bounds().x + plan.bounds().width <= 1512
+                            && plan.bounds().y + plan.bounds().height <= 982,
+                    "screen-fit window fits monitor area: " + plan.bounds());
+            eq(1512, plan.bounds().width, "screen-fit window uses screen width 1512");
+            check(plan.bounds().height < 973 + 28, "screen-fit window shorter than natural 1001");
+            win.setBounds(plan.bounds());
+            layout.finishStartup();
+
+            JPanel center = layout.centerPanel();
+            center.setSize(1512, fitContentH);
+            center.doLayout();
+            Component divider = center.getComponent(1);
+            Component tablesPane = center.getComponent(2);
+            eq(688, center.getComponent(0).getWidth(), "screen-fit left column 688 (view 670)");
+            eq(688, divider.getX(), "screen-fit divider sits at x=688");
+            eq(14, divider.getWidth(), "divider width 14");
+            eq(702, tablesPane.getX(), "right tables pane starts at 702");
+            eq(810, tablesPane.getWidth(), "right tables pane width 810");
+            ((JPanel) tablesPane).doLayout();
+            eq(792, tables.panel().getWidth(), "tables panel width 792 FULL");
+            eq(ColorPickerLayoutState.Mode.FULL, tables.colorPickerCard().mode(),
+                    "screen-fit startup shows FULL color card controls");
+            check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible()
+                            && tables.paletteCard().isVisible() && tables.assignmentCard().isVisible(),
+                    "screen-fit startup shows all four cards (palette and assignment not collapsed)");
+            check(!tables.fallbackPanel().isVisible(), "screen-fit startup hides fallback plaque");
+            cards.dispose();
+            dock.dispose();
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testSplitDividerDragAndPersistence() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerViewModel vm = h.controller.viewModel();
+            ColorTablesHost tables = new ColorTablesHost(h.controller, vm, () -> { }, () -> { }, () -> { });
+            CardWindowsHost cards = new CardWindowsHost(null, h.controller, vm, true);
+            FakeDockRepository repo = new FakeDockRepository();
+            StubGraphicsDevice device = new StubGraphicsDevice("Color LCD");
+            StubGraphicsConfiguration config = new StubGraphicsConfiguration(device,
+                    new Rectangle(0, 0, 1728, 1117));
+            device.attach(config);
+            StubWindow win = new StubWindow(new Rectangle(0, 0, 1634, 1000), config);
+            JPanel root = new JPanel();
+            StatusBarPanel status = new StatusBarPanel();
+            StandDockHost dock = new StandDockHost(null, h.controller, vm, null, null);
+            WindowBoundsHost bounds = new WindowBoundsHost(win, repo);
+            WindowLayoutOrchestrator layout = new WindowLayoutOrchestrator(win, root, status, dock,
+                    tables, cards, bounds, (w, hh) -> { });
+            layout.setDecorations(0, 0);
+            layout.prepareStartupLayout();
+            layout.finishStartup();
+            JPanel center = layout.centerPanel();
+            center.setSize(1634, 1000);
+            center.doLayout();
+            SplitDivider divider = layout.splitDivider();
+            eq(Cursor.E_RESIZE_CURSOR, divider.getCursor().getType(), "divider has east-resize cursor");
+            eq(14, divider.getPreferredSize().width, "divider preferred width 14");
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(14, 200,
+                    java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            divider.setSize(14, 200);
+            divider.paint(img.createGraphics());
+            boolean painted = false;
+            for (int x = 0; x < 14 && !painted; x++) {
+                for (int y = 0; y < 200; y++) {
+                    if ((img.getRGB(x, y) >>> 24) > 0) {
+                        painted = true;
+                        break;
+                    }
+                }
+            }
+            check(painted, "divider paints visible line/handle pixels");
+            eq(810, divider.getX(), "default divider x=810 for 1634 content");
+            JPanel tablesPane = (JPanel) center.getComponent(2);
+            tablesPane.doLayout();
+            eq(792, tables.panel().getWidth(), "default tables width 792");
+
+            divider.dispatchEvent(mouseEvent(divider, MouseEvent.MOUSE_PRESSED, 7, 50,
+                    MouseEvent.BUTTON1, MouseEvent.BUTTON1_DOWN_MASK));
+            divider.dispatchEvent(mouseEvent(divider, MouseEvent.MOUSE_DRAGGED, -203, 50,
+                    0, MouseEvent.BUTTON1_DOWN_MASK));
+            divider.dispatchEvent(mouseEvent(divider, MouseEvent.MOUSE_RELEASED, 7, 50,
+                    MouseEvent.BUTTON1, 0));
+            eq(600, layout.dividerLeftCellWidth(), "drag sets manual left cell 600");
+            eq(600, repo.dividerLeftCell, "drag release persists divider left cell 600");
+            eq(1, repo.dividerSaves, "divider position saved once on release");
+            center.doLayout();
+            tablesPane.doLayout();
+            eq(600, divider.getX(), "divider moves to dragged x=600");
+            eq(14, divider.getWidth(), "divider keeps width 14 while dragging");
+            eq(614, tablesPane.getX(), "tables pane starts right after divider");
+            eq(1020, tablesPane.getWidth(), "tables pane takes remaining 1020");
+            eq(1002, tables.panel().getWidth(), "tables width grows to 1002");
+            eq(ColorPickerLayoutState.Mode.FULL, tables.colorPickerCard().mode(),
+                    "wider tables stay FULL after divider drag");
+
+            eq(508, layout.moveDividerTo(100), "drag far left clamps left cell 508");
+            center.doLayout();
+            tablesPane.doLayout();
+            eq(508, divider.getX(), "divider clamped to x=508");
+            eq(490, ColorPickerLayoutState.splitWidths(1634, 100).viewWidth(), "left view stays >=490");
+            eq(1272, layout.moveDividerTo(5000), "drag far right clamps left cell 1272");
+            center.doLayout();
+            tablesPane.doLayout();
+            eq(1272, divider.getX(), "divider clamped to x=1272");
+            eq(348, tablesPane.getWidth(), "right tables cell clamps at 348");
+            eq(330, tables.panel().getWidth(), "tables clamp at 330");
+            eq(ColorPickerLayoutState.Mode.HEX_ONLY, tables.colorPickerCard().mode(),
+                    "tables 330 degrade color card to HEX_ONLY");
+            check(tables.fallbackPanel().isVisible(), "tables 330 show fallback plaque");
+
+            layout.moveDividerTo(800);
+            eq(800, layout.dividerLeftCellWidth(), "manual divider set to 800 before reload check");
+            layout.prepareStartupLayout();
+            eq(600, layout.dividerLeftCellWidth(), "prepareStartupLayout reloads persisted divider 600");
+            cards.dispose();
+            dock.dispose();
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testMacDockIconResource() throws IOException {
+        String path = ru.macstudio.colorpicker.ColorPickerApp.prepareMacDockIcon();
+        check(path != null && !path.isBlank(), "prepareMacDockIcon returns temp file path");
+        java.nio.file.Path icon = java.nio.file.Paths.get(path);
+        check(java.nio.file.Files.isRegularFile(icon), "prepared Dock icon file exists");
+        byte[] prepared = java.nio.file.Files.readAllBytes(icon);
+        byte[] master;
+        try (java.io.InputStream in = PresentationSelfTest.class.getResourceAsStream("/assets/app_icon_wb.png")) {
+            check(in != null, "side-view master resource present");
+            master = in.readAllBytes();
+        }
+        check(java.util.Arrays.equals(master, prepared),
+                "Dock icon bytes equal side-view master (same as in-app window icon)");
+        check(prepared.length > 1024, "Dock icon is non-trivial PNG");
+        java.nio.file.Files.deleteIfExists(icon);
+        check(ru.macstudio.colorpicker.ColorPickerApp.isMacOs()
+                        == System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac"),
+                "isMacOs matches os.name");
+    }
+
     private void testWindowLayoutOrchestratorFrameDispatch() throws IOException {
         Harness h = fresh();
         try {
@@ -8175,6 +8486,8 @@ public final class PresentationSelfTest extends TestSuite {
         private WindowBounds bounds;
         private int screenSaves;
         private int boundsSaves;
+        private Integer dividerLeftCell;
+        private int dividerSaves;
 
         @Override
         public Optional<DockState> load() {
@@ -8206,6 +8519,18 @@ public final class PresentationSelfTest extends TestSuite {
         public void saveWindowBounds(WindowBounds value) {
             bounds = value;
             boundsSaves++;
+        }
+
+        @Override
+        public java.util.OptionalInt loadDividerLeftCellWidth() {
+            return dividerLeftCell == null || dividerLeftCell <= 0
+                    ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(dividerLeftCell);
+        }
+
+        @Override
+        public void saveDividerLeftCellWidth(int leftCellWidth) {
+            dividerLeftCell = leftCellWidth > 0 ? leftCellWidth : null;
+            dividerSaves++;
         }
     }
 

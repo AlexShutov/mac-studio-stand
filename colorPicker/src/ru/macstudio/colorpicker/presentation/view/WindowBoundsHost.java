@@ -44,6 +44,19 @@ public final class WindowBoundsHost {
                                                          int dockedContentW, int dockedContentH,
                                                          int compactContentW, int compactContentH,
                                                          WindowBoundsController.LayoutMinimum minimum) {
+        return planStartup(docked, decoW, decoH, dockedContentW, dockedContentH, compactContentW,
+                compactContentH, minimum, false);
+    }
+
+    /**
+     * Стартовый план окна с приоритетом полных контролов: при {@code preferScreenFit} слишком сжатые
+     * сохранённые границы на маленьком экране заменяются экранным планом (полные таблицы + уменьшенная вьюшка).
+     */
+    public WindowBoundsController.BoundsPlan planStartup(boolean docked, int decoW, int decoH,
+                                                         int dockedContentW, int dockedContentH,
+                                                         int compactContentW, int compactContentH,
+                                                         WindowBoundsController.LayoutMinimum minimum,
+                                                         boolean preferScreenFit) {
         GraphicsConfiguration config = startupConfiguration();
         String chosenScreenId = config.getDevice() == null ? null : config.getDevice().getIDstring();
         if (repository != null && chosenScreenId != null && !chosenScreenId.isBlank()) {
@@ -56,7 +69,28 @@ public final class WindowBoundsHost {
                 dockedContentW + decoW, dockedContentH + decoH);
         Rectangle savedMain = loadSavedBounds();
         return WindowBoundsController.startupBounds(docked, savedMain, screenRect, insets, decoW, decoH,
-                dockedContentW, dockedContentH, compactContentW, compactContentH, minimum);
+                dockedContentW, dockedContentH, compactContentW, compactContentH, minimum, preferScreenFit);
+    }
+
+    /** Рабочая область стартового экрана (логические координаты, минус меню-бар/панель задач). */
+    public Rectangle startupUsableBounds() {
+        GraphicsConfiguration config = startupConfiguration();
+        return WindowBoundsController.usableBounds(logicalScreenBounds(config), screenInsets(config));
+    }
+
+    /** Сохранённая позиция перегородки между 3D и таблицами или -1, если не задана. */
+    public int savedDividerLeftCellWidth() {
+        if (repository == null) {
+            return -1;
+        }
+        return repository.loadDividerLeftCellWidth().orElse(-1);
+    }
+
+    /** Сохранить позицию перегородки между 3D и таблицами. */
+    public void saveDividerLeftCellWidth(int leftCellWidth) {
+        if (repository != null) {
+            repository.saveDividerLeftCellWidth(leftCellWidth);
+        }
     }
 
     /** План пристыковки по запомненным docked-границам или стартовым границам. */
@@ -128,6 +162,12 @@ public final class WindowBoundsHost {
                         defaultIndex = i;
                     }
                 }
+                GraphicsConfiguration windowConfig = window.getGraphicsConfiguration();
+                if (windowConfig != null && !matchesAnyDeviceBounds(windowConfig, devices)) {
+                    // Экран окна не из перечисления среды (например, тестовая/виртуальная конфигурация):
+                    // работаем по конфигурации окна, не подменяя её физическим экраном машины.
+                    return windowConfig;
+                }
                 String savedId = repository == null ? null : repository.loadScreenId().orElse(null);
                 int index = WindowBoundsController.screenIndex(screenIds, defaultIndex, savedId);
                 GraphicsConfiguration chosen = devices[index].getDefaultConfiguration();
@@ -143,6 +183,20 @@ public final class WindowBoundsHost {
             return fallback;
         }
         return GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+    }
+
+    private static boolean matchesAnyDeviceBounds(GraphicsConfiguration windowConfig, GraphicsDevice[] devices) {
+        Rectangle bounds = windowConfig.getBounds();
+        if (bounds == null) {
+            return true;
+        }
+        for (GraphicsDevice device : devices) {
+            GraphicsConfiguration config = device == null ? null : device.getDefaultConfiguration();
+            if (config != null && bounds.equals(config.getBounds())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Rectangle loadSavedBounds() {

@@ -9,8 +9,8 @@ if [ ! -f "$ROOT/color-picker.jar" ]; then
   exit 1
 fi
 
-if [ ! -s "$ROOT/assets/app_icon_app.png" ]; then
-  echo "make-icon.sh: не найден прозрачный 3D-мастер $ROOT/assets/app_icon_app.png (перегенерируйте иконки)" >&2
+if [ ! -s "$ROOT/assets/app_icon_wb.png" ]; then
+  echo "make-icon.sh: не найден мастер вида сбоку $ROOT/assets/app_icon_wb.png (перегенерируйте иконки)" >&2
   exit 1
 fi
 
@@ -22,12 +22,12 @@ if ! command -v unzip >/dev/null 2>&1; then
   echo "make-icon.sh: unzip недоступен; проверьте мастер в jar вручную" >&2
   exit 1
 fi
-unzip -p "$ROOT/color-picker.jar" assets/app_icon_app.png > "$TMP/jar_app_icon_app.png" 2>/dev/null || {
-  echo "make-icon.sh: в jar нет assets/app_icon_app.png — пересоберите jar (build.sh)" >&2
+unzip -p "$ROOT/color-picker.jar" assets/app_icon_wb.png > "$TMP/jar_app_icon_wb.png" 2>/dev/null || {
+  echo "make-icon.sh: в jar нет assets/app_icon_wb.png — пересоберите jar (build.sh)" >&2
   exit 1
 }
-if ! cmp -s "$TMP/jar_app_icon_app.png" "$ROOT/assets/app_icon_app.png"; then
-  echo "make-icon.sh: jar содержит устаревший 3D-мастер — пересоберите jar (build.sh)" >&2
+if ! cmp -s "$TMP/jar_app_icon_wb.png" "$ROOT/assets/app_icon_wb.png"; then
+  echo "make-icon.sh: jar содержит устаревший мастер вида сбоку — пересоберите jar (build.sh)" >&2
   exit 1
 fi
 
