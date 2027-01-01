@@ -924,3 +924,54 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
 - Перегородка `SplitDivider` (14 px, курсор E_RESIZE, линия+ручка, тема): drag вызывает `WindowLayoutOrchestrator.moveDividerTo` → `splitWidths` (клэмп left 508..W−14−348), перестраивает `ColorTablesHost.apply(..., splitLeft)` и `DockedColumnsLayout` (3 компонента); позиция сохраняется в Preferences `dividerLeftCellWidth` (`DockStateRepository.load/saveDividerLeftCellWidth`) и грузится в `prepareStartupLayout`. В экранном режиме без ручной позиции действует авто-сплит 688/810.
 - Иконка macOS: ICNS/Dock теперь из мастера вида сбоку `assets/app_icon_wb.png` (`mac/tools/RenderIcon.java` → `createMasterIcon`, `mac/make-icon.sh` проверяет `app_icon_wb.png` в jar), `ColorPickerApp.prepareMacDockIcon()` кладёт временный PNG в `apple.awt.application.icon`, `run_colorPicker.sh` на macOS предпочитает свежий `.app` (совпадает jar через `cmp`), иначе `java -Xdock:icon=... -jar`. Windows ICO/app-image остаются на 3D-мастере угла `app_icon_app.png`. Проверено: `sh mac/build-app.sh` код 0, `NSRunningApplication.icon` процесса `.app` = мастер вида сбоку с ∞.
 - Тесты: 6 новых в `PresentationSelfTest` (`testScreenFitPlan`, `testSplitWidthsAndSolve`, `testCompactSpacing`, `testScreenFitStartupOrchestrator`, `testSplitDividerDragAndPersistence`, `testMacDockIconResource`) + расширен `testDockStateRepository`; итог `SELF-TEST RESULT: PASS (143/143 tests)` (24 Domain, 16 Data, 97 Presentation, 6 ArchitectureGuard). Документы: `README.md`, `ARCHITECTURE.md`, `TESTING.md` раздел 16, `BUILD.md`, `tools/mac_check.md`, `docs/BUGS.md` «Багхунтинг macOS UI (01.01.2027)» (`BUG-MAC-UI-01..02`). Ручные GUI-пункты (перетаскивание перегородки мышью, иконка в реальном Dock, визуальный осмотр карточек) — в `tools/mac_check.md`; пользовательский `colors.json` не трогали (временный `--out`).
+
+## 18. Доработка 01.01.2027 (часть 2): персистентность окна, этапная деградация и грид выбранных цветов
+
+Ветка `agent/2027-01-01-layout-persistence-degradation` от `main`; жалобы пользователя: окно на Mac
+каждый раз открывается на весь экран вместо сохранённых размеров; при уменьшении окна справа сразу
+схлопываются обе карточки (палитра и назначение) в кнопки; нужна поэтапная деградация с приоритетом
+палитры и дальнейшая деградация вьюшки текущих цветов (сначала зазор от заголовка до грида до ~2 мм,
+затем пропорциональное сжатие плиток и шагов грида), плюс задел под горизонтальное поглощение ширины
+этой вьюшкой.
+- **Стартовый экран и перегородка по умолчанию.** `ColorPickerLayoutState.DEFAULT_DIVIDER_LEFT_CELL_WIDTH=601`
+  и `screenFitSplitLeftCell(w)` → 601 в допустимых границах: на экране 1512 старт 1512×938 в (0,44),
+  левая ячейка 601 (вьюшка 583), правая 897 (таблицы 879 FULL); все четыре карточки видны в компактных
+  отступах. Совпадает с эталонным скриншотом пользователя (полные контролы справа, крупная 3D слева).
+- **Восстановление сохранённых границ.** `WindowBoundsController.startupBounds(..., screenFitPreferred)`:
+  при наличии сохранённых границ окно на том же компьютере ВСЕГДА восстанавливает их (с прижатием к
+  экрану и минимумом по фактической ширине/высоте); экранный план применяется только при первом запуске
+  без сохранённых границ. Сохраняются `mainWindow*` и `dividerLeftCellWidth` в Preferences; состояние
+  деградации детерминировано выводится из сохранённых границ, перегородки и компактного режима экрана
+  (на том же Mac воспроизводится точно). Проверено тестом и живым перезапуском.
+- **Этапная вертикальная деградация справа** (`ColorPickerLayoutState.solve` + `ColorTablesOrchestrator.apply`):
+  1) при нехватке высоты палитра сворачивается ПЕРВОЙ — скрывается карточка, в плашке остаётся только
+  кнопка «Палитра проекта» (`buttons(tablesWidth, palette, assignment, details)` + флаги `showPaletteButton/
+  showAssignmentButton` в `FallbackButtonsPanel`), назначение остаётся видимым; 2) затем `SelectedColorsCard`
+  сжимается шагами VERTICAL: сначала уменьшаются вертикальные отступы/зазор «заголовок → грид» до минимума
+  (~2 мм визуально: `MIN_HEADER_GAP=2`, `MIN_VERTICAL_PADDING=2`), затем масштаб грида 0.9→0.8→0.7
+  (плитки и шаги пропорционально меньше через `ColorGridContainer.setGridScale`, `ColorSequence.hgap/vgap`,
+  `MainColorsContainer.wideWidth/wideHeight`, `SelectedColorsPanel.setGridScale/contentHeightForScale`,
+  `CapacityOrientationStrategy.choose(width,count,scale)`, масштабируемая отрисовка `ColorSlot`), в конце
+  (уровень 5) скрывается заголовок; 3) только после исчерпания шагов выбранных цветов сворачивается
+  назначение и появляется вторая кнопка. Оркестратор детерминированно сбрасывает/применяет шаги по
+  фактическому дефициту высоты (`heightShortage` в `Result`) и сохраняет назначение видимым, пока грид
+  может поглотить дефицит. По ширине (<792) поведение прежнее: обе карточки сворачиваются сразу, режим
+  «Цвет» поглощает ширину FULL→NO_DETAILS→HEX_ONLY (пользователь подтвердил «пока что это верно»).
+- **Задел под горизонтальное поглощение выбранными цветами (план доработок).** В `SelectedColorsCard`
+  добавлены пустые методы `horizontalAbsorptionStepRelease/applyHorizontalAbsorptionStep/
+  restoreHorizontalAbsorptionStep/isHorizontalAbsorptionApplied`, уже встроенные в протокол `Compressible`
+  (после шага узкого заголовка <430): будущая доработка заполнит их сжатием грида/зазоров по горизонтали
+  аналогично шагам режима карточки «Цвет», оркестратор и `selectedHorizontalLevel(tablesWidth)` уже
+  вызывают протокол. Сейчас методы возвращают 0/false (тест проверяет пустой шаг).
+- **Детерминированные замеры высот.** `AssignmentCard`, `ColorPickerCard`, `SelectedColorsCard` считают
+  `preferredHeightForWidth` чистыми формулами отступов/видимых блоков без `layoutTree` (устранён
+  плавающий тест из-за гонки `PreferredHeightStrategy` с EDT при повторных revalidate; `BUG-MAC-UI-04`).
+- **Тесты и проверки.** `./build.sh` → Built; `./run_colorPicker.sh --test` → стабильно
+  `SELF-TEST RESULT: PASS (145/145 tests)` (4 прогона подряд): обновлены ожидания дефолтной перегородки
+  601/таблиц 879/вьюшки 583, этапного height-fallback (палитра→грид→назначение), вертикальных шагов
+  `SelectedColorsCard` (зазор → масштаб плиток 64×44→меньше → заголовок → откат 64×44), добавлены
+  `testScreenFitStartupRestoresSavedBounds` (сохранённые 1360×832 в (54,61) восстанавливаются при
+  активном screenFit, состояние NO_DETAILS/плашка 3 кнопки воспроизводится), `testStagedHeightDegradationOrchestrator`
+  (палитра одна кнопка → выбранные цвета поглощают дефицит → назначение последней), проверки
+  `screenFitPreferred` в `testWindowBoundsControllerStartupAndDockPlans`. Документы: `TESTING.md`,
+  `docs/BUGS.md` (`BUG-MAC-UI-03..05`). Пользовательские `colors.json` и Preferences не удалялись.

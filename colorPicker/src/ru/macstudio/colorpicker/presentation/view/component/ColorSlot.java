@@ -340,9 +340,14 @@ public final class ColorSlot extends JComponent implements ThemeAware {
         g2.dispose();
     }
 
+    private static double paintScale(int w, int h) {
+        return Math.max(0.5, Math.min(1.0, Math.min(w / (double) SMALL_W, h / (double) SMALL_H)));
+    }
+
     private void paintColor(Graphics2D g2, int w, int h) {
-        int inset = 4;
-        double radius = 9;
+        double scale = paintScale(w, h);
+        int inset = Math.max(2, (int) Math.round(4 * scale));
+        double radius = Math.max(4.0, 9 * scale);
         PaintUtils.paintSwatch(g2, inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset),
                 radius, UiTheme.awt(color), false);
         if (kind == Kind.MAIN) {
@@ -363,7 +368,8 @@ public final class ColorSlot extends JComponent implements ThemeAware {
         }
         String glyph = mainRole.glyph();
         int codePoints = glyph.codePointCount(0, glyph.length());
-        int size = codePoints > 1 ? 15 : 21;
+        double scale = paintScale(w, h);
+        int size = Math.max(9, (int) Math.round((codePoints > 1 ? 15 : 21) * scale));
         Font font = UiTheme.glyphFont(Font.BOLD, size);
         int maxW = Math.max(8, w - 12);
         while (size > 9 && g2.getFontMetrics(font).stringWidth(glyph) > maxW) {
@@ -392,8 +398,9 @@ public final class ColorSlot extends JComponent implements ThemeAware {
             paintIdleEmpty(g2, w, h);
             return;
         }
-        int inset = 4;
-        double radius = 9;
+        double scale = paintScale(w, h);
+        int inset = Math.max(2, (int) Math.round(4 * scale));
+        double radius = Math.max(4.0, 9 * scale);
         Shape shape = PaintUtils.rr(inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset), radius);
         g2.setColor(UiTheme.alpha(UiTheme.slotNeutral(), hover ? 62 : 44));
         g2.fill(shape);
@@ -416,8 +423,9 @@ public final class ColorSlot extends JComponent implements ThemeAware {
     }
 
     private void paintIdleEmpty(Graphics2D g2, int w, int h) {
-        int inset = 4;
-        double radius = 9;
+        double scale = paintScale(w, h);
+        int inset = Math.max(2, (int) Math.round(4 * scale));
+        double radius = Math.max(4.0, 9 * scale);
         Shape shape = PaintUtils.rr(inset, inset, Math.max(1, w - 2 * inset), Math.max(1, h - 2 * inset), radius);
         g2.setColor(UiTheme.alpha(UiTheme.slotNeutral(), hover ? 62 : 44));
         g2.fill(shape);

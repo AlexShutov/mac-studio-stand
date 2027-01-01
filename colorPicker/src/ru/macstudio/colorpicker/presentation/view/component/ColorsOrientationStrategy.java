@@ -7,4 +7,9 @@ package ru.macstudio.colorpicker.presentation.view.component;
 public interface ColorsOrientationStrategy {
 
     MainColorsContainer.Orientation choose(int contentWidth, int secondarySlotCount);
+
+    /** Выбор ориентации с учётом масштаба грида (по умолчанию масштаб не влияет). */
+    default MainColorsContainer.Orientation choose(int contentWidth, int secondarySlotCount, double gridScale) {
+        return choose(contentWidth, secondarySlotCount);
+    }
 }

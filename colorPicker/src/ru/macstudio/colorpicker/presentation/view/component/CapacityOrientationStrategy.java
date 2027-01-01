@@ -22,16 +22,54 @@ public final class CapacityOrientationStrategy implements ColorsOrientationStrat
 
     @Override
     public MainColorsContainer.Orientation choose(int contentWidth, int secondarySlotCount) {
-        int colsWide = wideColumnsForContentWidth(contentWidth);
+        return choose(contentWidth, secondarySlotCount, 1.0);
+    }
+
+    @Override
+    public MainColorsContainer.Orientation choose(int contentWidth, int secondarySlotCount, double gridScale) {
+        int colsWide = wideColumnsForContentWidth(contentWidth, gridScale);
         return secondarySlotCount > colsWide
                 ? MainColorsContainer.Orientation.VERTICAL
                 : MainColorsContainer.Orientation.WIDE;
     }
 
+    /** Пропорциональный масштаб базового размера (минимум 1 px). */
+    public static int scaled(int base, double gridScale) {
+        return Math.max(1, (int) Math.round(base * gridScale));
+    }
+
+    public static int wideMainWidth(double gridScale) {
+        int sw = scaled(SLOT_WIDTH, gridScale);
+        return 2 * sw + scaled(ColorGridContainer.HGAP, gridScale);
+    }
+
+    public static int wideMainHeight(double gridScale) {
+        int sh = scaled(ColorSlot.SMALL_H, gridScale);
+        return 3 * sh + 2 * scaled(ColorGridContainer.VGAP, gridScale);
+    }
+
+    public static int verticalMainWidth(double gridScale) {
+        return scaled(SLOT_WIDTH, gridScale);
+    }
+
+    public static int verticalMainHeight(double gridScale) {
+        int sh = scaled(ColorSlot.SMALL_H, gridScale);
+        return MainColorsContainer.ROLE_COUNT * sh
+                + (MainColorsContainer.ROLE_COUNT - 1) * scaled(ColorGridContainer.VGAP, gridScale);
+    }
+
+    public static int mainToListGap(double gridScale) {
+        return scaled(MAIN_TO_LIST_GAP, gridScale);
+    }
+
     /** Ёмкость одной строки вторичного списка при wide-основном контейнере. */
     public static int wideColumnsForContentWidth(int contentWidth) {
-        int availableWide = contentWidth - WIDE_MAIN_WIDTH - MAIN_TO_LIST_GAP;
-        return columnsForAvailable(availableWide);
+        return wideColumnsForContentWidth(contentWidth, 1.0);
+    }
+
+    public static int wideColumnsForContentWidth(int contentWidth, double gridScale) {
+        int availableWide = contentWidth - wideMainWidth(gridScale) - mainToListGap(gridScale);
+        return columnsForAvailable(availableWide, gridScale);
     }
 
     /** Ёмкость строки вторичного списка при vertical-основном контейнере (для отчётов/тестов). */
@@ -42,7 +80,13 @@ public final class CapacityOrientationStrategy implements ColorsOrientationStrat
 
     /** Колонки сетки 64×44 с шагом последовательности 4 px при доступной ширине (как ColorSequence). */
     public static int columnsForAvailable(int availableWidth) {
-        int step = SLOT_WIDTH + HGAP;
-        return Math.max(1, (Math.max(0, availableWidth) + HGAP) / step);
+        return columnsForAvailable(availableWidth, 1.0);
+    }
+
+    public static int columnsForAvailable(int availableWidth, double gridScale) {
+        int slot = scaled(SLOT_WIDTH, gridScale);
+        int hgap = scaled(HGAP, gridScale);
+        int step = Math.max(1, slot + hgap);
+        return Math.max(1, (Math.max(0, availableWidth) + hgap) / step);
     }
 }

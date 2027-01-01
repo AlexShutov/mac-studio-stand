@@ -27,7 +27,6 @@ import ru.macstudio.colorpicker.presentation.view.component.CardPanel;
 import ru.macstudio.colorpicker.presentation.view.component.Compressible;
 import ru.macstudio.colorpicker.presentation.view.component.CornerLabel;
 import ru.macstudio.colorpicker.presentation.view.component.PillLabel;
-import ru.macstudio.colorpicker.presentation.view.component.PreferredHeightStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
 /**
@@ -144,10 +143,32 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
         return compactSpacing;
     }
 
-    /** Высота карточки при заданной ширине без смены видимости (общая стратегия замера). */
+    /** Высота карточки при заданной ширине по формуле отступов/видимых блоков (без побочных эффектов Swing). */
     @Override
     public int preferredHeightForWidth(int width) {
-        return PreferredHeightStrategy.measure(this, width);
+        int top = compactSpacing ? 6 : 8;
+        int bottom = compactSpacing ? 4 : 8;
+        int vgap = compactSpacing ? 2 : 4;
+        int cornerGap = compactSpacing ? 1 : 4;
+        int groupsTopBorder = compactSpacing ? 0 : 2;
+        int rowsH = Assignment.CORNERS * 44 + (Assignment.CORNERS - 1) * cornerGap;
+        int centerH = groupsTopBorder + rowsH;
+        int headerH = 0;
+        if (verticalLevel < 2) {
+            int titlesH = 0;
+            if (title.isVisible()) {
+                titlesH += title.getPreferredSize().height;
+            }
+            if (titleGap.isVisible()) {
+                titlesH += titleGap.getPreferredSize().height;
+            }
+            if (assignmentSubtitle.isVisible()) {
+                titlesH += assignmentSubtitle.getPreferredSize().height;
+            }
+            int pillH = pillWrap.isVisible() ? pillWrap.getPreferredSize().height : 0;
+            headerH = Math.max(titlesH, pillH);
+        }
+        return top + bottom + (verticalLevel < 2 ? headerH + vgap : 0) + centerH;
     }
 
     private void applyDegradationVisibility() {
@@ -199,10 +220,10 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
             return 0;
         }
         int width = getWidth() > 0 ? getWidth() : 792;
-        int before = PreferredHeightStrategy.measure(this, width);
+        int before = preferredHeightForWidth(width);
         verticalLevel++;
         applyDegradationVisibility();
-        int after = PreferredHeightStrategy.measure(this, width);
+        int after = preferredHeightForWidth(width);
         return Math.max(1, before - after);
     }
 
@@ -221,10 +242,10 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
             return 0;
         }
         int width = getWidth() > 0 ? getWidth() : 792;
-        int before = PreferredHeightStrategy.measure(this, width);
+        int before = preferredHeightForWidth(width);
         verticalLevel--;
         applyDegradationVisibility();
-        int after = PreferredHeightStrategy.measure(this, width);
+        int after = preferredHeightForWidth(width);
         return Math.max(1, after - before);
     }
 
