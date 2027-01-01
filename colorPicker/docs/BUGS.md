@@ -1105,3 +1105,15 @@ dispose, закрытие главного окна вызывает dispose в�
   доработки. Тесты: `testStagedHeightDegradationOrchestrator`, обновлённые проверки
   `testRightCardsCompressibleProtocol`, `testResizeVerticalOrderCombined`, `testLayoutBoundariesAndGrowth`,
   `testWindowLayoutOrchestratorFrameDispatch`. Закрыты.
+
+## Уточнение по горизонтальному сжатию назначения (02.01.2027)
+
+- **BUG-MAC-UI-06 (P2, плитки назначения сжимались сразу, пустое поле подписей не уходило).** В
+  `AssignmentCard` колонка подписей углов была фиксированной 108 px при ширине текста ~66–72 px,
+  а сетка 11 плиток через `GridLayout` растягивалась на остаток: при сужении карточки плитки
+  уменьшались с первого пикселя, пустое поле слева (~36 px) оставалось. **Фикс:** упругое поле
+  подписей (`CornerLabel.setElasticWidth`, минимум по метрикам текста), опорная ширина карточки
+  879 px (`ASSIGNMENT_HORIZONTAL_FULL_WIDTH`): сначала 879→843 сжимается только поле подписей
+  108→72 при неизменных плитках, затем плитки уменьшаются через GridLayout с пропорциональным
+  шагом сетки; при росте восстанавливается обратно. Тест `testAssignmentHorizontalElasticOrder`,
+  итог `PASS (146/146)`. Закрыт.
