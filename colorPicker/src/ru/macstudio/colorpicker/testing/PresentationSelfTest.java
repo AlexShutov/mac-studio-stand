@@ -10,6 +10,7 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
+import java.awt.GridLayout;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.Point;
@@ -179,6 +180,12 @@ public final class PresentationSelfTest extends TestSuite {
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("assignment card horizontal: empty label slack compresses before window tiles shrink, restore at full width",
                 this::testAssignmentHorizontalElasticOrder);
+        test("assignment card deep horizontal compression: tiles shrink to 20 px squares, inscriptions hide, gaps compress after tiles",
+                this::testAssignmentHorizontalDeepCompression);
+        test("assignment card vertical compression: tile inscriptions hide, tile height shrinks 44→22, paddings compress last",
+                this::testAssignmentVerticalDeepCompression);
+        test("assignment card stays visible compressed in width fallback until height exhaustion",
+                this::testAssignmentWidthFallbackInlineCompression);
         test("assignment highlight follows edited color: reserve BACKLIGHT clears, SMALL/INFINITY frames by RGB, background no-op, tile paint",
                 this::testAssignmentWindowSelection);
         test("palette card highlight: swatch selected paint ICE + inner light, showHighlight index, custom -> none",
@@ -1057,6 +1064,194 @@ public final class PresentationSelfTest extends TestSuite {
         }
     }
 
+    private void testAssignmentHorizontalDeepCompression() throws IOException {
+        Harness h = freshLegacy();
+        try {
+            AssignmentCard card = new AssignmentCard(h.controller.viewModel());
+            List<CornerLabel> corners = new ArrayList<>();
+            List<WindowTile> tiles = new ArrayList<>();
+            List<JPanel> grids = new ArrayList<>();
+            collectComponents(card, CornerLabel.class, corners);
+            collectComponents(card, WindowTile.class, tiles);
+            collectComponents(card, JPanel.class, grids);
+            JPanel tileGrid = null;
+            for (JPanel panel : grids) {
+                if (panel.getLayout() instanceof GridLayout && panel.getComponentCount() == 11) {
+                    tileGrid = panel;
+                    break;
+                }
+            }
+            check(tileGrid != null, "tile grid found for horizontal compression test");
+
+            card.setSize(879, 500);
+            layoutTree(card);
+            WindowTile fullTile = tiles.get(0);
+            eq(108, corners.get(0).getWidth(), "879 label column full 108");
+            eq(44, fullTile.getHeight(), "879 tile height 44");
+            int fullTileWidth = fullTile.getWidth();
+            check(fullTile.isTextVisible(), "879 tile inscriptions visible");
+            eq(6, ((GridLayout) tileGrid.getLayout()).getHgap(), "879 tile gap 6");
+
+            card.setSize(800, 500);
+            layoutTree(card);
+            WindowTile shrunkTile = tiles.get(0);
+            eq(72, corners.get(0).getWidth(), "800 label column compressed to text minimum 72");
+            check(!shrunkTile.isTextVisible(),
+                    "tile inscriptions disappear once window tiles start shrinking");
+            check(shrunkTile.getWidth() < fullTileWidth - 3,
+                    "tile width shrinks after label slack exhausted: " + shrunkTile.getWidth());
+            check(shrunkTile.getHeight() <= 44, "tile height does not grow at 800");
+
+            card.setSize(600, 500);
+            layoutTree(card);
+            WindowTile squareTile = tiles.get(0);
+            check(!squareTile.isTextVisible(), "600 tile inscriptions stay hidden");
+            check(Math.abs(squareTile.getWidth() - squareTile.getHeight()) <= 2,
+                    "600 tiles become square: " + squareTile.getWidth() + "x" + squareTile.getHeight());
+            check(squareTile.getWidth() < 46, "600 tiles smaller than preferred 46: " + squareTile.getWidth());
+            eq(6, ((GridLayout) tileGrid.getLayout()).getHgap(), "600 tile gaps still 6 before gap compression");
+
+            int squareTileWidth = squareTile.getWidth();
+            card.setSize(450, 500);
+            layoutTree(card);
+            int gap450 = ((GridLayout) tileGrid.getLayout()).getHgap();
+            check(gap450 < 6 && gap450 >= 2, "450 tile gaps start compressing after tiles: " + gap450);
+            WindowTile midTile = tiles.get(0);
+            check(midTile.getWidth() < squareTileWidth, "450 tiles continue shrinking: " + midTile.getWidth());
+            check(Math.abs(midTile.getWidth() - midTile.getHeight()) <= 2,
+                    "450 tiles stay square: " + midTile.getWidth() + "x" + midTile.getHeight());
+
+            card.setSize(330, 500);
+            layoutTree(card);
+            WindowTile tinyTile = tiles.get(0);
+            eq(2, ((GridLayout) tileGrid.getLayout()).getHgap(), "330 tile gaps compressed to 2");
+            check(tinyTile.getWidth() <= 22 && tinyTile.getHeight() <= 22,
+                    "330 tiles shrink to about half of 44: " + tinyTile.getWidth() + "x" + tinyTile.getHeight());
+            check(tinyTile.getWidth() >= 18 && tinyTile.getHeight() >= 18,
+                    "330 tiles stay visible squares: " + tinyTile.getWidth() + "x" + tinyTile.getHeight());
+            check(!tinyTile.isTextVisible(), "330 tile inscriptions hidden");
+            eq(20, corners.get(0).getHeight(), "330 corner labels shrink to compact height 20");
+            check(corners.get(0).getWidth() >= corners.get(0).minimumContentWidth(),
+                    "330 corner label width still fits text");
+
+            card.setSize(879, 500);
+            layoutTree(card);
+            eq(108, corners.get(0).getWidth(), "879 restores label column 108");
+            eq(44, corners.get(0).getHeight(), "879 restores corner label height 44");
+            check(tiles.get(0).isTextVisible(), "879 restores tile inscriptions");
+            check(Math.abs(tiles.get(0).getWidth() - fullTileWidth) <= 1, "879 restores tile width");
+            eq(44, tiles.get(0).getHeight(), "879 restores tile height 44");
+            eq(6, ((GridLayout) tileGrid.getLayout()).getHgap(), "879 restores tile gap 6");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testAssignmentVerticalDeepCompression() throws IOException {
+        Harness h = freshLegacy();
+        try {
+            AssignmentCard card = new AssignmentCard(h.controller.viewModel());
+            List<WindowTile> tiles = new ArrayList<>();
+            List<CornerLabel> corners = new ArrayList<>();
+            collectComponents(card, WindowTile.class, tiles);
+            collectComponents(card, CornerLabel.class, corners);
+            card.setSize(879, 700);
+            layoutTree(card);
+            int fullHeight = card.preferredHeightForWidth(879);
+            eq(44, tiles.get(0).getHeight(), "vertical test full tile height 44");
+            check(tiles.get(0).isTextVisible(), "vertical test full tile text visible");
+
+            int[] expectedRows = {44, 44, 44, 38, 32, 27, 22, 22};
+            for (int level = 1; level <= 7; level++) {
+                int release = card.nextStepRelease(Compressible.Axis.VERTICAL);
+                check(release > 0, "vertical step " + level + " releases height: " + release);
+                int applied = card.applyNextStep(Compressible.Axis.VERTICAL);
+                check(applied > 0, "vertical step " + level + " applies: " + applied);
+                eq(level, card.degradedLevel(Compressible.Axis.VERTICAL), "vertical level " + level);
+                if (level == 3) {
+                    check(!tiles.get(0).isTextVisible(),
+                            "tile inscriptions disappear as soon as tile shrink starts at level 3");
+                }
+                card.setSize(879, 700);
+                layoutTree(card);
+                eq(expectedRows[level], tiles.get(0).getHeight(),
+                        "vertical level " + level + " tile height");
+                eq(expectedRows[level], corners.get(0).getHeight(),
+                        "vertical level " + level + " corner label height follows tile row");
+            }
+            check(card.preferredHeightForWidth(879) < fullHeight - 80,
+                    "vertical compression saves more than 80 px before collapse: "
+                            + (fullHeight - card.preferredHeightForWidth(879)));
+            eq(0, card.nextStepRelease(Compressible.Axis.VERTICAL), "no vertical steps after padding level 7");
+            int compressedHeight = card.preferredHeightForWidth(879);
+            check(card.reset(Compressible.Axis.VERTICAL) > 0, "vertical reset restores height");
+            eq(0, card.degradedLevel(Compressible.Axis.VERTICAL), "vertical reset back to level 0");
+            card.setSize(879, 700);
+            layoutTree(card);
+            eq(fullHeight, card.preferredHeightForWidth(879), "vertical full height restored");
+            eq(44, tiles.get(0).getHeight(), "vertical full tile height restored");
+            check(tiles.get(0).isTextVisible(), "vertical full tile text restored");
+            check(compressedHeight < fullHeight, "compressed height below full");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testAssignmentWidthFallbackInlineCompression() throws IOException {
+        Harness h = fresh();
+        try {
+            ColorPickerViewModel vm = h.controller.viewModel();
+            ColorTablesHost tables = new ColorTablesHost(h.controller, vm, () -> { }, () -> { }, () -> { });
+            List<WindowTile> tiles = new ArrayList<>();
+            collectComponents(tables.assignmentCard(), WindowTile.class, tiles);
+            check(!tiles.isEmpty(), "assignment tiles found in host");
+            int statusH = new StatusBarPanel().getPreferredSize().height;
+            int headerH = new HeaderPanel().getPreferredSize().height;
+            ColorPickerLayoutState.Result narrow = tables.apply(true, 1620, 1200, statusH, headerH, false, 810);
+            eq(778, narrow.widths().tablesWidth(), "1620 frame width fallback tables 778");
+            check(narrow.widthFallback(), "1620 width fallback active");
+            check(narrow.showAssignment() && !narrow.showAssignmentButton(),
+                    "width fallback keeps compressed assignment inline");
+            check(!tables.paletteCard().isVisible() && tables.assignmentCard().isVisible(),
+                    "palette collapsed while assignment card remains visible");
+            eq(2, tables.fallbackPanel().buttons().size(), "fallback plaque offers palette and details buttons only");
+            eq(2, tables.assignmentCard().degradedLevel(Compressible.Axis.HORIZONTAL),
+                    "width fallback hides assignment pill/subtitle horizontally");
+            tables.panel().setSize(778, 1000);
+            layoutTree(tables.panel());
+            check(!tiles.get(0).isTextVisible(),
+                    "width fallback hides tile inscriptions on compressed assignment");
+            check(tiles.get(0).getWidth() < 61,
+                    "width fallback compresses tiles smaller than full width: " + tiles.get(0).getWidth());
+
+            ColorPickerLayoutState.Result minimal = tables.apply(true, 1172, 1200, statusH, headerH, false, 810);
+            eq(330, minimal.widths().tablesWidth(), "minimum tables width 330");
+            check(minimal.showAssignment() && !minimal.showAssignmentButton(),
+                    "assignment stays inline compressed at minimum tables width 330");
+            check(tables.assignmentCard().isVisible(), "assignment card visible at minimum width");
+            eq(2, tables.fallbackPanel().buttons().size(), "minimum width pager keeps palette+details buttons");
+            check(!tables.fallbackPanel().isVertical(), "minimum width inline pager stays readable row");
+            tables.panel().setSize(330, 1000);
+            layoutTree(tables.panel());
+            check(tiles.get(0).getWidth() <= 22 && tiles.get(0).getHeight() <= 22,
+                    "minimum width compresses assignment tiles to <=22 px: "
+                            + tiles.get(0).getWidth() + "x" + tiles.get(0).getHeight());
+            check(!tiles.get(0).isTextVisible(), "minimum width hides assignment tile inscriptions");
+
+            ColorPickerLayoutState.Result restored = tables.apply(true, 1808, 1200, statusH, headerH, false);
+            eq(879, restored.widths().tablesWidth(), "1808 frame restores tables 879");
+            check(!restored.fallback() && restored.showAssignment(), "full width restores assignment card");
+            eq(0, tables.assignmentCard().degradedLevel(Compressible.Axis.HORIZONTAL),
+                    "full width restores assignment horizontal steps");
+            tables.panel().setSize(879, 1000);
+            layoutTree(tables.panel());
+            check(tiles.get(0).isTextVisible(),
+                    "full width restores tile inscriptions");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
     private void testWheelZoom() {
         eq(0.15f, StandRenderViewState.wheelZoom(1).zoomLog(), "one notch up zooms in by 0.15");
         eq(-0.3f, StandRenderViewState.wheelZoom(-2).zoomLog(), "two notches down zoom out");
@@ -1216,7 +1411,7 @@ public final class PresentationSelfTest extends TestSuite {
         ColorPickerLayoutState.Result r1633 = ColorPickerLayoutState.solve(input(true, 1633, 1200));
         eq(ColorPickerLayoutState.Mode.NO_DETAILS, r1633.mode(), "1633 mode NO_DETAILS");
         check(r1633.fallback(), "1633 fallback true");
-        eq(3, r1633.buttons().count(), "1633 three buttons");
+        eq(2, r1633.buttons().count(), "1633 palette+details buttons with assignment inline");
         ColorPickerLayoutState.Widths w1412 = ColorPickerLayoutState.widths(true, 1412);
         eq(810, w1412.leftCell(), "1412 left cell 810");
         eq(570, w1412.tablesWidth(), "1412 tables 570");
@@ -1293,27 +1488,31 @@ public final class PresentationSelfTest extends TestSuite {
         eq(56, b792Two.pagerHeight(), "792/2 pager height 56");
 
         ColorPickerLayoutState.Result rf1633 = ColorPickerLayoutState.solve(input(true, 1633, 1200));
-        ColorPickerLayoutState.ButtonMetrics b792Three = rf1633.buttons();
-        eq(3, b792Three.count(), "791 fallback pager 3 buttons");
-        eq(250, b792Three.buttonWidth(), "792/3-ish button width 250");
-        eq(26, b792Three.buttonHeight(), "792/3-ish button height 26");
-        eq(9, b792Three.fontSize(), "792/3-ish font 9");
+        ColorPickerLayoutState.ButtonMetrics b792TwoInline = rf1633.buttons();
+        eq(2, b792TwoInline.count(), "791 inline assignment fallback pager has palette+details buttons");
+        eq(379, b792TwoInline.buttonWidth(), "791/2 button width 379");
+        eq(40, b792TwoInline.buttonHeight(), "791/2 button height 40");
+        eq(13, b792TwoInline.fontSize(), "791/2 font 13");
+        eq(56, b792TwoInline.pagerHeight(), "791/2 pager height 56");
+        check(rf1633.showAssignment(), "791 width keeps assignment card visible compressed");
+        check(!rf1633.showAssignmentButton(), "no assignment button while assignment card visible");
 
         ColorPickerLayoutState.Result rf870 = ColorPickerLayoutState.solve(input(true, 870, 1200));
-        ColorPickerLayoutState.ButtonMetrics b330Three = rf870.buttons();
-        eq(3, b330Three.count(), "330 pager 3 buttons");
-        eq(306, b330Three.buttonWidth(), "330/3 button column width 306");
-        eq(32, b330Three.buttonHeight(), "330/3 column button height 32");
-        eq(10, b330Three.fontSize(), "330/3 column font 10");
-        eq(128, b330Three.pagerHeight(), "330/3 column pager height 16+3*32+2*8");
-        check(b330Three.vertical(), "330/3 buttons switch to vertical column");
-        eq(272 + 208 + 128 + 8, rf870.floorH(), "330/3 floorH includes column pager 128");
+        ColorPickerLayoutState.ButtonMetrics b330TwoInline = rf870.buttons();
+        eq(2, b330TwoInline.count(), "330 inline assignment fallback pager has palette+details buttons");
+        eq(149, b330TwoInline.buttonWidth(), "330/2 button width 149");
+        eq(24, b330TwoInline.buttonHeight(), "330/2 button height 24");
+        eq(9, b330TwoInline.fontSize(), "330/2 font 9");
+        eq(40, b330TwoInline.pagerHeight(), "330/2 row pager height 16+24");
+        check(!b330TwoInline.vertical(), "330/2 inline buttons stay readable row");
+        check(rf870.showAssignment(), "330 width keeps assignment card visible compressed");
+        eq(272 + 208 + 128 + 8, rf870.floorH(), "330 floorH reserves deepest collapsed column pager 128");
         eq(30 + 18 + Math.max(272 + 208 + 128 + 8, 78 + 466), rf870.minContentH(),
-                "docked minContentH accounts for vertical button column at 330");
-        eq(664, rf870.minContentH(), "measured min content height with column buttons 664");
-        eq(30 + 18 + Math.max(272 + 208 + 128 + 8, 78 + 466), rf870.requiredContentH(),
-                "docked requiredContentH accounts for column pager");
-        check(!b792Three.vertical(), "791/3 stays horizontal row");
+                "docked minContentH accounts for deepest button column at 330");
+        eq(664, rf870.minContentH(), "measured min content height with deepest column buttons 664");
+        eq(30 + 18 + Math.max(rf870.visibleH(), 78 + 466), rf870.requiredContentH(),
+                "docked requiredContentH includes compressed assignment card and inline pager");
+        eq(790, rf870.requiredContentH(), "330 required content height with compressed assignment 790");
         check(!b792Two.vertical(), "792/2 stays horizontal row");
 
         ColorPickerLayoutState.Result rfNoAssign = ColorPickerLayoutState.solve(input(true, 870, 1200, false));
@@ -1568,7 +1767,13 @@ public final class PresentationSelfTest extends TestSuite {
             int av2 = assignment.applyNextStep(Compressible.Axis.VERTICAL);
             check(av1 > 0 && av2 > 0, "assignment vertical steps release height px: " + av1 + "," + av2);
             eq(2, assignment.degradedLevel(Compressible.Axis.VERTICAL), "assignment vertical level 2");
-            eq(0, assignment.nextStepRelease(Compressible.Axis.VERTICAL), "assignment no third vertical step");
+            int avGuard = 0;
+            while (assignment.nextStepRelease(Compressible.Axis.VERTICAL) > 0 && avGuard++ < 10) {
+                check(assignment.applyNextStep(Compressible.Axis.VERTICAL) > 0,
+                        "assignment vertical step " + assignment.degradedLevel(Compressible.Axis.VERTICAL) + " applies");
+            }
+            eq(7, assignment.degradedLevel(Compressible.Axis.VERTICAL), "assignment vertical reaches padding step 7");
+            eq(0, assignment.nextStepRelease(Compressible.Axis.VERTICAL), "assignment vertical steps exhausted");
             check(assignment.reset(Compressible.Axis.VERTICAL) > 0, "assignment vertical reset occupied px");
             eq(0, assignment.degradedLevel(Compressible.Axis.VERTICAL), "assignment vertical restored");
 
@@ -1638,9 +1843,10 @@ public final class PresentationSelfTest extends TestSuite {
             eq(ColorPickerLayoutState.Mode.NO_DETAILS, narrow.mode(), "1500 policy NO_DETAILS");
             eq(ColorPickerLayoutState.Mode.NO_DETAILS, color.mode(), "orchestrator sets color NO_DETAILS");
             check(narrow.showColor() && narrow.showSelected(), "width fallback keeps color and selected");
-            check(!palette.isVisible() && !assignment.isVisible(), "width fallback hides palette and assignment");
+            check(!palette.isVisible() && assignment.isVisible(),
+                    "width fallback hides palette but keeps assignment card compressed");
             check(fallback.isVisible(), "width fallback shows plaque");
-            check(fallback.buttons().size() == 3, "width fallback plaque has 3 buttons");
+            eq(2, fallback.buttons().size(), "width fallback plaque has palette and details buttons");
             check(fallback.isActive(FallbackButtonsPanel.Kind.PALETTE) == false, "orchestrator does not alter active state");
             eq(0, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "658 tables selected header wide");
 
@@ -1654,15 +1860,15 @@ public final class PresentationSelfTest extends TestSuite {
             eq(ColorPickerLayoutState.Mode.HEX_ONLY, tiny.mode(), "870 policy HEX_ONLY");
             eq(ColorPickerLayoutState.Mode.HEX_ONLY, color.mode(), "orchestrator sets color HEX_ONLY");
             eq(1, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "330 tables selected header narrow");
-            check(fallback.isVisible() && fallback.isVertical(), "330 fallback vertical column metrics applied");
-            eq(128, fallback.getPreferredSize().height, "330 fallback column pager height 128");
+            check(fallback.isVisible() && !fallback.isVertical(), "330 fallback uses readable 2-button row");
+            eq(40, fallback.getPreferredSize().height, "330 fallback row pager height 40");
             check(color.isVisible() && selected.isVisible(), "fallback keeps color/selected visible");
-            check(!palette.isVisible() && !assignment.isVisible(), "fallback hides palette/assignment");
+            check(!palette.isVisible() && assignment.isVisible(), "fallback keeps compressed assignment visible");
 
             orchestrator.apply(true, 870, 1200, 30, 0, false);
             eq(ColorPickerLayoutState.Mode.HEX_ONLY, color.mode(), "orchestrator idempotent HEX_ONLY");
             eq(1, selected.degradedLevel(Compressible.Axis.HORIZONTAL), "orchestrator idempotent selected narrow");
-            check(fallback.isVertical(), "orchestrator idempotent fallback column");
+            check(!fallback.isVertical(), "orchestrator idempotent fallback row");
 
             ColorPickerLayoutState.Result back = orchestrator.apply(true, 1634, 1200, 30, 78, false);
             eq(ColorPickerLayoutState.Mode.FULL, back.mode(), "round-trip back FULL");
@@ -3903,7 +4109,9 @@ public final class PresentationSelfTest extends TestSuite {
         eq(791, d1633.widths().tablesWidth(), "1633 tables 791");
         eq(ColorPickerLayoutState.Mode.NO_DETAILS, d1633.mode(), "1633 NO_DETAILS 1 px below full tables");
         check(d1633.fallback(), "1633 fallback");
-        eq(3, d1633.buttons().count(), "1633 three buttons");
+        eq(2, d1633.buttons().count(), "1633 palette+details buttons with assignment inline");
+        check(d1633.showAssignment() && !d1633.showAssignmentButton(),
+                "1633 keeps compressed assignment card inline");
 
         ColorPickerLayoutState.Result d1332 = ColorPickerLayoutState.solve(input(true, 1332, 1200));
         ColorPickerLayoutState.Result d1331 = ColorPickerLayoutState.solve(input(true, 1331, 1200));
@@ -3911,12 +4119,14 @@ public final class PresentationSelfTest extends TestSuite {
         eq(792, d1332.widths().viewWidth(), "1332 view stays 792");
         eq(ColorPickerLayoutState.Mode.HEX_ONLY, d1332.mode(), "1332 HEX_ONLY");
         check(d1332.fallback(), "1332 fallback");
-        eq(3, d1332.buttons().count(), "1332 3 buttons");
+        eq(2, d1332.buttons().count(), "1332 palette+details buttons with assignment inline");
+        check(d1332.showAssignment() && !d1332.showAssignmentButton(),
+                "1332 keeps compressed assignment card inline");
         eq(489, d1331.widths().tablesWidth(), "1331 tables 489");
         eq(792, d1331.widths().viewWidth(), "1331 view stays 792");
         eq(ColorPickerLayoutState.Mode.HEX_ONLY, d1331.mode(), "1331 HEX_ONLY");
         check(d1331.fallback(), "1331 fallback");
-        eq(3, d1331.buttons().count(), "1331 3 buttons");
+        eq(2, d1331.buttons().count(), "1331 palette+details buttons with assignment inline");
 
         ColorPickerLayoutState.Result d1412 = ColorPickerLayoutState.solve(input(true, 1412, 1200));
         ColorPickerLayoutState.Result d1411 = ColorPickerLayoutState.solve(input(true, 1411, 1200));
@@ -3924,19 +4134,25 @@ public final class PresentationSelfTest extends TestSuite {
         eq(ColorPickerLayoutState.Mode.NO_DETAILS, d1412.mode(), "1412 NO_DETAILS");
         eq(569, d1411.widths().tablesWidth(), "1411 tables 569");
         eq(ColorPickerLayoutState.Mode.HEX_ONLY, d1411.mode(), "1411 HEX_ONLY");
-        eq(3, d1411.buttons().count(), "1411 still 3 buttons");
+        eq(2, d1411.buttons().count(), "1411 palette+details buttons with assignment inline");
         ColorPickerLayoutState.Result row388 = ColorPickerLayoutState.solve(input(true, 1230, 1200));
         ColorPickerLayoutState.Result col387 = ColorPickerLayoutState.solve(input(true, 1229, 1200));
         eq(388, row388.widths().tablesWidth(), "1230 tables 388");
         eq(387, col387.widths().tablesWidth(), "1229 tables 387");
-        eq(116, row388.buttons().buttonWidth(), "388/3 row button exactly readable 116");
-        eq(115, (387 - 2 * 12 - 2 * 8) / 3, "387/3 hypothetical row width 115 below threshold");
-        check(!row388.buttons().vertical(), "388/3 stays row at threshold");
-        check(col387.buttons().vertical(), "387/3 switches to column 1 px below threshold");
-        eq(363, col387.buttons().buttonWidth(), "387/3 column button spans inner width 363");
-        eq(16, col387.buttons().pagerHeight() - 3 * col387.buttons().buttonHeight() - 2 * 8,
-                "column pager height keeps 2*8 vertical insets");
+        check(row388.showAssignment() && !row388.showAssignmentButton(),
+                "388 keeps compressed assignment inline so pager has 2 buttons");
+        eq(178, row388.buttons().buttonWidth(), "388/2 inline buttons width 178");
+        check(!row388.buttons().vertical() && !col387.buttons().vertical(),
+                "388/2 and 387/2 inline buttons stay row");
+        eq(177, col387.buttons().buttonWidth(), "387/2 inline buttons width 177");
         eq(116, ColorPickerLayoutState.BUTTON_READABLE_MIN_WIDTH, "readable button threshold 116");
+        ColorPickerLayoutState.ButtonMetrics deepest387 = ColorPickerLayoutState.buttons(387, true, true, true);
+        eq(3, deepest387.count(), "387 deepest collapsed pager has 3 buttons");
+        eq(115, (387 - 2 * 12 - 2 * 8) / 3, "387/3 hypothetical row width 115 below threshold");
+        check(deepest387.vertical(), "387/3 deepest collapsed pager switches to column");
+        eq(363, deepest387.buttonWidth(), "387/3 column button spans inner width 363");
+        eq(16, deepest387.pagerHeight() - 3 * deepest387.buttonHeight() - 2 * 8,
+                "column pager height keeps 2*8 vertical insets");
 
         ColorPickerLayoutState.Widths w870 = ColorPickerLayoutState.widths(true, 870);
         ColorPickerLayoutState.Widths w871 = ColorPickerLayoutState.widths(true, 871);
@@ -3982,9 +4198,10 @@ public final class PresentationSelfTest extends TestSuite {
                 new ColorPickerLayoutState.Input(true, 1500, 1200, 30, 78, 269, 322, 188, 210, true, false));
         check(fallbackGrown.requiredContentH() > fallbackBefore.requiredContentH(),
                 "content growth in width fallback increases required height");
-        eq(30 + 18 + Math.max(269 + 322 + fallbackGrown.buttons().pagerHeight() + 8, 78 + 466),
+        eq(30 + 18 + Math.max(269 + 322 + 210 + fallbackGrown.buttons().pagerHeight() + 12, 78 + 466),
                 fallbackGrown.requiredContentH(),
-                "growth in width fallback counts above fixed view minimum");
+                "growth in width fallback counts compressed assignment inline above fixed view minimum");
+        eq(910, fallbackGrown.requiredContentH(), "1500 width fallback grown required height 910");
         check(fallbackGrown.minContentH() > fallbackBefore.minContentH(),
                 "fallback min height follows content growth");
         ColorPickerLayoutState.Result heightFallbackBefore = ColorPickerLayoutState.solve(
@@ -4030,11 +4247,12 @@ public final class PresentationSelfTest extends TestSuite {
                 check(!res.fallback(), "W=1634 full tables no fallback");
             } else {
                 check(res.fallback(), "W=" + w + " right panels degrade before view shrinks");
-                eq(3, res.buttons().count(), "W=" + w + " fallback plaque has 3 buttons");
-                check(res.showFallback() && res.showPaletteButton() && res.showAssignmentButton(),
-                        "W=" + w + " palette/assignment turned into buttons");
+                eq(2, res.buttons().count(), "W=" + w + " fallback plaque has palette+details buttons");
+                check(res.showFallback() && res.showPaletteButton() && !res.showAssignmentButton(),
+                        "W=" + w + " palette becomes button, assignment stays inline compressed");
                 check(res.showDetailsButton(), "W=" + w + " details button offered in non-FULL mode");
-                check(!res.showPalette() && !res.showAssignment(), "W=" + w + " palette/assignment cards hidden");
+                check(!res.showPalette() && res.showAssignment(),
+                        "W=" + w + " palette hidden, compressed assignment visible");
             }
         }
 
@@ -4047,7 +4265,8 @@ public final class PresentationSelfTest extends TestSuite {
         eq(ColorPickerLayoutState.Mode.NO_DETAILS, r1633.mode(), "1633 NO_DETAILS 1 px below full tables");
         check(r1633.fallback(), "1633 fallback true");
         check(!r1633.heightFallback(), "1633 width fallback only, tall frame");
-        eq(3, r1633.buttons().count(), "1633 three buttons");
+        eq(2, r1633.buttons().count(), "1633 palette+details buttons with assignment inline");
+        check(r1633.showAssignment(), "1633 compressed assignment visible");
 
         eq(570, ColorPickerLayoutState.widths(true, 1412).tablesWidth(), "1412 tables 570");
         eq(ColorPickerLayoutState.Mode.NO_DETAILS,
@@ -4058,12 +4277,13 @@ public final class PresentationSelfTest extends TestSuite {
 
         eq(388, ColorPickerLayoutState.widths(true, 1230).tablesWidth(), "1230 tables 388");
         ColorPickerLayoutState.Result row388 = ColorPickerLayoutState.solve(input(true, 1230, 1200));
-        check(!row388.buttons().vertical(), "1230/388 buttons stay row at readable width 116");
-        eq(116, row388.buttons().buttonWidth(), "1230/388 row button width 116");
+        check(!row388.buttons().vertical(), "1230/388 inline buttons stay row");
+        eq(178, row388.buttons().buttonWidth(), "1230/388 inline row button width 178");
+        check(row388.showAssignment(), "1230/388 compressed assignment visible inline");
         eq(387, ColorPickerLayoutState.widths(true, 1229).tablesWidth(), "1229 tables 387");
         ColorPickerLayoutState.Result col387 = ColorPickerLayoutState.solve(input(true, 1229, 1200));
-        check(col387.buttons().vertical(), "1229/387 buttons switch to column 1 px below");
-        eq(363, col387.buttons().buttonWidth(), "1229/387 column button width 363");
+        check(!col387.buttons().vertical(), "1229/387 inline buttons stay row too");
+        eq(177, col387.buttons().buttonWidth(), "1229/387 inline button width 177");
         eq(ColorPickerLayoutState.Mode.HEX_ONLY, col387.mode(), "1229 HEX_ONLY");
 
         ColorPickerLayoutState.Widths w1172 = ColorPickerLayoutState.widths(true, 1172);
@@ -4074,11 +4294,13 @@ public final class PresentationSelfTest extends TestSuite {
         ColorPickerLayoutState.Result r1172 = ColorPickerLayoutState.solve(input(true, 1172, 1200));
         eq(ColorPickerLayoutState.Mode.HEX_ONLY, r1172.mode(), "1172 HEX_ONLY");
         check(r1172.fallback(), "1172 width fallback");
-        check(r1172.buttons().vertical(), "1172 buttons vertical at tables minimum");
-        eq(306, r1172.buttons().buttonWidth(), "1172 column button width 306");
-        eq(32, r1172.buttons().buttonHeight(), "1172 column button height 32");
-        eq(10, r1172.buttons().fontSize(), "1172 column font 10");
-        eq(128, r1172.buttons().pagerHeight(), "1172 column pager 128");
+        check(!r1172.buttons().vertical(), "1172 inline palette/details buttons stay readable row");
+        eq(149, r1172.buttons().buttonWidth(), "1172 inline row button width 149");
+        eq(24, r1172.buttons().buttonHeight(), "1172 inline row button height 24");
+        eq(9, r1172.buttons().fontSize(), "1172 inline row font 9");
+        eq(40, r1172.buttons().pagerHeight(), "1172 inline row pager 40");
+        check(r1172.showAssignment() && !r1172.showAssignmentButton(),
+                "1172 compressed assignment stays inline at tables minimum");
 
         ColorPickerLayoutState.Widths w1171 = ColorPickerLayoutState.widths(true, 1171);
         eq(809, w1171.leftCell(), "1171 left cell starts shrinking 1 px");
@@ -4322,9 +4544,9 @@ public final class PresentationSelfTest extends TestSuite {
             eq(ColorPickerLayoutState.Mode.NO_DETAILS, tables.colorPickerCard().mode(),
                     "right color card degrades synchronously on resize event");
             check(tables.fallbackPanel().isVisible(), "fallback plaque shown before layout shrinks anything");
-            eq(3, tables.fallbackPanel().buttons().size(), "fallback plaque has 3 buttons in right column");
-            check(!tables.paletteCard().isVisible() && !tables.assignmentCard().isVisible(),
-                    "palette/assignment replaced by buttons first");
+            eq(2, tables.fallbackPanel().buttons().size(), "fallback plaque has palette/details buttons");
+            check(!tables.paletteCard().isVisible() && tables.assignmentCard().isVisible(),
+                    "palette collapses into button first while assignment stays visible compressed");
             eq(792, view.getWidth(), "before layout view still old width 792 (right already degraded)");
             layoutTree(root);
             eq(792, view.getWidth(), "after layout at 1620 view width unchanged 792");
@@ -4350,14 +4572,14 @@ public final class PresentationSelfTest extends TestSuite {
             layoutTree(root);
             eq(792, view.getWidth(), "1172 view still full 792 at right minimum");
             eq(330, tables.panel().getWidth(), "1172 right tables minimum 330");
-            check(tables.fallbackPanel().isVisible() && tables.fallbackPanel().isVertical(),
-                    "1172 fallback vertical column");
+            check(tables.fallbackPanel().isVisible() && !tables.fallbackPanel().isVertical(),
+                    "1172 fallback readable 2-button row with compressed assignment");
             eq(ColorPickerLayoutState.Mode.HEX_ONLY, tables.colorPickerCard().mode(), "1172 HEX_ONLY");
             eq(thresholdStart, view.unscaledHeightForWidth(view.getWidth()), "1172 model threshold unchanged");
 
             win.setBounds(new Rectangle(0, 0, 1171, 1200));
             check(layout.onFrameSizeChanged(1171, 1200), "frame resize 1172->1171 detected");
-            check(tables.fallbackPanel().isVisible() && tables.fallbackPanel().isVertical(),
+            check(tables.fallbackPanel().isVisible() && !tables.fallbackPanel().isVertical(),
                     "right panels remain degraded at 1171");
             eq(330, tables.panel().getWidth() == 330 ? 330 : tables.panel().getWidth(),
                     "1171 right tables stay 330 before layout");
@@ -4374,7 +4596,7 @@ public final class PresentationSelfTest extends TestSuite {
             layoutTree(root);
             eq(792, view.getWidth(), "expand to 1200 restores view width 792 first");
             eq(358, tables.panel().getWidth(), "expand to 1200 right tables 358 still degraded");
-            check(tables.fallbackPanel().isVisible() && tables.fallbackPanel().isVertical(),
+            check(tables.fallbackPanel().isVisible() && !tables.fallbackPanel().isVertical(),
                     "right panels still degraded while view already restored");
 
             win.setBounds(new Rectangle(0, 0, 1633, 1200));
@@ -5276,10 +5498,10 @@ public final class PresentationSelfTest extends TestSuite {
                     "restored saved width reproduces NO_DETAILS degradation state");
             check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible(),
                     "restored state keeps color and selected cards visible");
-            check(!tables.paletteCard().isVisible() && !tables.assignmentCard().isVisible(),
-                    "restored narrow width hides palette and assignment into buttons");
-            check(tables.fallbackPanel().isVisible() && tables.fallbackPanel().buttons().size() == 3,
-                    "restored fallback plaque has palette/assignment/details buttons");
+            check(!tables.paletteCard().isVisible() && tables.assignmentCard().isVisible(),
+                    "restored narrow width hides palette but keeps compressed assignment visible");
+            eq(2, tables.fallbackPanel().buttons().size(),
+                    "restored fallback plaque has palette/details buttons");
             eq(0, tables.selectedColorsCard().degradedLevel(Compressible.Axis.VERTICAL),
                     "restored layout has no unnecessary vertical degradation");
             cards.dispose();
@@ -5329,19 +5551,39 @@ public final class PresentationSelfTest extends TestSuite {
                     "selected card absorbs height deficit before assignment collapses: level " + selectedLevel);
             check(tables.selectedColorsCard().preferredHeightForWidth(792) < selectedH,
                     "selected card preferred height reduced by degradation");
-            check(stage1Need - 110 >= stage2Need, "test deficit stays in stage2 floor range");
-
-            ColorPickerLayoutState.Result twoButtons = tables.apply(true, 1634,
-                    statusH + 18 + stage1Need - 110, statusH, headerH, false, 810);
+            boolean sawCompressedAssignmentInline = false;
+            int collapseH = -1;
+            int assignmentLevelBeforeCollapse = 0;
+            int selectedLevelBeforeCollapse = 0;
+            for (int deficit = 0; deficit <= 500; deficit += 5) {
+                int probeH = statusH + 18 + stage1Need - deficit;
+                ColorPickerLayoutState.Result probe = tables.apply(true, 1634, probeH, statusH, headerH, false, 810);
+                int aLevel = tables.assignmentCard().degradedLevel(Compressible.Axis.VERTICAL);
+                if (probe.showAssignment() && aLevel >= 3) {
+                    sawCompressedAssignmentInline = true;
+                }
+                if (!probe.showAssignment()) {
+                    collapseH = probeH;
+                    assignmentLevelBeforeCollapse = aLevel;
+                    selectedLevelBeforeCollapse = tables.selectedColorsCard().degradedLevel(Compressible.Axis.VERTICAL);
+                    break;
+                }
+            }
+            check(sawCompressedAssignmentInline,
+                    "assignment card compresses tiles vertically inline before collapsing into button");
+            check(collapseH > 0, "deficit large enough collapses assignment into button");
+            ColorPickerLayoutState.Result twoButtons = tables.apply(true, 1634, collapseH, statusH, headerH, false, 810);
             check(twoButtons.heightFallback(), "deeper deficit stays in height fallback");
             check(!twoButtons.showPalette() && !twoButtons.showAssignment(),
-                    "palette and assignment both collapsed once selected grid exhausted");
+                    "palette and assignment both collapsed after their compression steps exhausted");
             check(twoButtons.showFallback(), "fallback plaque shows palette and assignment buttons");
-            eq(2, tables.fallbackPanel().buttons().size(), "only after selected exhaustion second button appears");
+            eq(2, tables.fallbackPanel().buttons().size(), "only after all compression steps second button appears");
             eq(FallbackButtonsPanel.Kind.ASSIGNMENT, fallbackKind(tables, 0), "assignment button first");
             eq(FallbackButtonsPanel.Kind.PALETTE, fallbackKind(tables, 1), "palette button second");
-            eq(5, tables.selectedColorsCard().degradedLevel(Compressible.Axis.VERTICAL),
+            eq(5, selectedLevelBeforeCollapse,
                     "selected card reaches full vertical degradation before assignment collapses");
+            eq(7, assignmentLevelBeforeCollapse,
+                    "assignment card exhausts tile shrink and padding steps before collapsing");
             check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible(),
                     "color and selected cards stay visible at deepest height stage");
 
@@ -5538,8 +5780,8 @@ public final class PresentationSelfTest extends TestSuite {
             check(tables.fallbackPanel().isVisible(), "1500 frame shows fallback plaque");
             check(tables.colorPickerCard().isVisible() && tables.selectedColorsCard().isVisible(),
                     "1500 frame keeps color and selected cards visible");
-            check(!tables.paletteCard().isVisible() && !tables.assignmentCard().isVisible(),
-                    "1500 frame hides palette and assignment cards");
+            check(!tables.paletteCard().isVisible() && tables.assignmentCard().isVisible(),
+                    "1500 frame hides palette card and keeps compressed assignment visible");
             cards.setPaletteOpen(true);
             check(tables.fallbackPanel().isActive(FallbackButtonsPanel.Kind.PALETTE),
                     "opening palette window activates palette fallback button");
@@ -5631,7 +5873,11 @@ public final class PresentationSelfTest extends TestSuite {
             List<Boolean> events = new ArrayList<>();
             colorHost.setOnOpenChanged(events::add);
             check(!colorHost.isOpen(), "host starts closed");
+            check(!colorHost.isWindowInitialized(),
+                    "hidden dialog window is not created at startup (no macOS flash)");
             colorHost.setOpen(true);
+            check(colorHost.isWindowInitialized(),
+                    "dialog window is created lazily on first open");
             check(colorHost.isOpen(), "setOpen(true) opens");
             eq(List.of(true), events, "open callback fired once");
             colorHost.setOpen(true);
