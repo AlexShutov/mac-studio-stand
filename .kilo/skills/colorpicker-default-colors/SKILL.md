@@ -1,6 +1,6 @@
 ---
 name: colorpicker-default-colors
-description: Выбрать схему цветов в приложении colorPicker и сделать её фабричной по умолчанию: записать assets/default_scheme.json из colors.json, перегенерировать обе иконки (вид сбоку для окна/шапки и прозрачный 3D-вид со стороны угла ∞/∯ для системной иконки), ICO, iconset/.icns и проверить тесты. Используется для задач «дефолтные цвета как на иконке», «сменить фабричную схему цветов», «перегенерировать иконки из схемы».
+description: Выбрать схему цветов в приложении colorPicker и сделать её фабричной по умолчанию: записать assets/default_scheme.json из colors.json, перегенерировать обе иконки (вид сбоку для окна/шапки/иконки macOS ICNS+Dock и прозрачный 3D-вид со стороны угла ∞/∯ для Windows ICO/app-image), iconset/.icns и проверить тесты. Используется для задач «дефолтные цвета как на иконке», «сменить фабричную схему цветов», «перегенерировать иконки из схемы».
 ---
 
 # Фабричная схема цветов и иконки colorPicker
@@ -12,9 +12,9 @@ description: Выбрать схему цветов в приложении colo
 - Репозиторий: `C:\Users\HOME_PC\Documents\мои чертежи\мак студио подставка-фильтр`, приложение `colorPicker/`.
 - Единственный источник фабричных цветов: `colorPicker/assets/default_scheme.json` (роли `main_colors` и цикл `selected_colors`). Его читает `JsonDefaultColorSchemeSource` → `PaletteService.defaultScheme()` → `ColorSelectionService.loadOrDefault()` (свежий запуск без `colors.json`) и постер без `--colors`.
 - Мастера иконок:
-  - `assets/app_icon_wb.png` = `assets/app_icon.png` — вид сбоку (окно, шапка `BrandMark`, диалоги, темы WB/dark);
-  - `assets/app_icon_app.png` — прозрачный ARGB 1024×1024, 3D-вид со стороны угла со знаками ∞ и ∯ (системная/упаковочная иконка: Windows ICO, macOS ICNS, app-image).
-- Генераторы: `tools/RenderIconMaster.java` (скругление углов мастера сбоку), `tools/RenderIconIco.java` (ICO 16..256), `mac/tools/RenderIcon.java` (10 PNG iconset 16..1024), `tools/SetDefaultScheme.java` (нормализует colors.json → default_scheme.json), скрипты `tools/apply-scheme.ps1` (Windows) и `tools/apply-scheme.sh` (macOS/Linux).
+  - `assets/app_icon_wb.png` = `assets/app_icon.png` — вид сбоку (окно, шапка `BrandMark`, диалоги, темы WB/dark; с 01.01.2027 также иконка macOS: ICNS бандла и Dock — см. «иконка похожа на ту, что внутри приложения»);
+  - `assets/app_icon_app.png` — прозрачный ARGB 1024×1024, 3D-вид со стороны угла со знаками ∞ и ∯ (Windows ICO и app-image).
+- Генераторы: `tools/RenderIconMaster.java` (скругление углов мастера сбоку), `tools/RenderIconIco.java` (ICO 16..256 из системного 3D-мастера), `mac/tools/RenderIcon.java` (10 PNG iconset 16..1024 из мастера вида сбоку по умолчанию `createMasterIcon`; можно передать явный мастер), `tools/SetDefaultScheme.java` (нормализует colors.json → default_scheme.json), скрипты `tools/apply-scheme.ps1` (Windows) и `tools/apply-scheme.sh` (macOS/Linux).
 - Параметры кадров иконок (зафиксированы в скриптах):
   - вид сбоку: `--size 1024x1024 --yaw 0 --pitch 7 --zoom 0.55 --theme wildberries` → `RenderIconMaster` (радиус углов 0.22);
   - система: `--size 1024x1024 --yaw 35 --pitch 18 --zoom 0.58 --theme wildberries --transparent` (фон и синтетический стол прозрачны, знаки ∞ и ∯ читаемы).
@@ -94,8 +94,8 @@ sh tools/apply-scheme.sh "$HOME/Library/Application Support/Mac Studio Color Pic
    ```
 6. macOS iconset/icns:
    ```text
-   Для проверки PNG: java -Djava.awt.headless=true -cp color-picker.jar mac/tools/RenderIcon.java "$TMP/AppIcon.iconset" assets/app_icon_app.png
-   Полный .icns на macOS: sh mac/make-icon.sh   (проверяет свежесть jar, 10 PNG и magic/size .icns)
+   Для проверки PNG (macOS, вид сбоку): java -Djava.awt.headless=true -cp color-picker.jar mac/tools/RenderIcon.java "$TMP/AppIcon.iconset" assets/app_icon_wb.png
+   Полный .icns на macOS: sh mac/make-icon.sh   (проверяет свежесть jar относительно assets/app_icon_wb.png, 10 PNG и magic/size .icns)
    Бандл .app и проверка CFBundleIconFile в Info.plist + совпадения иконки: sh mac/build-app.sh
    ```
 7. Финальная сборка jar (встраивает новые схему, мастера и ICO) и тесты:
@@ -103,13 +103,13 @@ sh tools/apply-scheme.sh "$HOME/Library/Application Support/Mac Studio Color Pic
    Windows: cmd /c build.bat ; runtime\bin\java.exe "-Djava.awt.headless=true" -jar color-picker.jar --test
    macOS/Linux: sh build.sh ; java -Djava.awt.headless=true -jar color-picker.jar --test
    ```
-   Ожидание: `SELF-TEST RESULT: PASS` (тесты проверяют равенство дефолтного состояния схеме, прозрачность/цвета 3D-мастера, попиксельное совпадение ICO и RenderIcon с системным мастером и сохраняют совместимость со старой миграцией JSON).
+   Ожидание: `SELF-TEST RESULT: PASS` (тесты проверяют равенство дефолтного состояния схеме, прозрачность/цвета 3D-мастера, попиксельное совпадение Windows ICO с системным мастером, macOS iconset — с мастером вида сбоку и сохраняют совместимость со старой миграцией JSON).
 
 ## Проверка результата и откат
 
 - Повторный запуск скрипта даёт те же SHA256 (детерминизм рендера и генераторов). На эталонной схеме 30.12.2026:
   `default_scheme.json 568C5A1B…`, `app_icon_wb.png = app_icon.png CA707A66…`, `app_icon_app.png 136D8270…`, `app_icon.ico EE71F7BF…`.
 - Постер с прозрачным фоном печатает `Color check: 23/23 OK` (стол исключён), обычный постер — `48/48 OK`; оба без исключений.
-- На macOS системную иконку в Dock/Finder даёт только запуск бандла: `open "mac/dist/Mac Studio Color Picker.app"`. Запуск `./run_colorPicker.sh` / `java -jar` показывает стандартную иконку Java в Dock — это не ошибка сборки.
+- На macOS иконка Dock/Finder — вид сбоку (ICNS бандла из `app_icon_wb.png`): после генерации пересоберите `sh mac/make-icon.sh` и `sh mac/build-app.sh`; `./run_colorPicker.sh` сам предпочитает свежий `.app` (совпадает jar по `cmp`) и запускает его бинарник, поэтому Dock получает иконку приложения; устаревший/отсутствующий `.app` откатывается на `java -Xdock:icon=./assets/app_icon_wb.png -jar` (Dock может показать стандартную Java). `ColorPickerApp.prepareMacDockIcon()` ставит `apple.awt.application.icon` из временного PNG мастера до инициализации AWT.
 - Откат: вернуть прежние `assets/default_scheme.json`, `assets/app_icon_wb.png`, `assets/app_icon.png`, `assets/app_icon_app.png`, `assets/app_icon.ico` из git и пересобрать jar обёрткой сборки.
 - Не трогайте реальный `colors.json` пользователя при проверках: используйте `--out` во временный путь. Архитектурные ограничения проекта (`colorPicker/AGENTS.md`) не нарушаются: инструменты лежат в `tools/` и `mac/tools/`.
