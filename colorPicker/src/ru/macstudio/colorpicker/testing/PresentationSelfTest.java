@@ -180,7 +180,7 @@ public final class PresentationSelfTest extends TestSuite {
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
         test("assignment card horizontal: empty label slack compresses before window tiles shrink, restore at full width",
                 this::testAssignmentHorizontalElasticOrder);
-        test("assignment card deep horizontal compression: tiles shrink to 20 px squares, inscriptions hide, gaps compress after tiles",
+        test("assignment card deep horizontal compression: label slack then УГОЛ labels vanish, tiles become small squares, margins/gaps compress after tiles",
                 this::testAssignmentHorizontalDeepCompression);
         test("assignment card vertical compression: tile inscriptions hide, tile height shrinks 44→22, paddings compress last",
                 this::testAssignmentVerticalDeepCompression);
@@ -1043,20 +1043,57 @@ public final class PresentationSelfTest extends TestSuite {
             check(Math.abs(midTileWidth - fullTileWidth) <= 1,
                     "window tiles keep width while label slack remains: " + midTileWidth + " vs " + fullTileWidth);
 
-            card.setSize(792, 500);
-            layoutTree(card);
             int sharedMinimum = 0;
+            int sharedCompactMinimum = 0;
             for (CornerLabel corner : corners) {
                 sharedMinimum = Math.max(sharedMinimum, corner.minimumContentWidth());
+                sharedCompactMinimum = Math.max(sharedCompactMinimum, corner.minimumCompactContentWidth());
             }
-            eq(sharedMinimum, corners.get(0).getWidth(), "label column shrinks to text minimum at 792");
-            check(tiles.get(0).getWidth() < midTileWidth,
-                    "window tiles shrink only after label slack exhausted: " + tiles.get(0).getWidth()
-                            + " < " + midTileWidth);
+            card.setSize(843, 500);
+            layoutTree(card);
+            eq(sharedMinimum, corners.get(0).getWidth(), "843 label column shrinks to dual-line text minimum");
+            check(!corners.get(0).isTextHidden(), "843 left corner text still shown");
+            check(tiles.get(0).isTextVisible(), "843 tile inscriptions still visible before tile shrink");
+            check(Math.abs(tiles.get(0).getWidth() - fullTileWidth) <= 1, "843 tiles keep full width");
+
+            card.setSize(825, 500);
+            layoutTree(card);
+            eq(sharedCompactMinimum, corners.get(0).getWidth(),
+                    "825 empty space around left text removed down to compact single-line width");
+            check(!corners.get(0).isTextHidden(), "825 compact УГОЛ text still shown");
+            check(Math.abs(tiles.get(0).getWidth() - fullTileWidth) <= 1,
+                    "825 tiles still keep full width while label column compresses");
+            eq(44, tiles.get(0).getHeight(), "825 tiles keep height 44 while label compresses");
+            check(tiles.get(0).isTextVisible(), "825 tile inscriptions still visible");
+
+            card.setSize(800, 500);
+            layoutTree(card);
+            check(corners.get(0).isTextHidden() && corners.get(0).getWidth() < sharedCompactMinimum,
+                    "800 corner label text disappears and its column collapses: " + corners.get(0).getWidth());
+            check(Math.abs(tiles.get(0).getWidth() - fullTileWidth) <= 1,
+                    "800 tiles still keep full width while label column collapses");
+            check(tiles.get(0).isTextVisible(), "800 tile inscriptions remain until tiles actually shrink");
+
+            card.setSize(763, 500);
+            layoutTree(card);
+            eq(0, corners.get(0).getWidth(), "763 label column fully collapsed to zero before tile shrink");
+            check(Math.abs(tiles.get(0).getWidth() - fullTileWidth) <= 1,
+                    "763 tiles keep full width after label column and left gap gone");
+            check(tiles.get(0).isTextVisible(), "763 tile inscriptions still visible at tile shrink boundary");
+
+            card.setSize(700, 500);
+            layoutTree(card);
+            eq(0, corners.get(0).getWidth(), "700 label column stays collapsed");
+            check(!tiles.get(0).isTextVisible(),
+                    "700 tile inscriptions disappear once window tiles really start shrinking");
+            check(tiles.get(0).getWidth() < fullTileWidth - 3,
+                    "700 tile width shrinks after left label slack exhausted: " + tiles.get(0).getWidth());
 
             card.setSize(ColorPickerLayoutState.ASSIGNMENT_HORIZONTAL_FULL_WIDTH, 500);
             layoutTree(card);
             eq(108, corners.get(0).getWidth(), "label blank restores at full width");
+            check(!corners.get(0).isTextHidden(), "corner label text restores at full width");
+            check(tiles.get(0).isTextVisible(), "tile inscriptions restore at full width");
             check(Math.abs(tiles.get(0).getWidth() - fullTileWidth) <= 1,
                     "window tiles restore full width after growth");
         } finally {
@@ -1095,49 +1132,76 @@ public final class PresentationSelfTest extends TestSuite {
             card.setSize(800, 500);
             layoutTree(card);
             WindowTile shrunkTile = tiles.get(0);
-            eq(72, corners.get(0).getWidth(), "800 label column compressed to text minimum 72");
-            check(!shrunkTile.isTextVisible(),
-                    "tile inscriptions disappear once window tiles start shrinking");
-            check(shrunkTile.getWidth() < fullTileWidth - 3,
-                    "tile width shrinks after label slack exhausted: " + shrunkTile.getWidth());
+            check(corners.get(0).isTextHidden() && corners.get(0).getWidth() < 54,
+                    "800 corner labels text hidden and column collapsing first: " + corners.get(0).getWidth());
+            check(shrunkTile.isTextVisible(),
+                    "800 tile inscriptions still visible while labels are removed, tiles not shrunk yet");
+            check(Math.abs(shrunkTile.getWidth() - fullTileWidth) <= 1,
+                    "800 tile width unchanged while label column absorbs shrink: " + shrunkTile.getWidth());
             check(shrunkTile.getHeight() <= 44, "tile height does not grow at 800");
 
             card.setSize(600, 500);
             layoutTree(card);
-            WindowTile squareTile = tiles.get(0);
-            check(!squareTile.isTextVisible(), "600 tile inscriptions stay hidden");
-            check(Math.abs(squareTile.getWidth() - squareTile.getHeight()) <= 2,
-                    "600 tiles become square: " + squareTile.getWidth() + "x" + squareTile.getHeight());
-            check(squareTile.getWidth() < 46, "600 tiles smaller than preferred 46: " + squareTile.getWidth());
-            eq(6, ((GridLayout) tileGrid.getLayout()).getHgap(), "600 tile gaps still 6 before gap compression");
+            WindowTile shrunk600 = tiles.get(0);
+            check(!shrunk600.isTextVisible(), "600 tile inscriptions hidden once tiles shrink");
+            check(shrunk600.getWidth() < fullTileWidth - 3,
+                    "600 tile width shrinks after label space reused: " + shrunk600.getWidth());
+            check(shrunk600.getHeight() <= 44, "600 tile height capped by row height 44");
 
-            int squareTileWidth = squareTile.getWidth();
+            card.setSize(580, 500);
+            layoutTree(card);
+            WindowTile square580 = tiles.get(0);
+            check(!square580.isTextVisible(), "580 tile inscriptions hidden");
+            check(Math.abs(square580.getWidth() - square580.getHeight()) <= 2,
+                    "580 tiles become square: " + square580.getWidth() + "x" + square580.getHeight());
+            check(square580.getWidth() < 46, "580 tiles smaller than preferred 46: " + square580.getWidth());
+            eq(6, ((GridLayout) tileGrid.getLayout()).getHgap(), "580 tile gaps still 6 before gap compression");
+            eq(0, corners.get(0).getWidth(), "580 corner label column fully removed");
+            check(corners.get(0).isTextHidden(), "580 corner label text hidden");
+            int square580Width = square580.getWidth();
+
             card.setSize(450, 500);
             layoutTree(card);
-            int gap450 = ((GridLayout) tileGrid.getLayout()).getHgap();
-            check(gap450 < 6 && gap450 >= 2, "450 tile gaps start compressing after tiles: " + gap450);
             WindowTile midTile = tiles.get(0);
-            check(midTile.getWidth() < squareTileWidth, "450 tiles continue shrinking: " + midTile.getWidth());
+            check(midTile.getWidth() < square580Width, "450 tiles continue shrinking: " + midTile.getWidth());
             check(Math.abs(midTile.getWidth() - midTile.getHeight()) <= 2,
                     "450 tiles stay square: " + midTile.getWidth() + "x" + midTile.getHeight());
+            eq(6, ((GridLayout) tileGrid.getLayout()).getHgap(), "450 tile gaps still 6 before gap compression");
+            int midTileWidth = midTile.getWidth();
+
+            card.setSize(380, 500);
+            layoutTree(card);
+            int gap380 = ((GridLayout) tileGrid.getLayout()).getHgap();
+            check(gap380 < 6 && gap380 >= 2, "380 tile gaps start compressing after tiles: " + gap380);
+            WindowTile tile380 = tiles.get(0);
+            check(tile380.getWidth() < midTileWidth, "380 tiles continue shrinking: " + tile380.getWidth());
 
             card.setSize(330, 500);
             layoutTree(card);
             WindowTile tinyTile = tiles.get(0);
             eq(2, ((GridLayout) tileGrid.getLayout()).getHgap(), "330 tile gaps compressed to 2");
-            check(tinyTile.getWidth() <= 22 && tinyTile.getHeight() <= 22,
-                    "330 tiles shrink to about half of 44: " + tinyTile.getWidth() + "x" + tinyTile.getHeight());
-            check(tinyTile.getWidth() >= 18 && tinyTile.getHeight() >= 18,
-                    "330 tiles stay visible squares: " + tinyTile.getWidth() + "x" + tinyTile.getHeight());
+            check(tinyTile.getWidth() >= 24 && tinyTile.getWidth() <= 30
+                            && tinyTile.getHeight() >= 24 && tinyTile.getHeight() <= 30,
+                    "330 tiles stay visible squares with labels removed: "
+                            + tinyTile.getWidth() + "x" + tinyTile.getHeight());
+            check(Math.abs(tinyTile.getWidth() - tinyTile.getHeight()) <= 2,
+                    "330 tiles stay square: " + tinyTile.getWidth() + "x" + tinyTile.getHeight());
             check(!tinyTile.isTextVisible(), "330 tile inscriptions hidden");
-            eq(20, corners.get(0).getHeight(), "330 corner labels shrink to compact height 20");
-            check(corners.get(0).getWidth() >= corners.get(0).minimumContentWidth(),
-                    "330 corner label width still fits text");
+            eq(0, corners.get(0).getWidth(), "330 corner label column collapsed to zero for tile space");
+            check(corners.get(0).isTextHidden(), "330 corner label text hidden");
+            WindowTile lastTile = tiles.get(tiles.size() - 1);
+            int rightEdge = SwingUtilities.convertPoint(lastTile, lastTile.getWidth(), 0, card).x;
+            int rightMargin = 330 - rightEdge;
+            check(rightMargin > 0 && rightMargin * 2 < tinyTile.getWidth(),
+                    "330 right grid margin much smaller than half tile: margin=" + rightMargin
+                            + " tile=" + tinyTile.getWidth());
+            check(rightMargin <= 10, "330 right grid margin compressed to <=10 px: " + rightMargin);
 
             card.setSize(879, 500);
             layoutTree(card);
             eq(108, corners.get(0).getWidth(), "879 restores label column 108");
             eq(44, corners.get(0).getHeight(), "879 restores corner label height 44");
+            check(!corners.get(0).isTextHidden(), "879 restores corner label text");
             check(tiles.get(0).isTextVisible(), "879 restores tile inscriptions");
             check(Math.abs(tiles.get(0).getWidth() - fullTileWidth) <= 1, "879 restores tile width");
             eq(44, tiles.get(0).getHeight(), "879 restores tile height 44");
@@ -1203,8 +1267,10 @@ public final class PresentationSelfTest extends TestSuite {
             ColorPickerViewModel vm = h.controller.viewModel();
             ColorTablesHost tables = new ColorTablesHost(h.controller, vm, () -> { }, () -> { }, () -> { });
             List<WindowTile> tiles = new ArrayList<>();
+            List<CornerLabel> corners = new ArrayList<>();
             collectComponents(tables.assignmentCard(), WindowTile.class, tiles);
-            check(!tiles.isEmpty(), "assignment tiles found in host");
+            collectComponents(tables.assignmentCard(), CornerLabel.class, corners);
+            check(!tiles.isEmpty() && !corners.isEmpty(), "assignment tiles and labels found in host");
             int statusH = new StatusBarPanel().getPreferredSize().height;
             int headerH = new HeaderPanel().getPreferredSize().height;
             ColorPickerLayoutState.Result narrow = tables.apply(true, 1620, 1200, statusH, headerH, false, 810);
@@ -1219,10 +1285,13 @@ public final class PresentationSelfTest extends TestSuite {
                     "width fallback hides assignment pill/subtitle horizontally");
             tables.panel().setSize(778, 1000);
             layoutTree(tables.panel());
-            check(!tiles.get(0).isTextVisible(),
-                    "width fallback hides tile inscriptions on compressed assignment");
-            check(tiles.get(0).getWidth() < 61,
-                    "width fallback compresses tiles smaller than full width: " + tiles.get(0).getWidth());
+            check(corners.get(0).isTextHidden() && corners.get(0).getWidth() < 30,
+                    "width fallback removes УГОЛ labels and collapses their column first: "
+                            + corners.get(0).getWidth());
+            check(tiles.get(0).isTextVisible(),
+                    "778 tiles not shrunk yet keep inscriptions after label space reuse");
+            check(Math.abs(tiles.get(0).getWidth() - 61) <= 2,
+                    "778 tiles stay full size while label column gives up space: " + tiles.get(0).getWidth());
 
             ColorPickerLayoutState.Result minimal = tables.apply(true, 1172, 1200, statusH, headerH, false, 810);
             eq(330, minimal.widths().tablesWidth(), "minimum tables width 330");
@@ -1233,10 +1302,19 @@ public final class PresentationSelfTest extends TestSuite {
             check(!tables.fallbackPanel().isVertical(), "minimum width inline pager stays readable row");
             tables.panel().setSize(330, 1000);
             layoutTree(tables.panel());
-            check(tiles.get(0).getWidth() <= 22 && tiles.get(0).getHeight() <= 22,
-                    "minimum width compresses assignment tiles to <=22 px: "
+            check(tiles.get(0).getWidth() >= 24 && tiles.get(0).getWidth() <= 30
+                            && tiles.get(0).getHeight() >= 24 && tiles.get(0).getHeight() <= 30,
+                    "minimum width compresses assignment tiles to visible squares: "
                             + tiles.get(0).getWidth() + "x" + tiles.get(0).getHeight());
             check(!tiles.get(0).isTextVisible(), "minimum width hides assignment tile inscriptions");
+            eq(0, corners.get(0).getWidth(), "minimum width removes corner label column completely");
+            WindowTile lastTile = tiles.get(tiles.size() - 1);
+            int rightEdge = SwingUtilities.convertPoint(lastTile, lastTile.getWidth(), 0,
+                    tables.assignmentCard()).x;
+            int rightMargin = 330 - rightEdge;
+            check(rightMargin > 0 && rightMargin * 2 < tiles.get(0).getWidth(),
+                    "minimum width right grid margin much smaller than half tile: margin=" + rightMargin
+                            + " tile=" + tiles.get(0).getWidth());
 
             ColorPickerLayoutState.Result restored = tables.apply(true, 1808, 1200, statusH, headerH, false);
             eq(879, restored.widths().tablesWidth(), "1808 frame restores tables 879");
@@ -1247,6 +1325,8 @@ public final class PresentationSelfTest extends TestSuite {
             layoutTree(tables.panel());
             check(tiles.get(0).isTextVisible(),
                     "full width restores tile inscriptions");
+            check(!corners.get(0).isTextHidden() && corners.get(0).getWidth() == 108,
+                    "full width restores corner labels 108 and their text");
         } finally {
             deleteTree(tmpDir(h));
         }

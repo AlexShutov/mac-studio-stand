@@ -52,6 +52,8 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
     private final JPanel groups;
     private final List<Box.Filler> cornerGaps = new ArrayList<>();
     private static final int SIDE_PADDING = 14;
+    private static final int MIN_SIDE_PADDING = 3;
+    private static final float SIDE_PADDING_RATIO = 0.20f;
     private static final int GROUP_ROW_GAP = 8;
     private static final int BASE_TILE_GAP = 6;
     private static final int MIN_TILE_GAP = 2;
@@ -59,6 +61,7 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
     private static final int MIN_ROW_HEIGHT = WindowTile.MIN_TILE_HEIGHT;
     private static final int VERTICAL_MAX_LEVEL = 7;
     private static final int[] VERTICAL_ROW_HEIGHTS = {44, 44, 44, 38, 32, 27, 22, 22};
+    private int elasticSidePadding = SIDE_PADDING;
     private ColorPickerViewModel lastVm;
     private int horizontalLevel;
     private int verticalLevel;
@@ -185,25 +188,60 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
         return new Dimension(width + in.left + in.right, height);
     }
 
-    private record ElasticMetrics(int labelWidth, int tileGap, int rowHeight, boolean tilesShrunk) {
+    private record ElasticMetrics(int labelWidth, int rowGap, int sidePadding, int tileGap,
+                                  int rowHeight, boolean tilesShrunk, boolean labelTextHidden) {
     }
 
     private ElasticMetrics elasticMetrics(int width) {
         int w = width > 0 ? width : ColorPickerLayoutState.ASSIGNMENT_HORIZONTAL_FULL_WIDTH;
-        int minLabelWidth = 0;
+        int fullMinLabelWidth = 0;
+        int compactMinLabelWidth = 0;
         for (CornerLabel label : cornerLabels) {
-            minLabelWidth = Math.max(minLabelWidth, label.minimumContentWidth());
+            fullMinLabelWidth = Math.max(fullMinLabelWidth, label.minimumContentWidth());
+            compactMinLabelWidth = Math.max(compactMinLabelWidth, label.minimumCompactContentWidth());
         }
         int reference = ColorPickerLayoutState.ASSIGNMENT_HORIZONTAL_FULL_WIDTH;
         int deficit = Math.max(0, reference - w);
-        int labelWidth = Math.max(minLabelWidth, CornerLabel.PREFERRED_WIDTH - deficit);
-        int absorbed = CornerLabel.PREFERRED_WIDTH - labelWidth;
-        boolean tilesShrink = deficit > absorbed;
-        int center = Math.max(0, w - 2 * SIDE_PADDING - labelWidth - GROUP_ROW_GAP);
-        int gapStartWidth = 2 * SIDE_PADDING + labelWidth + GROUP_ROW_GAP
-                + Assignment.WINDOWS_PER_CORNER * GAP_SHRINK_START_TILE
-                + (Assignment.WINDOWS_PER_CORNER - 1) * BASE_TILE_GAP;
-        int tileGap;
+        int firstSlack = CornerLabel.PREFERRED_WIDTH - fullMinLabelWidth;
+        int compactSlack = fullMinLabelWidth - compactMinLabelWidth;
+        int collapseSlack = compactMinLabelWidth;
+        int totalLabelAndGapSlack = CornerLabel.PREFERRED_WIDTH + GROUP_ROW_GAP;
+        int labelWidth = 0;
+        int rowGap = 0;
+        int sidePadding = SIDE_PADDING;
+        int tileGap = BASE_TILE_GAP;
+        boolean tilesShrunk = false;
+        boolean labelTextHidden = false;
+        if (deficit <= totalLabelAndGapSlack) {
+            if (deficit <= firstSlack) {
+                labelWidth = CornerLabel.PREFERRED_WIDTH - deficit;
+                rowGap = GROUP_ROW_GAP;
+            } else if (deficit <= firstSlack + compactSlack) {
+                labelWidth = fullMinLabelWidth - (deficit - firstSlack);
+                rowGap = GROUP_ROW_GAP;
+            } else if (deficit <= firstSlack + compactSlack + collapseSlack) {
+                labelWidth = compactMinLabelWidth - (deficit - firstSlack - compactSlack);
+                rowGap = GROUP_ROW_GAP;
+                labelTextHidden = true;
+            } else {
+                labelWidth = 0;
+                rowGap = Math.max(0, totalLabelAndGapSlack - deficit);
+                labelTextHidden = true;
+            }
+            float tileWidth = (w - 2 * SIDE_PADDING - labelWidth - rowGap
+                    - (Assignment.WINDOWS_PER_CORNER - 1) * (float) BASE_TILE_GAP)
+                    / Assignment.WINDOWS_PER_CORNER;
+            int rowHeight = Math.max(MIN_ROW_HEIGHT, Math.min(verticalBaseRowHeight(),
+                    Math.round(tileWidth)));
+            return new ElasticMetrics(labelWidth, rowGap, sidePadding, tileGap, rowHeight,
+                    tilesShrunk, labelTextHidden);
+        }
+
+        tilesShrunk = true;
+        labelTextHidden = true;
+        int gapStartWidth = Assignment.WINDOWS_PER_CORNER * GAP_SHRINK_START_TILE
+                + (Assignment.WINDOWS_PER_CORNER - 1) * BASE_TILE_GAP
+                + 2 * Math.round(GAP_SHRINK_START_TILE * SIDE_PADDING_RATIO);
         if (w >= gapStartWidth) {
             tileGap = BASE_TILE_GAP;
         } else {
@@ -212,11 +250,21 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
             tileGap = Math.min(BASE_TILE_GAP, Math.max(MIN_TILE_GAP,
                     Math.round(MIN_TILE_GAP + (BASE_TILE_GAP - MIN_TILE_GAP) * t)));
         }
-        float tileWidth = (center - (Assignment.WINDOWS_PER_CORNER - 1) * (float) tileGap)
+        float approxPad = (w - (Assignment.WINDOWS_PER_CORNER - 1) * (float) tileGap)
+                * SIDE_PADDING_RATIO / (11f + 2f * SIDE_PADDING_RATIO);
+        sidePadding = Math.max(MIN_SIDE_PADDING, Math.min(SIDE_PADDING, Math.round(approxPad)));
+        float tileWidth = (w - 2f * sidePadding
+                - (Assignment.WINDOWS_PER_CORNER - 1) * (float) tileGap)
                 / Assignment.WINDOWS_PER_CORNER;
+        if (tileWidth > 56f) {
+            sidePadding = SIDE_PADDING;
+            tileWidth = (w - 2f * sidePadding
+                    - (Assignment.WINDOWS_PER_CORNER - 1) * (float) tileGap)
+                    / Assignment.WINDOWS_PER_CORNER;
+        }
         int rowHeight = Math.max(MIN_ROW_HEIGHT, Math.min(verticalBaseRowHeight(),
                 Math.round(tileWidth)));
-        return new ElasticMetrics(labelWidth, tileGap, rowHeight, tilesShrink);
+        return new ElasticMetrics(0, 0, sidePadding, tileGap, rowHeight, tilesShrunk, labelTextHidden);
     }
 
     private boolean paddingCompacted() {
@@ -277,14 +325,22 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
 
     private void applyElasticHorizontalLayout() {
         ElasticMetrics metrics = elasticMetrics(getWidth());
+        if (elasticSidePadding != metrics.sidePadding()) {
+            elasticSidePadding = metrics.sidePadding();
+            applySpacingGeometry();
+        }
         for (CornerLabel label : cornerLabels) {
-            label.setElasticSize(metrics.labelWidth(), metrics.rowHeight());
+            label.setDegradedSize(metrics.labelWidth(), metrics.rowHeight(), metrics.labelTextHidden());
         }
         for (JPanel row : rows) {
             if (row.getPreferredSize().height != metrics.rowHeight()) {
                 row.setPreferredSize(new Dimension(600, metrics.rowHeight()));
                 row.setMaximumSize(new Dimension(Integer.MAX_VALUE, metrics.rowHeight()));
                 row.setMinimumSize(new Dimension(400, metrics.rowHeight()));
+            }
+            BorderLayout rowLayout = (BorderLayout) row.getLayout();
+            if (rowLayout.getHgap() != metrics.rowGap()) {
+                rowLayout.setHgap(metrics.rowGap());
             }
         }
         for (JPanel grid : tileGrids) {
@@ -300,8 +356,8 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
     }
 
     private void applySpacingGeometry() {
-        inner.setBorder(BorderFactory.createEmptyBorder(topPadding(), SIDE_PADDING,
-                bottomPadding(), SIDE_PADDING));
+        inner.setBorder(BorderFactory.createEmptyBorder(topPadding(), elasticSidePadding,
+                bottomPadding(), elasticSidePadding));
         ((BorderLayout) inner.getLayout()).setVgap(innerVgap());
         titleGap.setVisible(!compactSpacing);
         groups.setBorder(BorderFactory.createEmptyBorder(groupsTopBorder(), 0, 0, 0));
