@@ -26,6 +26,7 @@ public final class SelectedColorsPanel extends JPanel {
     private final ColorSequence sequence;
     private final ColorsOrientationStrategy orientationStrategy;
     private int lastHeight = -1;
+    private double gridScale = 1.0;
 
     public SelectedColorsPanel(MainColorsContainer mainColors, ColorSequence sequence,
                                ColorsOrientationStrategy orientationStrategy) {
@@ -65,20 +66,60 @@ public final class SelectedColorsPanel extends JPanel {
         return orientationStrategy;
     }
 
-    /** Ориентация основных цветов, которую стратегия выберет при данной ширине контента. */
+    /** Текущий масштаб грида слотов (1.0 — полные 64×44 и шаги). */
+    public double gridScale() {
+        return gridScale;
+    }
+
+    /** Устанавливает масштаб грида обоих контейнеров и пересчитывает ориентацию/высоту. */
+    public void setGridScale(double scale) {
+        double clamped = Math.max(0.5, Math.min(1.0, scale));
+        if (Math.abs(clamped - gridScale) < 1e-9) {
+            return;
+        }
+        gridScale = clamped;
+        mainColors.setGridScale(clamped);
+        sequence.setGridScale(clamped);
+        refreshLayout();
+        revalidate();
+        repaint();
+    }
+
+    /** Ориентация основных цветов, которую стратегия выберет при данной ширине контента и текущем масштабе. */
     public MainColorsContainer.Orientation orientationForWidth(int contentWidth) {
-        return orientationStrategy.choose(contentWidth, sequence.getSlots().size());
+        return orientationStrategy.choose(contentWidth, sequence.getSlots().size(), gridScale);
     }
 
     /** Высота тела (без insets) при данной ширине контента: max(основные, строки вторичных). */
     public int contentHeightForWidth(int contentWidth) {
-        MainColorsContainer.Orientation orientation = orientationForWidth(contentWidth);
+        return contentHeightForScale(contentWidth, gridScale);
+    }
+
+    /** Высота тела при заданном масштабе грида без изменения текущего состояния вьюх. */
+    public int contentHeightForScale(int contentWidth, double scale) {
+        double clamped = Math.max(0.5, Math.min(1.0, scale));
+        MainColorsContainer.Orientation orientation = orientationStrategy.choose(
+                contentWidth, sequence.getSlots().size(), clamped);
         int mainW = orientation == MainColorsContainer.Orientation.WIDE
-                ? MainColorsContainer.WIDE_WIDTH : MainColorsContainer.VERTICAL_WIDTH;
+                ? CapacityOrientationStrategy.wideMainWidth(clamped)
+                : CapacityOrientationStrategy.verticalMainWidth(clamped);
         int mainH = orientation == MainColorsContainer.Orientation.WIDE
-                ? MainColorsContainer.WIDE_HEIGHT : MainColorsContainer.VERTICAL_HEIGHT;
-        int seqW = Math.max(ColorSlot.SMALL_W, contentWidth - mainW - MAIN_TO_LIST_GAP);
-        int seqH = sequence.contentHeightForWidth(seqW);
+                ? CapacityOrientationStrategy.wideMainHeight(clamped)
+                : CapacityOrientationStrategy.verticalMainHeight(clamped);
+        int slotW = CapacityOrientationStrategy.scaled(ColorSlot.SMALL_W, clamped);
+        int slotH = CapacityOrientationStrategy.scaled(ColorSlot.SMALL_H, clamped);
+        int seqHg = CapacityOrientationStrategy.scaled(ColorSequence.HGAP, clamped);
+        int seqVg = CapacityOrientationStrategy.scaled(ColorSequence.VGAP, clamped);
+        int gap = CapacityOrientationStrategy.mainToListGap(clamped);
+        int seqW = Math.max(slotW, contentWidth - mainW - gap);
+        int count = sequence.getSlots().size();
+        if (count <= 0) {
+            return mainH;
+        }
+        int step = Math.max(1, slotW + seqHg);
+        int cols = Math.max(1, (Math.max(0, seqW) + seqHg) / step);
+        int rows = (count + cols - 1) / cols;
+        int seqH = rows * slotH + (rows - 1) * seqVg;
         return Math.max(mainH, seqH);
     }
 

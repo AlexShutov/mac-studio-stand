@@ -145,6 +145,9 @@ public final class WindowLayoutOrchestrator {
         if (boundsHost != null) {
             dividerLeftCellWidth = boundsHost.savedDividerLeftCellWidth();
         }
+        if (dividerLeftCellWidth <= 0) {
+            dividerLeftCellWidth = ColorPickerLayoutState.DEFAULT_DIVIDER_LEFT_CELL_WIDTH;
+        }
         computeContentSizes();
         boolean docked = standDockHost == null || standDockHost.isDocked();
         Rectangle usable = docked ? screenUsableArea : null;
@@ -277,7 +280,7 @@ public final class WindowLayoutOrchestrator {
                 .minContentH();
     }
 
-    /** Эффективная ширина левой ячейки: ручная перегородка, стартовый экранный режим или null (авто). */
+    /** Эффективная ширина левой ячейки: сохранённая/стартовая перегородка (601 по умолчанию) или авто. */
     private Integer effectiveSplitLeftCell(int contentW) {
         if (dividerLeftCellWidth > 0) {
             return dividerLeftCellWidth;

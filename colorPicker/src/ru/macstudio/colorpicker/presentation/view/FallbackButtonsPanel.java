@@ -29,6 +29,8 @@ public final class FallbackButtonsPanel extends CardPanel implements Compressibl
     private final TranslucentButton paletteButton;
     private final TranslucentButton detailsButton;
     private final List<TranslucentButton> ordered = new ArrayList<>();
+    private boolean showPaletteButton = true;
+    private boolean showAssignmentButton = true;
     private boolean showDetails;
     private ColorPickerLayoutState.ButtonMetrics metrics = ColorPickerLayoutState.ButtonMetrics.none();
     private boolean verticalColumn;
@@ -58,13 +60,33 @@ public final class FallbackButtonsPanel extends CardPanel implements Compressibl
         rebuild();
     }
 
+    /** Показывает/скрывает кнопку палитры в плашке (палитра сворачивается первой). */
+    public void setShowPaletteButton(boolean show) {
+        if (showPaletteButton == show) {
+            return;
+        }
+        showPaletteButton = show;
+        rebuild();
+    }
+
+    /** Показывает/скрывает кнопку назначения (появляется только когда свёрнута карточка назначения). */
+    public void setShowAssignmentButton(boolean show) {
+        if (showAssignmentButton == show) {
+            return;
+        }
+        showAssignmentButton = show;
+        rebuild();
+    }
+
     private void rebuild() {
         removeAll();
         ordered.clear();
-        if (assignmentButton != null) {
+        if (assignmentButton != null && showAssignmentButton) {
             ordered.add(assignmentButton);
         }
-        ordered.add(paletteButton);
+        if (showPaletteButton) {
+            ordered.add(paletteButton);
+        }
         if (showDetails) {
             ordered.add(detailsButton);
         }
@@ -114,7 +136,7 @@ public final class FallbackButtonsPanel extends CardPanel implements Compressibl
         }
     }
 
-    /** Применяет метрики политики ко всем кнопкам и задаёт высоту плашки pagerH. */
+    /** Применяет метрики политики ко всем видимым кнопкам плашки и задаёт высоту pagerH. */
     public void applyMetrics(ColorPickerLayoutState.ButtonMetrics metrics) {
         this.metrics = metrics == null ? ColorPickerLayoutState.ButtonMetrics.none() : metrics;
         verticalColumn = this.metrics.vertical();
