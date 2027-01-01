@@ -61,7 +61,7 @@ Invoke-Java @("-cp", "color-picker.jar", "tools\RenderIconIco.java", "assets\app
     "assets\app_icon_app.png")
 $iconset = Join-Path $tmp "AppIcon.iconset"
 Invoke-Java @("-cp", "color-picker.jar", "mac\tools\RenderIcon.java", $iconset,
-    "assets\app_icon_app.png")
+    "assets\app_icon_wb.png")
 $pngs = @(Get-ChildItem -LiteralPath $iconset -Filter *.png)
 if ($pngs.Count -ne 10) { throw "apply-scheme.ps1: iconset должен содержать 10 PNG, найдено $($pngs.Count)" }
 

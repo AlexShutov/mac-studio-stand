@@ -39,6 +39,8 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
     /** Правый запас ширины карточки (бывший вертикальный скроллбар) для расчёта колонок. */
     private static final int SCROLLBAR_WIDTH = 12;
     private static final int TITLE_GAP = 4;
+    private static final int COMPACT_VERTICAL_PADDING = 4;
+    private static final int COMPACT_TITLE_GAP = 2;
     private static final int FALLBACK_WIDTH = 792;
     /** Базовая узкая ширина полосы (3 свотча в ряд) — минимальный ориентир карточки: 236 px. */
     public static final int CARD_WIDTH = PADDING * 2 + COLUMNS * SWATCH_W + (COLUMNS - 1) * GAP + SCROLLBAR_WIDTH;
@@ -47,6 +49,8 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
     private final List<PaletteSwatch> swatches = new ArrayList<>();
     private final JLabel title;
     private final JPanel grid;
+    private final JPanel inner;
+    private boolean compactSpacing;
     private int gridColumns = columnsFor(FALLBACK_WIDTH);
     private Listener onChange;
     private AppColor selectedColor;
@@ -62,7 +66,7 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
             selectedHsv = HsvColor.fromRgb(first.r, first.g, first.b);
         }
 
-        JPanel inner = new JPanel(new BorderLayout(0, TITLE_GAP));
+        inner = new JPanel(new BorderLayout(0, TITLE_GAP));
         inner.setOpaque(false);
         inner.setBorder(BorderFactory.createEmptyBorder(PADDING, PADDING, PADDING, PADDING));
         title = new JLabel("Палитра проекта");
@@ -79,6 +83,32 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
         }
         inner.add(new PaletteStrip(grid), BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
+    }
+
+    /** Уплотнение вертикальных отступов без скрытия заголовка и свотчей палитры. */
+    public void setCompactSpacing(boolean compact) {
+        if (compact == compactSpacing) {
+            return;
+        }
+        compactSpacing = compact;
+        int vertical = compact ? COMPACT_VERTICAL_PADDING : PADDING;
+        inner.setBorder(BorderFactory.createEmptyBorder(vertical, PADDING, vertical, PADDING));
+        ((BorderLayout) inner.getLayout()).setVgap(titleGap());
+        revalidate();
+        repaint();
+    }
+
+    /** Признак уплотнённых отступов карточки. */
+    public boolean isCompactSpacing() {
+        return compactSpacing;
+    }
+
+    private int verticalPadding() {
+        return compactSpacing ? COMPACT_VERTICAL_PADDING : PADDING;
+    }
+
+    private int titleGap() {
+        return compactSpacing ? COMPACT_TITLE_GAP : TITLE_GAP;
     }
 
     /** Переустановка цвета заголовка карточки после смены темы. */
@@ -101,8 +131,8 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
         int count = Math.max(1, presets.size());
         int rows = (count + columns - 1) / columns;
         int gridHeight = rows * SWATCH_H + Math.max(0, rows - 1) * GAP;
-        int titleBlock = title.isVisible() ? title.getPreferredSize().height + TITLE_GAP : 0;
-        int height = PADDING * 2 + titleBlock + gridHeight;
+        int titleBlock = title.isVisible() ? title.getPreferredSize().height + titleGap() : 0;
+        int height = verticalPadding() * 2 + titleBlock + gridHeight;
         return Math.max(100, height);
     }
 
@@ -116,7 +146,7 @@ public final class PaletteCard extends CardPanel implements ColorPicker, ThemeAw
         if (axis == Axis.HORIZONTAL) {
             return gridColumns > COLUMNS ? SWATCH_W + GAP : 0;
         }
-        return title.isVisible() ? Math.max(1, title.getPreferredSize().height + TITLE_GAP) : 0;
+        return title.isVisible() ? Math.max(1, title.getPreferredSize().height + titleGap()) : 0;
     }
 
     @Override
