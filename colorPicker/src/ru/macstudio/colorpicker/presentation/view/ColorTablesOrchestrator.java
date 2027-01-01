@@ -95,28 +95,44 @@ public final class ColorTablesOrchestrator {
         syncHorizontal(color, modeLevel(mode));
         syncHorizontal(selected, ColorPickerLayoutState.selectedHorizontalLevel(tablesWidth));
         boolean allowAssignment = assignment != null;
-        // Поэтапная вертикальная деградация: полный сброс шагов выбранных цветов, затем
-        // политика решает видимость; при нехватке высоты сжимаем карточку выбранных цветов
-        // (сначала зазор заголовок→грид, затем масштаб плиток), чтобы палитра ушла первой,
-        // а назначение оставалось видимым как можно дольше.
+        if (assignment != null) {
+            syncHorizontal(assignment, ColorPickerLayoutState.assignmentHorizontalLevel(tablesWidth));
+        }
+        // Поэтапная вертикальная деградация: полный сброс шагов выбранных цветов и назначения,
+        // затем политика решает видимость; при нехватке высоты сначала сжимается карточка
+        // выбранных цветов (зазор → масштаб плиток → скрытие заголовка), затем назначение
+        // (подзаголовок → заголовок → надписи плиток → квадраты 44→22 → отступы) и только
+        // после исчерпания всех шагов назначение сворачивается в кнопку.
         selected.reset(Compressible.Axis.VERTICAL);
+        if (assignment != null) {
+            assignment.reset(Compressible.Axis.VERTICAL);
+        }
         ColorPickerLayoutState.Result result = solveLayout(docked, contentW, contentH, statusH, headerH,
                 detailsRequested, splitLeft, tablesWidth, allowAssignment);
         int guard = 0;
-        while (guard++ < 16) {
+        while (guard++ < 32) {
             boolean needMoreCapacity;
             if (result.widthFallback()) {
-                needMoreCapacity = result.heightShortage() > 0;
+                needMoreCapacity = result.heightShortage() > 0
+                        || (allowAssignment && !result.showAssignment() && !result.detailsOpen());
             } else if (result.heightFallback()) {
                 needMoreCapacity = (allowAssignment && !result.showAssignment())
                         || result.heightShortage() > 0;
             } else {
                 needMoreCapacity = false;
             }
-            if (!needMoreCapacity || selected.nextStepRelease(Compressible.Axis.VERTICAL) <= 0) {
+            if (!needMoreCapacity) {
                 break;
             }
-            if (selected.applyNextStep(Compressible.Axis.VERTICAL) <= 0) {
+            boolean applied = false;
+            if (selected.nextStepRelease(Compressible.Axis.VERTICAL) > 0
+                    && selected.applyNextStep(Compressible.Axis.VERTICAL) > 0) {
+                applied = true;
+            } else if (assignment != null && assignment.nextStepRelease(Compressible.Axis.VERTICAL) > 0
+                    && assignment.applyNextStep(Compressible.Axis.VERTICAL) > 0) {
+                applied = true;
+            }
+            if (!applied) {
                 break;
             }
             result = solveLayout(docked, contentW, contentH, statusH, headerH,

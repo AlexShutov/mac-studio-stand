@@ -14,15 +14,17 @@ import java.awt.Graphics;
 import java.awt.Shape;
 
 public final class WindowTile extends JComponent {
+    public static final int MIN_TILE_HEIGHT = 20;
     private Assignment.Entry entry;
     private boolean fallback;
     private boolean selected;
+    private boolean textVisible = true;
 
     public WindowTile(Assignment.Entry entry, boolean fallback) {
         this.entry = entry;
         this.fallback = fallback;
         setPreferredSize(new Dimension(46, 44));
-        setMinimumSize(new Dimension(36, 44));
+        setMinimumSize(new Dimension(22, MIN_TILE_HEIGHT));
         setToolTipText(tooltip(entry, fallback));
     }
 
@@ -31,6 +33,19 @@ public final class WindowTile extends JComponent {
         this.fallback = fallback;
         setToolTipText(tooltip(entry, fallback));
         repaint();
+    }
+
+    /** Скрытие всех надписей плитки (номер окна и строка «о.XX · цN») при уплотнении. */
+    public void setTextVisible(boolean visible) {
+        if (textVisible == visible) {
+            return;
+        }
+        textVisible = visible;
+        repaint();
+    }
+
+    public boolean isTextVisible() {
+        return textVisible;
     }
 
     /** Подсветка плитки: внешняя линия ICE и светлый внутренний кант; размер не меняется. */
@@ -61,26 +76,32 @@ public final class WindowTile extends JComponent {
         UiTheme.aa(g2);
         int w = getWidth();
         int h = getHeight();
+        float scale = Math.min(1f, Math.min(w, h) / 44f);
+        double radius = Math.max(4.0, 13.0 * scale);
         Color c = UiTheme.awt(entry.color());
-        Shape rr = PaintUtils.rr(1, 1, w - 2, h - 2, 13);
+        Shape rr = PaintUtils.rr(1, 1, w - 2, h - 2, radius);
         g2.setPaint(new GradientPaint(0, 0, UiTheme.brighten(c, 0.16), 0, h, UiTheme.mix(c, Color.BLACK, 0.12)));
         g2.fill(rr);
         g2.setPaint(new GradientPaint(0, 1, UiTheme.alpha(Color.WHITE, 55), 0, (float) (h * 0.5), UiTheme.alpha(Color.WHITE, 0)));
-        g2.fill(PaintUtils.rr(2, 2, w - 4, h * 0.48, 11));
+        g2.fill(PaintUtils.rr(2, 2, w - 4, h * 0.48, Math.max(3.0, radius - 2.0)));
         if (selected) {
             g2.setColor(UiTheme.ice());
             g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, 12));
+            g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, Math.max(3.0, radius - 1.0)));
             g2.setColor(UiTheme.alpha(Color.WHITE, 200));
             g2.setStroke(new BasicStroke(1f));
-            g2.draw(PaintUtils.rr(4, 4, w - 8, h - 8, 9.5));
+            g2.draw(PaintUtils.rr(4, 4, w - 8, h - 8, Math.max(2.5, radius - 3.5)));
         } else {
             g2.setColor(UiTheme.alpha(Color.WHITE, 70));
             g2.setStroke(new BasicStroke(1.1f));
-            g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, 12));
+            g2.draw(PaintUtils.rr(1.5, 1.5, w - 3, h - 3, Math.max(3.0, radius - 1.0)));
             g2.setColor(UiTheme.alpha(Color.BLACK, 60));
             g2.setStroke(new BasicStroke(1f));
-            g2.draw(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, 13));
+            g2.draw(PaintUtils.rr(0.5, 0.5, w - 1, h - 1, radius));
+        }
+        if (!textVisible) {
+            g2.dispose();
+            return;
         }
 
         Color text = entry.color().prefersDarkText() ? UiTheme.onColorDark() : UiTheme.onColorLight();

@@ -13,7 +13,9 @@ import java.util.function.Supplier;
 
 public final class CornerLabel extends JComponent {
     public static final int PREFERRED_WIDTH = 108;
-    private static final int HEIGHT = 44;
+    public static final int PREFERRED_HEIGHT = 44;
+    public static final int MIN_HEIGHT = 20;
+    private static final int COMPACT_TEXT_BELOW = 34;
     private static final int TEXT_X = 12;
     private static final int RIGHT_PAD = 3;
     private final int corner;
@@ -22,8 +24,8 @@ public final class CornerLabel extends JComponent {
     public CornerLabel(int corner, Supplier<Color> accent) {
         this.corner = corner;
         this.accent = accent;
-        setPreferredSize(new Dimension(PREFERRED_WIDTH, HEIGHT));
-        setMinimumSize(new Dimension(minimumContentWidth(), HEIGHT));
+        setPreferredSize(new Dimension(PREFERRED_WIDTH, PREFERRED_HEIGHT));
+        setMinimumSize(new Dimension(minimumContentWidth(), PREFERRED_HEIGHT));
     }
 
     /** Ширина подписей угла с отступами: минимальная ширина, при которой текст не обрезается. */
@@ -38,12 +40,20 @@ public final class CornerLabel extends JComponent {
 
     /** Упругая ширина колонки подписей в диапазоне [минимальная по тексту; 108]. */
     public void setElasticWidth(int width) {
-        int clamped = Math.max(minimumContentWidth(), Math.min(PREFERRED_WIDTH, width));
-        if (getPreferredSize().width == clamped && getMinimumSize().width == clamped) {
+        setElasticSize(width, getPreferredSize().height);
+    }
+
+    /** Упругая ширина и высота подписи: высота сжимается до {@link #MIN_HEIGHT} вместе с плитками. */
+    public void setElasticSize(int width, int height) {
+        int clampedWidth = Math.max(minimumContentWidth(), Math.min(PREFERRED_WIDTH, width));
+        int clampedHeight = Math.max(MIN_HEIGHT, Math.min(PREFERRED_HEIGHT, height));
+        if (getPreferredSize().width == clampedWidth && getPreferredSize().height == clampedHeight
+                && getMinimumSize().width == clampedWidth && getMinimumSize().height == clampedHeight) {
             return;
         }
-        setPreferredSize(new Dimension(clamped, HEIGHT));
-        setMinimumSize(new Dimension(clamped, HEIGHT));
+        Dimension size = new Dimension(clampedWidth, clampedHeight);
+        setPreferredSize(size);
+        setMinimumSize(size);
     }
 
     @Override
@@ -53,9 +63,18 @@ public final class CornerLabel extends JComponent {
         int h = getHeight();
         Color accentColor = accent == null ? UiTheme.cyan() : accent.get();
         g2.setColor(UiTheme.alpha(accentColor, 210));
-        g2.fill(PaintUtils.rr(2, 8, 3, h - 16, 3));
+        int barY = Math.max(3, Math.min(8, h / 6));
+        int barH = Math.max(6, h - 2 * barY);
+        g2.fill(PaintUtils.rr(2, barY, 3, barH, 3));
         g2.setFont(UiTheme.font(Font.BOLD, 11));
         g2.setColor(accentColor);
+        if (h < COMPACT_TEXT_BELOW) {
+            FontMetrics fm = g2.getFontMetrics();
+            int baseline = (h + fm.getAscent() - fm.getDescent()) / 2;
+            g2.drawString("УГОЛ " + corner, TEXT_X, baseline);
+            g2.dispose();
+            return;
+        }
         g2.drawString("УГОЛ " + corner, TEXT_X, h / 2 - 3);
         g2.setFont(UiTheme.font(Font.PLAIN, 11));
         g2.setColor(UiTheme.textMuted());
