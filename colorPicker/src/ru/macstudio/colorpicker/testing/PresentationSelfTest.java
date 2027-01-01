@@ -177,6 +177,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
         test("assignment card: 4 corner labels and 44 compact window tiles", this::testAssignmentCard);
+        test("assignment card horizontal: empty label slack compresses before window tiles shrink, restore at full width",
+                this::testAssignmentHorizontalElasticOrder);
         test("assignment highlight follows edited color: reserve BACKLIGHT clears, SMALL/INFINITY frames by RGB, background no-op, tile paint",
                 this::testAssignmentWindowSelection);
         test("palette card highlight: swatch selected paint ICE + inner light, showHighlight index, custom -> none",
@@ -1003,6 +1005,53 @@ public final class PresentationSelfTest extends TestSuite {
             for (CornerLabel corner : corners) {
                 eq(44, corner.getPreferredSize().height, "compact corner label height");
             }
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testAssignmentHorizontalElasticOrder() throws IOException {
+        Harness h = freshLegacy();
+        try {
+            AssignmentCard card = new AssignmentCard(h.controller.viewModel());
+            List<CornerLabel> corners = new ArrayList<>();
+            List<WindowTile> tiles = new ArrayList<>();
+            collectComponents(card, CornerLabel.class, corners);
+            collectComponents(card, WindowTile.class, tiles);
+            eq(4, corners.size(), "elastic test sees 4 corner labels");
+            eq(44, tiles.size(), "elastic test sees 44 window tiles");
+
+            card.setSize(ColorPickerLayoutState.ASSIGNMENT_HORIZONTAL_FULL_WIDTH, 500);
+            layoutTree(card);
+            int fullLabelWidth = corners.get(0).getWidth();
+            int fullTileWidth = tiles.get(0).getWidth();
+            eq(108, fullLabelWidth, "full assignment card keeps label column 108");
+
+            card.setSize(860, 500);
+            layoutTree(card);
+            int midLabelWidth = corners.get(0).getWidth();
+            check(midLabelWidth >= 88 && midLabelWidth <= 90,
+                    "label column absorbs horizontal shrink first: " + midLabelWidth);
+            int midTileWidth = tiles.get(0).getWidth();
+            check(Math.abs(midTileWidth - fullTileWidth) <= 1,
+                    "window tiles keep width while label slack remains: " + midTileWidth + " vs " + fullTileWidth);
+
+            card.setSize(792, 500);
+            layoutTree(card);
+            int sharedMinimum = 0;
+            for (CornerLabel corner : corners) {
+                sharedMinimum = Math.max(sharedMinimum, corner.minimumContentWidth());
+            }
+            eq(sharedMinimum, corners.get(0).getWidth(), "label column shrinks to text minimum at 792");
+            check(tiles.get(0).getWidth() < midTileWidth,
+                    "window tiles shrink only after label slack exhausted: " + tiles.get(0).getWidth()
+                            + " < " + midTileWidth);
+
+            card.setSize(ColorPickerLayoutState.ASSIGNMENT_HORIZONTAL_FULL_WIDTH, 500);
+            layoutTree(card);
+            eq(108, corners.get(0).getWidth(), "label blank restores at full width");
+            check(Math.abs(tiles.get(0).getWidth() - fullTileWidth) <= 1,
+                    "window tiles restore full width after growth");
         } finally {
             deleteTree(tmpDir(h));
         }

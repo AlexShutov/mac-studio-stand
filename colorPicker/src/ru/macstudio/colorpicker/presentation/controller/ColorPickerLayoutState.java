@@ -14,6 +14,12 @@ public final class ColorPickerLayoutState {
     public static final int TABLES_COMPACT_GAP = 2;
     public static final int TABLES_FULL_WIDTH = 792;
     public static final int TABLES_MIN_WIDTH = 330;
+    /**
+     * Опорная ширина карточки «Назначение цветов» на стартовом экране 1512 px с перегородкой 601:
+     * таблицы получают 879 px. При сужении карточки сначала сжимается пустое поле подписей углов,
+     * и только после его исчерпания уменьшаются плитки окон и шаги их сетки.
+     */
+    public static final int ASSIGNMENT_HORIZONTAL_FULL_WIDTH = 879;
     public static final int VIEW_MIN_WIDTH = 490;
     public static final int VIEW_MIN_HEIGHT = 466;
     /** Полная ячейка колонки: полная ширина таблиц (или вьюшки) + боковое поле 18. */

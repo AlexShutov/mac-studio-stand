@@ -19,6 +19,7 @@ import javax.swing.JPanel;
 
 import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.HighlightState;
+import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
 import ru.macstudio.colorpicker.presentation.controller.RussianPlural;
 import ru.macstudio.colorpicker.presentation.theme.ThemeAware;
@@ -42,9 +43,15 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
     private final JLabel assignmentSubtitle;
     private final JPanel pillWrap;
     private final List<WindowTile> windowTiles = new ArrayList<>();
+    private final List<CornerLabel> cornerLabels = new ArrayList<>();
+    private final List<JPanel> tileGrids = new ArrayList<>();
     private final Component titleGap;
     private final JPanel groups;
     private final List<Box.Filler> cornerGaps = new ArrayList<>();
+    private static final int SIDE_PADDING = 14;
+    private static final int GROUP_ROW_GAP = 8;
+    private static final int BASE_TILE_GAP = 6;
+    private static final int MIN_TILE_GAP = 4;
     private ColorPickerViewModel lastVm;
     private int horizontalLevel;
     private int verticalLevel;
@@ -88,15 +95,18 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
         groups.setLayout(new BoxLayout(groups, BoxLayout.Y_AXIS));
         groups.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
         for (int corner = 1; corner <= Assignment.CORNERS; corner++) {
-            JPanel row = new JPanel(new BorderLayout(8, 0));
+            JPanel row = new JPanel(new BorderLayout(GROUP_ROW_GAP, 0));
             row.setOpaque(false);
             row.setPreferredSize(new Dimension(600, 44));
             row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
             row.setMinimumSize(new Dimension(400, 44));
             row.setAlignmentX(Component.LEFT_ALIGNMENT);
-            row.add(new CornerLabel(corner, accents[corner - 1]), BorderLayout.WEST);
-            JPanel tiles = new JPanel(new GridLayout(1, Assignment.WINDOWS_PER_CORNER, 6, 0));
+            CornerLabel label = new CornerLabel(corner, accents[corner - 1]);
+            cornerLabels.add(label);
+            row.add(label, BorderLayout.WEST);
+            JPanel tiles = new JPanel(new GridLayout(1, Assignment.WINDOWS_PER_CORNER, BASE_TILE_GAP, 0));
             tiles.setOpaque(false);
+            tileGrids.add(tiles);
             for (int local = 1; local <= Assignment.WINDOWS_PER_CORNER; local++) {
                 int wNum = (corner - 1) * Assignment.WINDOWS_PER_CORNER + local;
                 WindowTile tile = new WindowTile(initial.get(wNum - 1), vm.fallbackCycle());
@@ -117,6 +127,49 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
         inner.add(groupsWrap, BorderLayout.CENTER);
         add(inner, BorderLayout.CENTER);
         update(vm);
+    }
+
+    /**
+     * Горизонтальное поглощение ширины: сначала сжимается пустая часть колонки подписей углов
+     * (от 108 px до ширины текста), плитки окон и шаги сетки сохраняют размер; после исчерпания
+     * поля плитки уменьшаются пропорционально, а шаги сетки — вместе с ними.
+     */
+    @Override
+    public void doLayout() {
+        applyElasticHorizontalLayout();
+        super.doLayout();
+    }
+
+    private void applyElasticHorizontalLayout() {
+        int width = getWidth();
+        if (width <= 0) {
+            width = ColorPickerLayoutState.ASSIGNMENT_HORIZONTAL_FULL_WIDTH;
+        }
+        int minLabelWidth = 0;
+        for (CornerLabel label : cornerLabels) {
+            minLabelWidth = Math.max(minLabelWidth, label.minimumContentWidth());
+        }
+        int reference = ColorPickerLayoutState.ASSIGNMENT_HORIZONTAL_FULL_WIDTH;
+        int deficit = Math.max(0, reference - width);
+        int labelWidth = Math.max(minLabelWidth, CornerLabel.PREFERRED_WIDTH - deficit);
+        int absorbed = CornerLabel.PREFERRED_WIDTH - labelWidth;
+        boolean tilesShrink = deficit > absorbed;
+        int referenceCenter = Math.max(1, reference - 2 * SIDE_PADDING
+                - CornerLabel.PREFERRED_WIDTH - GROUP_ROW_GAP);
+        int actualCenter = width - 2 * SIDE_PADDING - labelWidth - GROUP_ROW_GAP;
+        float scale = Math.max(0f, Math.min(1f, actualCenter / (float) referenceCenter));
+        int tileGap = tilesShrink
+                ? Math.max(MIN_TILE_GAP, Math.min(BASE_TILE_GAP, Math.round(BASE_TILE_GAP * scale)))
+                : BASE_TILE_GAP;
+        for (CornerLabel label : cornerLabels) {
+            label.setElasticWidth(labelWidth);
+        }
+        for (JPanel grid : tileGrids) {
+            GridLayout layout = (GridLayout) grid.getLayout();
+            if (layout.getHgap() != tileGap) {
+                layout.setHgap(tileGap);
+            }
+        }
     }
 
     /** Уплотнение вертикальных отступов без скрытия заголовка, сводки цикла и плиток окон. */
