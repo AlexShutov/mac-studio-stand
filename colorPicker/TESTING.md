@@ -41,8 +41,8 @@
 | `ArchitectureGuard` | запреты импортов между слоями, один public top-level класс на файл, отсутствие wildcard-импортов, отсутствие статических сервисов/синглтонов, запрет `System.out`/`System.err` в domain/data/presentation (проверяется текстовое вхождение, включая комментарии) | читает исходники `src`, 0 нарушений |
 | Smoke (вручную/проба) | роль-проба `RoleProbe` (временный `--out`): старт окна по полному контентному размеру без полос прокрутки (включая палитру), минимум = контентный размер, окно только растёт и при перетаскивании угла не уходит ниже минимума (эффективная ширина не меньше базовой); на 1728×1117 пристыкованное окно ~1634×1001 (контент 1634×973) помещается в рабочую область 1079, справа таблицы начинаются сверху (верх карточек ~10 px, пустой полосы нет), шапка — в левой колонке шириной 810 над визуализацией; компактное окно при отстыковке ~828×1079 (контент 828×~1051), шапка сверху на всю ширину окна над таблицами; 5 ролей на экране (глифы/подписи в тултипах и отрисовка), wide 2 колонки × 3 ряда 136×152, слоты 64×44 на x=0/72, y=0/54/108; клик по роли INFINITY и LAPLACIAN выделяет только её, оба пикера/поля HEX-RGB и `main_colors` меняют только эту роль, зеркало `main_color` = BACKLIGHT не трогается; 19 вторичных цветов → vertical 64×260, sequence ширина 1099 против 1027, окно автоматически подрастает (карточка 322), пикеры hex 300×204, rect 166/SV 150; очистка → wide 136×152 и возврат минимума к стартовой контентной высоте; сужение до контентного минимума с 9 вторичными (10 слотов) → vertical (main 64, sequence 709), расширение → wide; палитра в правой колонке во всю ширину (11×3, высота ~187–188 px, без скроллбара; узкая база 236 px — 3 колонки, 8 рядов), зазоры таблиц 4 px, пустой слот pending-split/коммит с немедленным сохранением, ICE-выделение, назначение окон 1–44 (4×11 плиток), `preview.png` через `PrintWindow` на примере (5 ролей + wide); границы главного окна и отдельного окна визуализации восстанавливаются после перезапуска (Preferences) | после сборки |
 
-Актуальное число проверок — **137** (24 `DomainSelfTest`, 16 `DataSelfTest`, 91 `PresentationSelfTest`,
-6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (137/137 tests)`; см. раздел 15 о порядке деградации при
+Актуальное число проверок — **157** (24 `DomainSelfTest`, 17 `DataSelfTest`, 110 `PresentationSelfTest`,
+6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (157/157 tests)`; см. раздел 15 о порядке деградации при
 ресайзе по ширине, раздел 10 о выделении,
 крупном плане и Alt+Tab, разделы 11–12 об иконках/схеме, раздел 13 о вертикальном сжатии этапа B,
 раздел 14 о декомпозиции окна этапов C/D (75 после T3; +1 проверка тем в
@@ -784,7 +784,7 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
 - `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
 
 
-## 17. Liquid Glass панель кнопок 3D на GL-движке (02.01.2027, 154/154)
+## 17. Liquid Glass панель кнопок 3D на GL-движке (02.01.2027, 157/157)
 
 Ветка `agent/2027-01-02-stand-liquid-glass-gl-implementation` от `main`; план
 `.kilo/plans/2027-01-02-stand-floating-glass-controls.md` (шаги G1–G6, правки второго ревью);
@@ -807,7 +807,7 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
   `StandUiControlsState` неизменяем; `Stop/Resume/SetDirection` ставят `dirty=true`, `SetUiPointer/Docked/Style`
   — только при смене; `StandProgram.setVec4Array` через `GL20.glUniform4fv`; `render(pose,palette,ui)`
   в `frame()` и `Snapshot`; `glFinish()` перед UI-проходом — барьер видимости Apple GL.
-- **Тесты (новые/заменённый, итог 154/154 — 24 Domain, 16 Data, 108 Presentation, 6 Guard):**
+- **Тесты (новые/заменённый, итог 157/157 — 24 Domain, 17 Data, 110 Presentation, 6 Guard):**
   `testStandControlsLayoutState` (константы, H/V rect и центры, пороги/свипы без осцилляции, hit-test
   22 px, тултипы/имена, форс V при ширине <234); `testStandUiCommandsAndStyle` (записи `StandCommand`,
   токены `fromUiTheme`, неизменяемость состояния); `testStandUiShaderContract` (объявления и
@@ -821,7 +821,7 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
   (панель — прямой ребёнок, нет `OverlayLayout`/`view`, preferred/min сохранены);
   заменён `testStandControlsBarFitsMinimumView`.
 - **Проверки:** `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS
-  (154/154 tests)`; `--stand-poster` WB и `--theme dark` → `Color check: 48/48 OK`,
+  (157/157 tests)`; `--stand-poster` WB и `--theme dark` → `Color check: 48/48 OK`,
   `White clip check: OK (0 clipped pixels)`. Пиксельная проверка G3 (`--ui-controls H` 800×840 и
   `--ui-controls V` 800×760 против постера без UI, вне `uOuter`, скрипт python3/PIL): max diff 0 в
   обоих случаях, внутри `uOuter` пиксели отличаются (≈14,3 тыс.); выполнена с `--no-bloom`
@@ -831,3 +831,41 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
   UI-проходом) — после фикса 6 прогонов подряд дают outside diff 0.
 - **Ручные проверки macOS (пользователь):** раздел «Liquid Glass панель кнопок 3D» в
   `tools/mac_check.md`.
+
+## 18. Ресурс параметров GL-панели, метрики и отсутствие магических чисел (02.01.2027, 157/157)
+
+- **Ресурс и слои.** `assets/stand_controls.properties` (UTF-8, комментарии по-русски) хранит все
+  настраиваемые параметры GL-панели кнопок 3D и панели визуализации: геометрию раскладки (`buttonDiameter=44`,
+  `buttonGap=10`, `panelPadding=6`, `shadowMargin=8`, `edgeMargin=8`, `modelOverlapAllowance=8`,
+  `hysteresisGap=4`), размеры панели (`panelPreferredWidth=480`, `panelPreferredHeight=420`,
+  `panelMinWidth=490`, `panelMinHeight=466`), HUD (`hudMarginX=10`, `hudMarginBottom=10`, `hudMinFrameMs=0.1`),
+  стиль (`blurRadius=14`, `shadowOffset=2`, `shadowBlur=6`, `capsuleRadius=28`, `lensWidth=12`, `lensShift=2.2`,
+  `chromaShift=0.8`, `edgeFactor=0.55`, `borderWidth=1.1`, `borderStrength=0.65`, `iconStroke=0.08`,
+  `activeRingInset=2.6`, `focusRingOffset=2.4`) и альфы/тень (`tintAlpha=150`, `borderAlpha=215`,
+  `iconAlpha=240`, `shadowArgb=0x73000000`). Модель `domain.model.StandControlsMetrics` неизменяема,
+  валидирует диапазоны, `defaults()` совпадает с ресурсом; порт `domain.port.StandControlsMetricsSource`;
+  адаптер `data.asset.PropertiesStandControlsMetricsSource` проверяет полноту ключей, парсинг чисел и ARGB
+  и бросает `StandControlsMetricsException` с понятным сообщением. `ColorPickerApp` загружает ресурс один раз
+  (при ошибке — предупреждение в stderr и `defaults()`), метрики передаются конструкторами в
+  `CliRunner`/`StandPosterRunner`, `ColorPickerFrame` → `StandDockHost` → `StandRenderPanel`/`StandControlsBar`/
+  `StandControlsLayoutState`, `StandRenderEngine` → `StandSceneRenderer` → `StandUiControlsRenderer`.
+- **Тесты.** `DataSelfTest.testStandControlsMetricsResource`: ресурс присутствует в classpath, парсится
+  адаптером и равен `StandControlsMetrics.defaults()` (проверены все ожидаемые значения, включая 44/10/6/8/8/8/4,
+  размеры панели, альфы и `shadowArgb`); отсутствующий ресурс, неполный набор ключей, нечисловое значение,
+  значение вне диапазона модели и битый ARGB дают `StandControlsMetricsException`, fallback `defaults()` доступен.
+  `PresentationSelfTest.testStandControlsCustomMetrics`: кастомные метрики (`60/12/8/10/10/10/6`, панель
+  520×460/500×480, стиль/альфы) меняют капсулу 292×76, центры, hit-радиус 30, пороги/форс-V, preferred/min
+  панели, ARGB `fromUiTheme(custom)`, команды стиля панели, layout bar/host; проверены конструкторы с метриками
+  у движка/сцены/UI-рендерера/постер-раннера/CLI/окна/дока. `PresentationSelfTest.testStandControlsNoMagicNumbers`:
+  скан новых классов (после удаления комментариев/строк и объявлений констант) не находит числовых литералов
+  кроме 0/1, а формулы `UI_CONTROLS_FS` не содержат числовых литералов вне именованных `const float/int`.
+- **Шейдер/рендер.** `StandUiControlsRenderer` передаёт стилевые параметры новыми uniforms (`uCapsuleRadius`,
+  `uLensWidth`, `uLensShift`, `uChromaShift`, `uEdgeFactor`, `uBorderWidth`, `uBorderStrength`, `uIconStroke`,
+  `uActiveRingInset`, `uFocusRingOffset`), `UI_CONTROLS_FS` использует именованные константы (веса 13 тапов blur,
+  стекло, кнопки, иконки, hash, индексы цикла `INDEX_START/INDEX_STEP/BUTTON_COUNT`), `BUTTON_DIAMETER` заменён
+  вычислением от радиуса кнопки `uButtons[i].z`; контракт `testStandUiShaderContract` обновлён и зелёный.
+- **Проверки.** `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (157/157 tests)`
+  (24 Domain, 17 Data, 110 Presentation, 6 ArchitectureGuard); `--stand-poster` WB и `--theme dark` →
+  `Color check: 48/48 OK`, `White clip check: OK (0 clipped pixels)`; `--stand-poster ... --ui-controls H`
+  (800×840) и `V` (800×760) с `--no-bloom` создают PNG, сравнение с базой без UI вне `uOuter` (python3/PIL):
+  outside diff 0 (max diff 0), внутри панели пиксели отличаются.
