@@ -835,10 +835,13 @@ public final class PresentationSelfTest extends TestSuite {
             check(title.isVisible() && isVisibleInTree(trash, card), "full selected card shows title and trash button");
             int headerButtonY = absY(trash);
             int headerButtonRight = absX(trash) + trash.getWidth();
-            check(headerButtonRight >= absX(card) + width - 16,
+            check(headerButtonRight >= absX(card) + width - 9,
                     "header trash button sits at card top-right: right=" + headerButtonRight);
-            check(headerButtonY <= absY(card) + 12,
-                    "header trash button sits on header row: y=" + headerButtonY);
+            int headerTopPadding = headerButtonY - absY(card);
+            int headerRightPadding = absX(card) + width - headerButtonRight;
+            check(Math.abs(headerTopPadding - headerRightPadding) <= 1,
+                    "header trash button top/right paddings equal: top=" + headerTopPadding
+                            + " right=" + headerRightPadding);
 
             int guard = 0;
             while (card.degradedLevel(Compressible.Axis.VERTICAL) < 5 && guard++ < 10) {
@@ -855,13 +858,19 @@ public final class PresentationSelfTest extends TestSuite {
             check(isVisibleInTree(trash, card), "trash button remains visible after header title hides");
             int hiddenButtonY = absY(trash);
             int cardTop = absY(card);
-            check(hiddenButtonY <= headerButtonY,
-                    "trash button never jumps down; only moves up with padding: "
-                            + headerButtonY + " -> " + hiddenButtonY);
-            check(hiddenButtonY - cardTop <= 4,
-                    "trash button stays pinned to top edge of root card: dy=" + (hiddenButtonY - cardTop));
+            check(hiddenButtonY == headerButtonY,
+                    "trash button stays pinned at top padding without vertical movement: "
+                            + headerButtonY + " vs " + hiddenButtonY);
+            int topPadding = hiddenButtonY - cardTop;
+            int rightPadding = absX(card) + width - (absX(trash) + trash.getWidth());
+            check(topPadding <= 8, "trash button top corner padding is small: " + topPadding);
+            check(Math.abs(topPadding - rightPadding) <= 1,
+                    "trash button top and right corner paddings equal: top=" + topPadding
+                            + " right=" + rightPadding);
+            check(rightPadding <= 8 && rightPadding >= 5,
+                    "trash button right padding is about half of side padding 14: " + rightPadding);
             int hiddenRight = absX(trash) + trash.getWidth();
-            check(hiddenRight >= absX(card) + width - 16,
+            check(hiddenRight >= absX(card) + width - 9,
                     "hidden-header trash button stays pinned to right edge: right=" + hiddenRight);
             check(trash.getParent() == title.getParent() && trash.getParent() == gridBody.getParent(),
                     "hidden-header trash button still direct child of root container, not grid body");
