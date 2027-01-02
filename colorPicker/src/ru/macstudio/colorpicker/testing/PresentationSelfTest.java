@@ -175,8 +175,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("MainColorsContainer: wide 2 cols x 3 rows 136x152, vertical 1 col x 5 rows 64x260, role slots/glyphs/clicks", this::testMainColorsContainerOrientations);
         test("environment: adaptive coordinator wide<->vertical threshold, no oscillation, bounds, wrap height", this::testCoordinatorAdaptiveOrientation);
         test("SelectedColorsCard: hosts 5 role slots + sequence with 19 px gap, adaptive orientation, wrap height", this::testSelectedColorsCardIntegration);
-        test("SelectedColorsCard: semi-transparent trash button and smooth slide to bottom-right when header hides",
-                this::testSelectedClearButtonTrashAndSlide);
+        test("SelectedColorsCard: trash button flat-hierarchy corner pinned top-right, stays visible when header hides",
+                this::testSelectedClearButtonTrashPinnedTopRight);
         test("HeaderPanel: left brand width fallback / fixed fill width via supplier, right side transparent", this::testHeaderPanelLeftWidth);
         test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
@@ -774,7 +774,7 @@ public final class PresentationSelfTest extends TestSuite {
         }
     }
 
-    private void testSelectedClearButtonTrashAndSlide() throws IOException {
+    private void testSelectedClearButtonTrashPinnedTopRight() throws IOException {
         Harness h = fresh();
         try {
             for (int i = 0; i < 8; i++) {
@@ -795,6 +795,10 @@ public final class PresentationSelfTest extends TestSuite {
             collectComponents(card, TrashButton.class, trashButtons);
             check(title != null && !trashButtons.isEmpty(), "selected card title and trash button found");
             TrashButton trash = trashButtons.get(0);
+            SelectedColorsPanel gridBody = findComponent(card, SelectedColorsPanel.class);
+            check(gridBody != null && trash.getParent() == title.getParent()
+                            && trash.getParent() == gridBody.getParent(),
+                    "flat root hierarchy: title, grid body and trash button are siblings in root MigLayout");
             eq(TrashButton.SIZE, trash.getPreferredSize().width, "trash button preferred width 28");
             eq(TrashButton.SIZE, trash.getPreferredSize().height, "trash button preferred height 28");
             check(trash.getText() == null || trash.getText().isEmpty(), "trash button has no text label");
@@ -850,17 +854,17 @@ public final class PresentationSelfTest extends TestSuite {
             check(!isVisibleInTree(title, card), "title hides at final vertical level");
             check(isVisibleInTree(trash, card), "trash button remains visible after header title hides");
             int hiddenButtonY = absY(trash);
-            check(hiddenButtonY > headerButtonY + 15,
-                    "trash button moves down into right body area: " + headerButtonY + " -> " + hiddenButtonY);
-            int cardH = card.preferredHeightForWidth(width);
             int cardTop = absY(card);
-            int buttonBottom = absY(trash) + trash.getHeight();
-            int bottomGap = cardTop + cardH - buttonBottom;
-            check(bottomGap >= 0 && bottomGap <= 6,
-                    "hidden-header trash button sits at bottom-right of card with small gap: " + bottomGap);
+            check(hiddenButtonY <= headerButtonY,
+                    "trash button never jumps down; only moves up with padding: "
+                            + headerButtonY + " -> " + hiddenButtonY);
+            check(hiddenButtonY - cardTop <= 4,
+                    "trash button stays pinned to top edge of root card: dy=" + (hiddenButtonY - cardTop));
             int hiddenRight = absX(trash) + trash.getWidth();
-            check(hiddenRight >= cardTop * 0 + absX(card) + width - 16,
-                    "hidden-header trash button stays right-aligned");
+            check(hiddenRight >= absX(card) + width - 16,
+                    "hidden-header trash button stays pinned to right edge: right=" + hiddenRight);
+            check(trash.getParent() == title.getParent() && trash.getParent() == gridBody.getParent(),
+                    "hidden-header trash button still direct child of root container, not grid body");
             check(card.getPreferredSize().height > 0, "selected card remains measurable at hidden header");
             // Клик по иконке очищает список выбранных цветов
             int beforeSelected = h.controller.viewModel().selectedColors().size();
@@ -4986,12 +4990,15 @@ public final class PresentationSelfTest extends TestSuite {
             java.awt.Rectangle narrowClear = new java.awt.Rectangle(absX(clear), absY(clear),
                     clear.getWidth(), clear.getHeight());
             check(!narrowTitle.intersects(narrowClear), "narrow 330 header title and clear do not overlap");
-            check(narrowClear.y >= narrowTitle.y + narrowTitle.height,
-                    "narrow 330 clear button moves to second row below title");
-            check(narrowClear.x == narrowTitle.x, "narrow 330 clear button aligned left under title");
+            check(narrowClear.x > narrowTitle.x, "narrow 330 clear trash button stays to the right of title");
+            check(Math.abs(narrowClear.y - narrowTitle.y) <= 4,
+                    "narrow 330 clear trash button stays pinned to top same row: "
+                            + narrowTitle.y + " vs " + narrowClear.y);
+            check(title.getWidth() >= title.getPreferredSize().width,
+                    "narrow 330 title fits fully without wrapping: " + title.getWidth()
+                            + " >= " + title.getPreferredSize().width);
             int narrowHeaderHeight = narrowClear.y + narrowClear.height - narrowTitle.y;
-            check(narrowHeaderHeight > wideHeaderHeight, "narrow header is taller: "
-                    + wideHeaderHeight + " -> " + narrowHeaderHeight);
+            eq(wideHeaderHeight, narrowHeaderHeight, "narrow header keeps same single-row height as wide");
             int measured330 = card.preferredHeightForWidth(330);
             check(measured330 > 0, "measured height includes narrow header: " + measured330);
         } finally {
