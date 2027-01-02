@@ -327,6 +327,8 @@ public final class StandSceneRenderer {
         setVec3(compositeProgram, "uBgGlow", scene.bgGlow());
         renderTo(ui == null ? targets.finalFbo : targets.postFbo, w, h);
         if (ui != null) {
+            // Барьер видимости для чтения postTex из UI-прохода (Apple GL без него изредка даёт ±1–6).
+            GL11.glFinish();
             uiControls.render(targets.postTex, targets.finalFbo, w, h, ui);
         } else {
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);

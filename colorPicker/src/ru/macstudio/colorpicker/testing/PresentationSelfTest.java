@@ -3385,6 +3385,12 @@ public final class PresentationSelfTest extends TestSuite {
         check(StandUiControlsRenderer.SHADOW_OFFSET_LOGICAL == 2, "shadow offset logical 2");
         check(StandUiControlsRenderer.SHADOW_BLUR_LOGICAL == 6, "shadow blur logical 6 = margin 8 - 2");
 
+        String sceneSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
+                "colorpicker", "presentation", "render", "StandSceneRenderer.java"), StandardCharsets.UTF_8);
+        int finishAt = sceneSource.indexOf("GL11.glFinish()");
+        int uiRenderAt = sceneSource.indexOf("uiControls.render(");
+        check(finishAt > 0 && uiRenderAt > finishAt,
+                "scene visibility barrier glFinish precedes UI pass sampling postTex (exact copy outside uOuter)");
         String engineSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
                 "colorpicker", "presentation", "render", "StandRenderEngine.java"), StandardCharsets.UTF_8);
         check(engineSource.contains("rotating = false;\n            dirty = true;\n            publishState();"),
