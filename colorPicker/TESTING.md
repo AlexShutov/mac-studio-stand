@@ -41,8 +41,9 @@
 | `ArchitectureGuard` | запреты импортов между слоями, один public top-level класс на файл, отсутствие wildcard-импортов, отсутствие статических сервисов/синглтонов, запрет `System.out`/`System.err` в domain/data/presentation (проверяется текстовое вхождение, включая комментарии) | читает исходники `src`, 0 нарушений |
 | Smoke (вручную/проба) | роль-проба `RoleProbe` (временный `--out`): старт окна по полному контентному размеру без полос прокрутки (включая палитру), минимум = контентный размер, окно только растёт и при перетаскивании угла не уходит ниже минимума (эффективная ширина не меньше базовой); на 1728×1117 пристыкованное окно ~1634×1001 (контент 1634×973) помещается в рабочую область 1079, справа таблицы начинаются сверху (верх карточек ~10 px, пустой полосы нет), шапка — в левой колонке шириной 810 над визуализацией; компактное окно при отстыковке ~828×1079 (контент 828×~1051), шапка сверху на всю ширину окна над таблицами; 5 ролей на экране (глифы/подписи в тултипах и отрисовка), wide 2 колонки × 3 ряда 136×152, слоты 64×44 на x=0/72, y=0/54/108; клик по роли INFINITY и LAPLACIAN выделяет только её, оба пикера/поля HEX-RGB и `main_colors` меняют только эту роль, зеркало `main_color` = BACKLIGHT не трогается; 19 вторичных цветов → vertical 64×260, sequence ширина 1099 против 1027, окно автоматически подрастает (карточка 322), пикеры hex 300×204, rect 166/SV 150; очистка → wide 136×152 и возврат минимума к стартовой контентной высоте; сужение до контентного минимума с 9 вторичными (10 слотов) → vertical (main 64, sequence 709), расширение → wide; палитра в правой колонке во всю ширину (11×3, высота ~187–188 px, без скроллбара; узкая база 236 px — 3 колонки, 8 рядов), зазоры таблиц 4 px, пустой слот pending-split/коммит с немедленным сохранением, ICE-выделение, назначение окон 1–44 (4×11 плиток), `preview.png` через `PrintWindow` на примере (5 ролей + wide); границы главного окна и отдельного окна визуализации восстанавливаются после перезапуска (Preferences) | после сборки |
 
-Актуальное число проверок — **157** (24 `DomainSelfTest`, 17 `DataSelfTest`, 110 `PresentationSelfTest`,
-6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (157/157 tests)`; см. раздел 15 о порядке деградации при
+Актуальное число проверок — **158** (24 `DomainSelfTest`, 17 `DataSelfTest`, 111 `PresentationSelfTest`,
+6 `ArchitectureGuard`), итог `SELF-TEST RESULT: PASS (158/158 tests)`; см. раздел 19 о настоящем headless `--test`,
+раздел 15 о порядке деградации при
 ресайзе по ширине, раздел 10 о выделении,
 крупном плане и Alt+Tab, разделы 11–12 об иконках/схеме, раздел 13 о вертикальном сжатии этапа B,
 раздел 14 о декомпозиции окна этапов C/D (75 после T3; +1 проверка тем в
@@ -869,3 +870,27 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
   `Color check: 48/48 OK`, `White clip check: OK (0 clipped pixels)`; `--stand-poster ... --ui-controls H`
   (800×840) и `V` (800×760) с `--no-bloom` создают PNG, сравнение с базой без UI вне `uOuter` (python3/PIL):
   outside diff 0 (max diff 0), внутри панели пиксели отличаются.
+
+
+## 19. Настоящий headless для `--test` без окон карточек (02.01.2027, 158/158)
+
+- **Причина (BUG-MAC-UI-13).** Режим `--test` печатал «headless, no GUI», но не выставлял
+  `java.awt.headless=true`; `PresentationSelfTest` создаёт настоящие `CardWindowsHost`/`CardWindowHost`
+  с `owner=null` и вызывал `setOpen(true)`/`toggle...`, из-за чего `CardWindowHost.ensureWindow()` создавал
+  немодальный `JDialog`, центрировал по экрану и делал `setVisible(true)` — на macOS поверх IDE и
+  полноэкранного видео вспыхивали окна «Цвет», «Палитра проекта», «Назначение цветов окнам 1–44»
+  (тайминги видео — `docs/BUGS.md`, BUG-MAC-UI-13).
+- **Фикс.** `ColorPickerApp.main` разбирает `CliOptions` первым и в тестовом режиме вызывает
+  `SelfTest.enableHeadlessMode()` (`java.awt.headless=true`, `apple.awt.UIElement=true`) до любых
+  apple-свойств/иконки/сервисов и пропускает `prepareMacDockIcon`; `SelfTest.run()` и ветка `--test`
+  в `CliRunner.run()` выставляют те же свойства до первого AWT/Swing-вызова. В остальных режимах поведение
+  прежнее; `CardWindowHost.ensureWindow()` в headless возвращает `null` при `windowInitialized=true`.
+- **Тесты.** Расширены `testCardWindowHost` и `testCardWindowsHostExtraction`: `GraphicsEnvironment.isHeadless()`
+  истинно, после первого `setOpen(true)` `isWindowInitialized()` истинно, события open/close работают,
+  `Window.getWindows().length==0` после каждого открытия/закрытия; добавлен `testHeadlessModeNoWindows` в конце
+  `PresentationSelfTest` — ноль окон после всех предшествующих тестов и при одновременно открытых трёх окнах
+  карточек, `Window.getWindows()` пуст после закрытия/dispose.
+- **Проверки.** `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (158/158 tests)`
+  (24 Domain, 17 Data, 111 Presentation, 6 ArchitectureGuard), код 0; `--stand-poster` WB →
+  `Color check: 48/48 OK`, `White clip check: OK`. Ручной пункт macOS — `tools/mac_check.md` раздел
+  «Режим --test без всплывающих окон карточек».

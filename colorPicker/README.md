@@ -49,7 +49,7 @@
   `sh mac/build-app.sh` (JDK 21 LTS arm64) →
   `mac/dist/Mac Studio Color Picker.app`; подробности — в `BUILD.md`.
 - **Аргументы CLI:**
-  - `--test` (или `--selftest`) — автономные проверки логики без GUI (см. раздел 6);
+  - `--test` (или `--selftest`) — автономные проверки логики без GUI в настоящем headless (`ColorPickerApp`/`SelfTest` выставляют `java.awt.headless=true` и `apple.awt.UIElement=true` до инициализации AWT; окна карточек не создаются, процесс не появляется в Dock — см. раздел 6 и раздел 13);
   - `--theme <id>` или `--theme=<id>` — выбрать встроенную тему UI + 3D (`wildberries` по умолчанию, `dark` — прежняя схема 1:1; id из `assets/themes/catalog.txt`). Успешный выбор сохраняется в Preferences (`macstudio/colorpicker/theme`, ключ `themeId`) и запоминается при следующем запуске без флага; неизвестный id/битая тема → предупреждение и откат на `wildberries`/fallback без изменения сохранённого выбора; пустой или пропущенный id — ошибка CLI. Постеры берут тему из `--theme` или `wildberries` независимо от Preferences;
   - `--example` — записать пример `colors.example.json` (фабричная схема по умолчанию: 5 ролей и цикл выбранных цветов, совпадает с иконкой и `assets/default_scheme.json`) в текущую папку;
   - `--out <файл.json | папка>` — переопределить путь сохранения/загрузки;
@@ -1616,3 +1616,21 @@ FlatLaf: объявление переменных `@bgDeep = #0F0618`, ссыл
 `Color check: 48/48 OK`, `White clip check: OK (0 clipped pixels)`; `--ui-controls H` (800×840) и
 `--ui-controls V` (800×760) с `--no-bloom` создают PNG, вне `uOuter` совпадают с базой без панели
 (max diff 0). Тесты с кастомными метриками доказывают, что размеры/стиль меняются без правки кода.
+
+
+---
+
+## 13. Режим `--test` — настоящий headless без окон карточек (02.01.2027)
+
+`java -jar color-picker.jar --test` (`--selftest`) больше не зависит от экрана и не создаёт нативных окон
+Swing/AWT: `ColorPickerApp.main` разбирает `CliOptions` первым и при `options.test()` вызывает
+`SelfTest.enableHeadlessMode()` — свойства `java.awt.headless=true` и `apple.awt.UIElement=true`
+выставляются до первой инициализации AWT/Swing; в тестовом режиме пропускаются apple-свойства окна и
+подготовка Dock-иконки (`prepareMacDockIcon`), чтобы Java-процесс не появлялся в Dock/Space. Ту же защиту
+дублируют `SelfTest.run()` и ветка `--test` в `CliRunner.run()` (для прямого вызова SelfTest/через CliRunner).
+`CardWindowHost` в headless возвращает `null` из `ensureWindow()` при `windowInitialized=true`, поэтому
+`setOpen(true)`/`toggle` обновляют состояние и события без создания `JDialog`; в GUI ленивое создание окон
+сохранено (`BUG-MAC-UI-08`). Остальные режимы (`GUI`, `--stand-poster`, `--spacemouse-probe`, `--example`,
+`--help`) не изменились. Причина и видео-свидетельство — `docs/BUGS.md` (BUG-MAC-UI-13), тесты — `TESTING.md`
+раздел 19. Проверки: `./build.sh` → Built; `./run_colorPicker.sh --test` →
+`SELF-TEST RESULT: PASS (158/158 tests)`, код 0; `Window.getWindows().length==0` в тестах и после прогона.
