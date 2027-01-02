@@ -759,3 +759,17 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
   `testCompactSpacing` (видимость `TrashButton`). `SelectedColorsCard` использует MigLayout-констрейнты
   с абсолютной позицией кнопки и Swing Timer-анимацию съезда вниз (180 мс, ease-out cubic).
 - `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
+
+## Уточнение 02.01.2027: плоская иерархия, мусорка справа сверху без съезда вниз (150/150)
+
+Ветка `agent/2027-01-02-selected-button-pinned-corner` от `main`.
+- `testSelectedClearButtonTrashPinnedTopRight`: заголовок, тело-грид и кнопка — прямые дети одной
+  корневой MigLayout-панели (`trash.getParent() == title.getParent() == gridBody.getParent()`); кнопка
+  28×28 без текста, tooltip/accessible name «Очистить список», фон полупрозрачный, иконка плотнее фона,
+  клик очищает выбранные цвета; при вертикальных ступенях 0→5 кнопка остаётся видимой, на уровне 5
+  заголовок скрыт, кнопка не уезжает вниз (`hiddenButtonY <= headerButtonY`, до верха карточки ≤4 px)
+  и прижата вправо; reset восстанавливает шапку и кнопку.
+- `testSelectedColorsHeaderLayout`: на узкой ширине 330 кнопка остаётся справа сверху в той же строке,
+  заголовок целиком помещается, высота шапки равна широкой (второй строки больше нет). Анимация
+  съезда вниз и константы `BUTTON_SLIDE_*`/`NARROW_TITLE_GAP` удалены.
+- `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
