@@ -14,7 +14,6 @@ import java.awt.event.WindowEvent;
 
 import javax.swing.JDialog;
 import javax.swing.JPanel;
-import javax.swing.OverlayLayout;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
@@ -43,7 +42,6 @@ public final class StandDockHost extends JPanel {
     private final ColorPickerController controller;
     private final StandRenderPanel panel;
     private final StandControlsBar controls;
-    private final JPanel view = new JPanel();
     private final JDialog window;
     private final DockStateRepository repository;
     private final Frame owner;
@@ -92,17 +90,7 @@ public final class StandDockHost extends JPanel {
             return;
         }
         controls = new StandControlsBar(panel, this::toggleDock);
-        view.setLayout(new OverlayLayout(view));
-        view.setOpaque(false);
-        panel.setAlignmentX(0.5f);
-        panel.setAlignmentY(1.0f);
-        panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        controls.setAlignmentX(0.5f);
-        controls.setAlignmentY(1.0f);
-        controls.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
-        view.add(controls);
-        view.add(panel);
-        add(view, BorderLayout.CENTER);
+        add(panel, BorderLayout.CENTER);
         window = new JDialog(owner, "Mac Studio · Визуализация", false);
         window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         window.setMinimumSize(new Dimension(StandRenderPanel.MIN_WIDTH, StandRenderPanel.MIN_HEIGHT));
@@ -129,12 +117,9 @@ public final class StandDockHost extends JPanel {
         }
     }
 
-    /** Явное применение темы к 3D-панели (и панели кнопок) после смены темы приложения. */
+    /** Явное применение темы к 3D-панели и GL-панели кнопок после смены темы приложения. */
     public void applyTheme(SceneTheme theme) {
         panel.applyTheme(theme);
-        if (controls != null) {
-            controls.applyTheme();
-        }
         repaint();
     }
 
@@ -298,9 +283,9 @@ public final class StandDockHost extends JPanel {
             return;
         }
         DockState saved = repository.load().orElse(null);
-        remove(view);
-        window.add(view, BorderLayout.CENTER);
-        view.setVisible(true);
+        remove(panel);
+        window.add(panel, BorderLayout.CENTER);
+        panel.setVisible(true);
         window.setSize(saved == null ? 960 : Math.max(StandRenderPanel.MIN_WIDTH, saved.width()),
                 saved == null ? 640 : Math.max(StandRenderPanel.MIN_HEIGHT, saved.height()));
         Rectangle screen = screenBoundsOf(owner);
@@ -320,9 +305,9 @@ public final class StandDockHost extends JPanel {
             return;
         }
         window.setVisible(false);
-        window.remove(view);
+        window.remove(panel);
         docked = true;
-        add(view, BorderLayout.CENTER);
+        add(panel, BorderLayout.CENTER);
         controls.setDocked(true);
         panel.setActive(true);
         persist();
