@@ -60,6 +60,7 @@ public final class CliRunner {
             return 0;
         }
         if (options.test()) {
+            SelfTest.enableHeadlessMode();
             return SelfTest.run();
         }
         if (options.example()) {

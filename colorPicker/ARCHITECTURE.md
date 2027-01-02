@@ -439,6 +439,12 @@ SwingUtilities.invokeLater(() -> {
   в `CliRunner`/`StandPosterRunner` и `ColorPickerFrame` → `StandDockHost` → панели/движок/рендерер.
 - CLI-режимы (`--test`, `--example`, `--help`) обрабатываются в `app.CliRunner` до создания
   Swing-окна; `--example` использует те же доменные сервисы/репозиторий, а не отдельную логику.
+- Режим `--test` — настоящий headless: `ColorPickerApp.main` разбирает `CliOptions` первым и при
+  `options.test()` вызывает `SelfTest.enableHeadlessMode()` (`java.awt.headless=true`,
+  `apple.awt.UIElement=true`) до любых apple-свойств/иконки/сервисов; в тестовом режиме пропускаются
+  `apple.eawt.quitStrategy`, `apple.awt.application.name` и `prepareMacDockIcon`. Ту же защиту
+  выставляют `SelfTest.run()` и ветка `--test` в `CliRunner.run()`; `CardWindowHost.ensureWindow()`
+  в headless возвращает `null` при `windowInitialized=true` (в GUI окно создаётся лениво, BUG-MAC-UI-08).
 - Назначение окон 1–44 видимо: карточка `AssignmentCard` строится и обновляется из view-model
   в компоновке окна (`SHOW_ASSIGNMENT=true` в `ColorPickerFrame`).
 - Выбранный слот — это цель правки пикеров/полей: `NONE`/`MAIN(role)` → цвет активной основной
@@ -1072,3 +1078,19 @@ NORTH с удалением из старого родителя (`buildDockedTr
   Итог: `./build.sh` → Built; `--test` → `SELF-TEST RESULT: PASS (157/157 tests)` (24 Domain, 17 Data,
   110 Presentation, 6 ArchitectureGuard); постеры WB/dark → `Color check: 48/48 OK`, `White clip check: OK`;
   `--ui-controls H|V` с `--no-bloom` — PNG создаются, вне `uOuter` max diff 0.
+
+
+## 16. Настоящий headless для `--test` (02.01.2027)
+
+- **Проблема (BUG-MAC-UI-13).** Тесты `--test` не выставляли `java.awt.headless=true`; `CardWindowHost`
+  при первом открытии создавал немодальный `JDialog(owner=null, ...)`, центрировал и показывал его —
+  на macOS поверх IDE/полноэкранного видео на доли секунды вспыхивали окна карточек.
+- **Решение.** Ранний `SelfTest.enableHeadlessMode()` в `ColorPickerApp.main` (после чистого
+  `CliOptions.parse` до свойств/иконки/сервисов), в `SelfTest.run()` и в ветке `--test` `CliRunner.run()`;
+  в тестовом режиме пропуск apple-свойств окна и Dock-иконки; в остальных режимах поведение прежнее.
+  `CardWindowHost.ensureWindow()` в headless возвращает `null`, но сохраняет `windowInitialized=true`.
+- **Проверки.** `PresentationSelfTest.testCardWindowHost`/`testCardWindowsHostExtraction` проверяют
+  `GraphicsEnvironment.isHeadless()==true`, инициализацию хоста и `Window.getWindows().length==0`;
+  `testHeadlessModeNoWindows` — ноль окон после всех тестов и при открытии трёх окон карточек.
+  Итог: `./build.sh` → Built; `--test` → `SELF-TEST RESULT: PASS (158/158 tests)` (24 Domain, 17 Data,
+  111 Presentation, 6 ArchitectureGuard), код 0; постер WB — `Color check: 48/48 OK`.

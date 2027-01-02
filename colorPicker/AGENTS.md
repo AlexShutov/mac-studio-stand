@@ -281,7 +281,7 @@ Adapter, Observer, Facade, Mediator/оркестратор и т. п.): пост
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 157 проверок: 24 доменных, 17 данных, 110 presentation, 6 ArchitectureGuard — включая проверки GL-панели кнопок `testStandControlsLayoutState`, `testStandUiCommandsAndStyle`, `testStandUiShaderContract`, `testStandControlsInput`, `testStandControlsDockHostFlat`, новые `testStandControlsMetricsResource` (ресурс из classpath равен `StandControlsMetrics.defaults()`, валидация, ошибки отсутствующего/битого/нечислового/вне диапазона/битого ARGB), `testStandControlsCustomMetrics` (кастомные метрики меняют геометрию/пороги/размеры панели/ARGB стиля и доходят до конструкторов bar/host/engine/рендера/раннеров), `testStandControlsNoMagicNumbers` (новые классы и формулы `UI_CONTROLS_FS` без числовых литералов вне именованных констант), `HighlightState`/
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 158 проверок: 24 доменных, 17 данных, 111 presentation, 6 ArchitectureGuard — включая проверки настоящего headless в `--test` (`testHeadlessModeNoWindows`, `Window.getWindows().length==0` в тестах окон карточек) и проверки GL-панели кнопок `testStandControlsLayoutState`, `testStandUiCommandsAndStyle`, `testStandUiShaderContract`, `testStandControlsInput`, `testStandControlsDockHostFlat`, новые `testStandControlsMetricsResource` (ресурс из classpath равен `StandControlsMetrics.defaults()`, валидация, ошибки отсутствующего/битого/нечислового/вне диапазона/битого ARGB), `testStandControlsCustomMetrics` (кастомные метрики меняют геометрию/пороги/размеры панели/ARGB стиля и доходят до конструкторов bar/host/engine/рендера/раннеров), `testStandControlsNoMagicNumbers` (новые классы и формулы `UI_CONTROLS_FS` без числовых литералов вне именованных констант), `HighlightState`/
   `HighlightPolicy`/`PaletteHighlightPolicy`/`AssignmentHighlightPolicy`/`HighlightService`
   (`testHighlightPolicies`: валидация, `merge`, палитра/назначение, цепочка сервиса) и старт `MAIN(BACKLIGHT)`
   в `testServices`, `SpaceMouseSample`
@@ -300,7 +300,7 @@ Adapter, Observer, Facade, Mediator/оркестратор и т. п.): пост
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
   выбор запомненного экрана главного окна, крупный план 3D `StandCamera.fillDistance` (габарит + кольцо свечения r=200 мм + дуга полутени r=280 мм ±36°, поля 4%/8% снизу, диск r=360 мм уже не вписывается, изотропия, кадры 490×466/792×847/490×900/1200×466 и HiDPI×2, постеры сохраняют аспектную подгонку), выделение палитры/назначения из VM (`testControllerInitial` со стартом `MAIN(BACKLIGHT)`, `testAssignmentWindowSelection` — рамки по цвету редактируемого, `testPaletteHighlight` — ICE 2 px + кант свотча, `testDialogCardSync` — выделение в окнах карточек, `testControllerFields` — no-op HSV), нативная подписка `WindowsResizeGuard` subclass-based на `WM_GETMINMAXINFO` (`SetWindowSubclass`/`DefSubclassProc`/`RemoveWindowSubclass`, сначала штатный обработчик → `ptMinTrackSize = ceil(logical × DPI/96)`, kill-switch `-Dcolorpicker.resizeGuard=false`) и минимум панели отдельного окна 490×466 (внешнее окно по декорациям), столбец кнопок fallback при ширине кнопки <116 px (порог 388/387 таблиц для 3 кнопок), многоразмерный Windows ICO из AppIconFactory и jpackage app-image,
-  6 ArchitectureGuard; актуально PASS 157/157 — добавлены проверки GL-панели кнопок (`testStandControlsLayoutState`, `testStandUiCommandsAndStyle`, `testStandUiShaderContract`, `testStandControlsInput`, `testStandControlsDockHostFlat`; заменён `testStandControlsBarFitsMinimumView`) и три проверки порядка деградации при ресайзе (`testResizeWidthOrderRegression`: правая колонка поглощает ширину до таблиц 330 при неподвижной вьюшке 792, левая/вьюшка сжимаются только ниже 1172, порог/масштаб модели неизменны до 1172 и падают ниже; `testResizeVerticalOrderCombined`: right height-fallback раньше сворачивания шапки и масштаба модели, свип вверх без осцилляции; `testResizeOrderEventFlowOrchestrator`: на resize правая колонка деградирует синхронно до раскладки, вьюшка не меняется до 1172, обратный рост без осцилляции), а также проверки вертикального сжатия/оркестратора/карточек этапа B и этапа C/D: `testCardWindowsHostExtraction` (три окна, toggle/closeRequested/closeUnavailable/sync/dispose/без назначения), `testWindowBoundsControllerStartupAndDockPlans` (старт saved/default, dock/compact-планы, минимум), `testWindowBoundsHostLifecycle` (экран, смена экрана, saveNow/debounce 350 мс/stopDebounce, запомненные dock-границы), `testWindowBoundsHostHiDpiScreenBounds` (логические границы без двойного масштаба) и `testWindowLayoutOrchestratorFrameDispatch` (FULL/NO_DETAILS/HEX_ONLY по resize, закрытие окон карточек/active кнопок, минимум, рост окна)). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  6 ArchitectureGuard; актуально PASS 158/158 — добавлены проверки настоящего headless в `--test` (`testHeadlessModeNoWindows`, ноль окон `Window.getWindows()` в тестах `CardWindowHost`/`CardWindowsHost`) и проверки GL-панели кнопок (`testStandControlsLayoutState`, `testStandUiCommandsAndStyle`, `testStandUiShaderContract`, `testStandControlsInput`, `testStandControlsDockHostFlat`; заменён `testStandControlsBarFitsMinimumView`) и три проверки порядка деградации при ресайзе (`testResizeWidthOrderRegression`: правая колонка поглощает ширину до таблиц 330 при неподвижной вьюшке 792, левая/вьюшка сжимаются только ниже 1172, порог/масштаб модели неизменны до 1172 и падают ниже; `testResizeVerticalOrderCombined`: right height-fallback раньше сворачивания шапки и масштаба модели, свип вверх без осцилляции; `testResizeOrderEventFlowOrchestrator`: на resize правая колонка деградирует синхронно до раскладки, вьюшка не меняется до 1172, обратный рост без осцилляции), а также проверки вертикального сжатия/оркестратора/карточек этапа B и этапа C/D: `testCardWindowsHostExtraction` (три окна, toggle/closeRequested/closeUnavailable/sync/dispose/без назначения), `testWindowBoundsControllerStartupAndDockPlans` (старт saved/default, dock/compact-планы, минимум), `testWindowBoundsHostLifecycle` (экран, смена экрана, saveNow/debounce 350 мс/stopDebounce, запомненные dock-границы), `testWindowBoundsHostHiDpiScreenBounds` (логические границы без двойного масштаба) и `testWindowLayoutOrchestratorFrameDispatch` (FULL/NO_DETAILS/HEX_ONLY по resize, закрытие окон карточек/active кнопок, минимум, рост окна)). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -1275,3 +1275,31 @@ ARGB ресурс); `PresentationSelfTest.testStandControlsCustomMetrics` (ка�
 Ветка `agent/2027-01-02-controls-resources-constants`; изменения в отдельном субагенте без Mac Studio и
 пользовательского `colors.json`.
 
+
+
+## 27. Задача 02.01.2027: настоящий headless для `--test` без всплывающих окон карточек (BUG-MAC-UI-13)
+
+Видео пользователя `/Users/alex/Desktop/Запись экрана 2027-01-02 в 06.24.57.mov` (77,8 с): во время прогонов
+`./run_colorPicker.sh --test` поверх IDE и полноэкранного видео в Chrome на доли секунды вспыхивали настоящие
+окна карточек с активацией и переключением полноэкранного приложения (тайминги и состав окон — `docs/BUGS.md`,
+BUG-MAC-UI-13). Причина: режим `--test` заявлял «headless, no GUI», но не выставлял `java.awt.headless=true`,
+а тесты открывали `CardWindowHost` JDialog с `owner=null` и `setVisible(true)`.
+
+- **Фикс:** `ColorPickerApp.main` разбирает `CliOptions` первым и при `options.test()` вызывает
+  `SelfTest.enableHeadlessMode()` (`java.awt.headless=true`, `apple.awt.UIElement=true`) до любых
+  apple-свойств/иконки/сервисов; в тестовом режиме пропущены `apple.eawt.quitStrategy`,
+  `apple.awt.application.name` и `prepareMacDockIcon`; `SelfTest.run()` и ветка `--test` в `CliRunner.run()`
+  дополнительно выставляют те же свойства до первого AWT/Swing-вызова. В остальных режимах (`GUI`,
+  `--stand-poster`, `--spacemouse-probe`, `--example`, `--help`) поведение не изменено; `CardWindowHost`
+  в headless возвращает `null` из `ensureWindow()` при `windowInitialized=true` (ленивое создание окон в GUI
+  и `BUG-MAC-UI-08` сохранены), в обычном режиме JDialog создаётся и показывается как раньше.
+- **Тесты:** расширены `testCardWindowHost` и `testCardWindowsHostExtraction`
+  (`GraphicsEnvironment.isHeadless()==true`, `isWindowInitialized()==true` после первого открытия, события
+  open/close, `Window.getWindows().length==0` на всех открытиях/закрытиях), добавлен `testHeadlessModeNoWindows`
+  в конце `PresentationSelfTest` (ноль окон после всех предшествующих тестов и при одновременно открытых трёх
+  окнах карточек). Итог: `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS
+  (158/158 tests)` (24 Domain, 17 Data, 111 Presentation, 6 ArchitectureGuard), код 0; `--stand-poster` WB →
+  `Color check: 48/48 OK`, `White clip check: OK`.
+- **Документы:** `TESTING.md` раздел 19, `docs/BUGS.md` (BUG-MAC-UI-13), `README.md` раздел 13,
+  `ARCHITECTURE.md` раздел 16, `tools/mac_check.md` («Режим --test без всплывающих окон карточек»), корневые
+  `AGENTS.md`/`ПАМЯТЬ_СЕССИИ.md`. Ветка `agent/2027-01-02-test-headless-no-card-windows`.

@@ -33,6 +33,7 @@ import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.presentation.view.AppIconFactory;
 import ru.macstudio.colorpicker.presentation.view.ColorPickerFrame;
+import ru.macstudio.colorpicker.testing.SelfTest;
 
 /**
  * Тонкий composition root: разбор CLI, ручная сборка зависимостей слоёв
@@ -45,21 +46,27 @@ public final class ColorPickerApp {
     }
 
     public static void main(String[] args) {
-        // macOS: Cmd+Q/выход из Dock проходят через WINDOW_CLOSING (как красная кнопка), а не System.exit
-        // напрямую; имя в строке меню. Оба свойства читаются при инициализации AWT — только до него.
-        System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
-        System.setProperty("apple.awt.application.name", "Mac Studio Color Picker");
-        if (isMacOs()) {
-            String dockIcon = prepareMacDockIcon();
-            if (dockIcon != null) {
-                System.setProperty("apple.awt.application.icon", dockIcon);
+        // Разбор аргументов чистый (без AWT), поэтому делаем его до любых свойств/иконки/сервисов:
+        // в режиме --test headless и UIElement должны быть выставлены до первой инициализации AWT/Swing.
+        CliOptions options = CliOptions.parse(args);
+        if (options.test()) {
+            SelfTest.enableHeadlessMode();
+        } else {
+            // macOS: Cmd+Q/выход из Dock проходят через WINDOW_CLOSING (как красная кнопка), а не System.exit
+            // напрямую; имя в строке меню. Оба свойства читаются при инициализации AWT — только до него.
+            System.setProperty("apple.eawt.quitStrategy", "CLOSE_ALL_WINDOWS");
+            System.setProperty("apple.awt.application.name", "Mac Studio Color Picker");
+            if (isMacOs()) {
+                String dockIcon = prepareMacDockIcon();
+                if (dockIcon != null) {
+                    System.setProperty("apple.awt.application.icon", dockIcon);
+                }
             }
         }
         PaletteService paletteService = new PaletteService(new BuiltInPaletteSource(),
                 new JsonDefaultColorSchemeSource());
         ThemeController themeController = new ThemeController(new PropertiesThemeSource(),
                 new PreferencesThemeRepository());
-        CliOptions options = CliOptions.parse(args);
         StandControlsMetrics controlsMetrics = loadStandControlsMetrics();
         Integer cliExit = new CliRunner(paletteService, themeController, controlsMetrics)
                 .run(options, System.out, System.err);
