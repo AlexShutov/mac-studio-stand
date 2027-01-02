@@ -1127,3 +1127,15 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   строке, заголовок целиком помещается, высота шапки равна широкой. Итог: `./build.sh` → Built;
   `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`. Документы: `TESTING.md`,
   `docs/BUGS.md` (`BUG-MAC-UI-11`).
+
+## 24. Доработка 02.01.2027: равные малые отступы кнопки-мусорки справа и сверху
+
+Ветка `agent/2027-01-02-trash-button-corner-padding` от `main`; пользователь указал, что справа
+отступ у кнопки большой (14 px), а сверху почти нет, и попросил равные небольшие отступы примерно
+вдвое меньше правого. В `SelectedColorsCard` введена константа `BUTTON_CORNER_PADDING = SIDE_PADDING / 2`
+(7 px): `buttonConstraint()` ставит кнопку в `pos (container.x2-BUTTON_CORNER_PADDING-buttonW)
+BUTTON_CORNER_PADDING`, то есть одинаковые 7 px сверху и справа независимо от вертикальной ступени и
+compact-отступов карточки. Тест `testSelectedClearButtonTrashPinnedTopRight` проверяет равенство
+top/right padding (±1 px), диапазон 5..8 px и неизменность `hiddenButtonY == headerButtonY`.
+Итог: `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
+Документы: `TESTING.md`, `docs/BUGS.md` (`BUG-MAC-UI-12`).
