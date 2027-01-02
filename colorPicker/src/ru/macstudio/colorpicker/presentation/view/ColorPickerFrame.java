@@ -249,7 +249,6 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView, W
             standDockHost.update(vm);
         }
         cardWindowsHost.sync(vm);
-        statusBar.showCycle(vm.fallbackCycle(), vm.cycleLength());
         layoutOrchestrator.onContentRendered();
     }
 

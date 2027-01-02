@@ -2734,7 +2734,7 @@ public final class PresentationSelfTest extends TestSuite {
         check(hLayout != null && hLayout.orientation() == Orientation.HORIZONTAL, "viewResized 800x840 gives H layout");
         eq(1, countCommands(commands, StandCommand.SetUiControlsLayout.class), "layout command sent once");
         StandCommand.SetUiControlsLayout sentLayout = lastCommand(commands, StandCommand.SetUiControlsLayout.class);
-        eq(291, sentLayout.layout().capsuleX(), "layout sent to engine matches policy H x");
+        eq(317, sentLayout.layout().capsuleX(), "layout sent to engine matches policy H x");
 
         int before = commands.size();
         bar.viewResized(800, 840);
@@ -2743,7 +2743,7 @@ public final class PresentationSelfTest extends TestSuite {
         Layout vLayout = bar.layout();
         eq(Orientation.VERTICAL, vLayout.orientation(), "viewResized 490x466 switches to V");
         eq(2, countCommands(commands, StandCommand.SetUiControlsLayout.class), "second layout command on orientation change");
-        eq(426, lastCommand(commands, StandCommand.SetUiControlsLayout.class).layout().capsuleX(),
+        eq(441, lastCommand(commands, StandCommand.SetUiControlsLayout.class).layout().capsuleX(),
                 "layout sent to engine matches policy V x");
 
         bar.viewResized(800, 840);
@@ -2868,8 +2868,8 @@ public final class PresentationSelfTest extends TestSuite {
         commands.clear();
         dispatchPress(panel, bar.layout().buttonX()[0], bar.layout().buttonY()[0]);
         commands.clear();
-        bar.viewResized(800, 700);
-        eq(Orientation.VERTICAL, bar.layout().orientation(), "height 700 from V stays V");
+        bar.viewResized(800, 570);
+        eq(Orientation.VERTICAL, bar.layout().orientation(), "height 570 from V stays V");
         StandCommand.SetUiPointer afterPressResize = lastCommand(commands, StandCommand.SetUiPointer.class);
         check(afterPressResize != null && afterPressResize.pressed() == -1,
                 "viewResized resets pressed while pointer was down");
@@ -3114,83 +3114,83 @@ public final class PresentationSelfTest extends TestSuite {
         eq(2, StandControlsLayoutState.BUTTON_RIGHT, "right button index 2");
         eq(3, StandControlsLayoutState.BUTTON_DOCK, "dock button index 3");
         eq(-1, StandControlsLayoutState.NO_BUTTON, "no button sentinel -1");
-        eq(44, defaults.buttonDiameter(), "button diameter 44");
-        eq(22, defaults.buttonRadius(), "button radius 22");
-        eq(10, defaults.buttonGap(), "button gap 10");
-        eq(6, defaults.panelPadding(), "panel padding 6");
-        eq(8, defaults.shadowMargin(), "shadow margin 8");
-        eq(8, defaults.edgeMargin(), "edge margin 8");
-        eq(8, defaults.modelOverlapAllowance(), "overlap allowance 8");
-        eq(4, defaults.hysteresisGap(), "hysteresis gap 4");
+        eq(33, defaults.buttonDiameter(), "button diameter 33 (0.75 of 44)");
+        eq(16, defaults.buttonRadius(), "button radius 16");
+        eq(8, defaults.buttonGap(), "button gap 8");
+        eq(5, defaults.panelPadding(), "panel padding 5");
+        eq(6, defaults.shadowMargin(), "shadow margin 6");
+        eq(6, defaults.edgeMargin(), "edge margin 6");
+        eq(6, defaults.modelOverlapAllowance(), "overlap allowance 6");
+        eq(3, defaults.hysteresisGap(), "hysteresis gap 3");
         StandControlsLayoutState state = new StandControlsLayoutState(defaults);
 
         Layout h840 = state.layoutFor(Orientation.HORIZONTAL, 800, 840);
         eq(Orientation.HORIZONTAL, h840.orientation(), "forced H orientation");
-        eq(291, h840.capsuleX(), "H 800x840 capsule x=(800-218)/2=291");
-        eq(776, h840.capsuleY(), "H 800x840 capsule y=840-8-56=776");
-        eq(218, h840.capsuleWidth(), "H capsule width 218");
-        eq(56, h840.capsuleHeight(), "H capsule height 56");
-        eq(22, h840.buttonRadius(), "H layout stores button radius 22");
-        eq(8, h840.shadowMargin(), "H layout stores shadow margin 8");
-        eq(319, h840.buttonX()[0], "H button 0 x 319");
-        eq(373, h840.buttonX()[1], "H button 1 x 373");
-        eq(427, h840.buttonX()[2], "H button 2 x 427");
-        eq(481, h840.buttonX()[3], "H button 3 x 481");
+        eq(317, h840.capsuleX(), "H 800x840 capsule x=(800-166)/2=317");
+        eq(791, h840.capsuleY(), "H 800x840 capsule y=840-6-43=791");
+        eq(166, h840.capsuleWidth(), "H capsule width 166");
+        eq(43, h840.capsuleHeight(), "H capsule height 43");
+        eq(16, h840.buttonRadius(), "H layout stores button radius 16");
+        eq(6, h840.shadowMargin(), "H layout stores shadow margin 6");
+        eq(338, h840.buttonX()[0], "H button 0 x 338");
+        eq(379, h840.buttonX()[1], "H button 1 x 379");
+        eq(420, h840.buttonX()[2], "H button 2 x 420");
+        eq(461, h840.buttonX()[3], "H button 3 x 461");
         for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
-            eq(804, h840.buttonY()[i], "H button y 804 at index " + i);
+            eq(812, h840.buttonY()[i], "H button y 812 at index " + i);
         }
-        eq(283, h840.outerX(), "outer x = capsule - 8");
-        eq(768, h840.outerY(), "outer y = capsule - 8");
-        eq(234, h840.outerWidth(), "outer width = capsule + 16");
-        eq(72, h840.outerHeight(), "outer height = capsule + 16");
+        eq(311, h840.outerX(), "outer x = capsule - 6");
+        eq(785, h840.outerY(), "outer y = capsule - 6");
+        eq(178, h840.outerWidth(), "outer width = capsule + 12");
+        eq(55, h840.outerHeight(), "outer height = capsule + 12");
 
         Layout h760 = state.layoutFor(Orientation.HORIZONTAL, 800, 760);
-        eq(291, h760.capsuleX(), "H 800x760 capsule x 291");
-        eq(696, h760.capsuleY(), "H 800x760 capsule y=760-64=696");
-        eq(319, h760.buttonX()[0], "H 800x760 button 0 x 319");
-        eq(481, h760.buttonX()[3], "H 800x760 button 3 x 481");
+        eq(317, h760.capsuleX(), "H 800x760 capsule x 317");
+        eq(711, h760.capsuleY(), "H 800x760 capsule y=760-49=711");
+        eq(338, h760.buttonX()[0], "H 800x760 button 0 x 338");
+        eq(461, h760.buttonX()[3], "H 800x760 button 3 x 461");
         for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
-            eq(724, h760.buttonY()[i], "H 800x760 button y 724 at index " + i);
+            eq(732, h760.buttonY()[i], "H 800x760 button y 732 at index " + i);
         }
 
         Layout v760 = state.layoutFor(Orientation.VERTICAL, 800, 760);
         eq(Orientation.VERTICAL, v760.orientation(), "forced V orientation");
-        eq(736, v760.capsuleX(), "V 800x760 capsule x=800-8-56=736");
-        eq(271, v760.capsuleY(), "V 800x760 capsule y=(760-218)/2=271");
-        eq(56, v760.capsuleWidth(), "V capsule width 56");
-        eq(218, v760.capsuleHeight(), "V capsule height 218");
+        eq(751, v760.capsuleX(), "V 800x760 capsule x=800-6-43=751");
+        eq(297, v760.capsuleY(), "V 800x760 capsule y=(760-166)/2=297");
+        eq(43, v760.capsuleWidth(), "V capsule width 43");
+        eq(166, v760.capsuleHeight(), "V capsule height 166");
         for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
-            eq(764, v760.buttonX()[i], "V button x 764 at index " + i);
+            eq(772, v760.buttonX()[i], "V button x 772 at index " + i);
         }
-        eq(299, v760.buttonY()[0], "V button 0 y 299");
-        eq(353, v760.buttonY()[1], "V button 1 y 353");
-        eq(407, v760.buttonY()[2], "V button 2 y 407");
-        eq(461, v760.buttonY()[3], "V button 3 y 461");
+        eq(318, v760.buttonY()[0], "V button 0 y 318");
+        eq(359, v760.buttonY()[1], "V button 1 y 359");
+        eq(400, v760.buttonY()[2], "V button 2 y 400");
+        eq(441, v760.buttonY()[3], "V button 3 y 441");
 
         eq(Orientation.HORIZONTAL, state.orientation(800, 840, Orientation.HORIZONTAL),
                 "policy 800x840 -> H");
         eq(Orientation.HORIZONTAL, state.orientation(800, 760, Orientation.HORIZONTAL),
-                "policy 800x760 -> H (gap 60.8-64=-3.2 >= -4)");
+                "policy 800x760 -> H (gap 60.8-49=11.8 >= -6)");
         eq(Orientation.HORIZONTAL, state.orientation(800, 760, Orientation.VERTICAL),
-                "policy 800x760 from V -> H (gap -3.2 >= -4)");
+                "policy 800x760 from V -> H (gap 11.8 >= -3)");
         eq(Orientation.HORIZONTAL, state.orientation(583, 754, null),
-                "screen start 583x754 -> H (gap ~-3.7)");
+                "screen start 583x754 -> H (gap ~11.3)");
 
         Layout screenStart = state.layoutFor(
                 state.orientation(583, 754, null), 583, 754);
         eq(Orientation.HORIZONTAL, screenStart.orientation(), "screen start layout is H");
-        eq(182, screenStart.capsuleX(), "583 width H capsule x=(583-218)/2=182");
-        eq(690, screenStart.capsuleY(), "583x754 H capsule y=754-64=690");
+        eq(208, screenStart.capsuleX(), "583 width H capsule x=(583-166)/2=208");
+        eq(705, screenStart.capsuleY(), "583x754 H capsule y=754-49=705");
 
         Orientation minOrient = state.orientation(490, 466, Orientation.HORIZONTAL);
         eq(Orientation.VERTICAL, minOrient, "minimum 490x466 -> V");
         Layout min = state.layoutFor(minOrient, 490, 466);
-        eq(426, min.capsuleX(), "490x466 V capsule x=490-8-56=426");
-        eq(124, min.capsuleY(), "490x466 V capsule y=(466-218)/2=124");
+        eq(441, min.capsuleX(), "490x466 V capsule x=490-6-43=441");
+        eq(150, min.capsuleY(), "490x466 V capsule y=(466-166)/2=150");
         int minRadius = min.buttonRadius();
         int minMargin = min.shadowMargin();
-        eq(22, minRadius, "minimum layout button radius 22");
-        eq(8, minMargin, "minimum layout shadow margin 8");
+        eq(16, minRadius, "minimum layout button radius 16");
+        eq(6, minMargin, "minimum layout shadow margin 6");
         check(min.capsuleX() >= minMargin && min.capsuleY() >= minMargin
                         && min.capsuleX() + min.capsuleWidth() <= 490 - minMargin
                         && min.capsuleY() + min.capsuleHeight() <= 466 - minMargin,
@@ -3205,14 +3205,14 @@ public final class PresentationSelfTest extends TestSuite {
                     "minimum V button " + i + " inside view with margin >= " + minMargin);
         }
 
-        eq(Orientation.HORIZONTAL, state.orientation(800, 700, Orientation.HORIZONTAL),
-                "threshold H at 700 -> H (gap -8 not < -8)");
-        eq(Orientation.VERTICAL, state.orientation(800, 699, Orientation.HORIZONTAL),
-                "threshold 699 from H -> V (gap 55.92-64=-8.08)");
-        eq(Orientation.VERTICAL, state.orientation(800, 749, Orientation.VERTICAL),
-                "threshold 749 from V -> V (gap -4.08 < -4)");
-        eq(Orientation.HORIZONTAL, state.orientation(800, 750, Orientation.VERTICAL),
-                "threshold 750 from V -> H (gap -4 >= -4)");
+        eq(Orientation.HORIZONTAL, state.orientation(800, 538, Orientation.HORIZONTAL),
+                "threshold H at 538 -> H (gap -5.96 not < -6)");
+        eq(Orientation.VERTICAL, state.orientation(800, 537, Orientation.HORIZONTAL),
+                "threshold 537 from H -> V (gap 42.96-49=-6.04)");
+        eq(Orientation.VERTICAL, state.orientation(800, 574, Orientation.VERTICAL),
+                "threshold 574 from V -> V (gap -3.08 < -3)");
+        eq(Orientation.HORIZONTAL, state.orientation(800, 575, Orientation.VERTICAL),
+                "threshold 575 from V -> H (gap -3 >= -3)");
 
         Orientation current = Orientation.HORIZONTAL;
         int switches = 0;
@@ -3241,7 +3241,7 @@ public final class PresentationSelfTest extends TestSuite {
 
         Layout hit = state.layoutFor(Orientation.HORIZONTAL, 800, 840);
         int hitRadius = hit.buttonRadius();
-        eq(22, hitRadius, "hit-test radius from metrics");
+        eq(16, hitRadius, "hit-test radius from metrics");
         for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
             eq(i, hit.hitButton(hit.buttonX()[i], hit.buttonY()[i]), "hit center of button " + i);
             eq(i, hit.hitButton(hit.buttonX()[i] + hitRadius, hit.buttonY()[i]),
@@ -3277,15 +3277,15 @@ public final class PresentationSelfTest extends TestSuite {
         eq("Отстыковать", StandControlsLayoutState.name(3, true, true), "dock name docked");
         eq("Пристыковать", StandControlsLayoutState.name(3, false, true), "dock name undocked");
 
-        eq(Orientation.VERTICAL, state.orientation(233, 840, Orientation.HORIZONTAL),
-                "forced V when width < 234 (capsule 218 + 2*8 > 233)");
-        eq(Orientation.HORIZONTAL, state.orientation(234, 840, Orientation.HORIZONTAL),
-                "width 234 fits capsule with margins");
-        Layout forcedNarrow = state.layoutFor(Orientation.VERTICAL, 233, 840);
-        eq(169, forcedNarrow.capsuleX(), "narrow V capsule x=233-64=169");
+        eq(Orientation.VERTICAL, state.orientation(177, 840, Orientation.HORIZONTAL),
+                "forced V when width < 178 (capsule 166 + 2*6 > 177)");
+        eq(Orientation.HORIZONTAL, state.orientation(178, 840, Orientation.HORIZONTAL),
+                "width 178 fits capsule with margins");
+        Layout forcedNarrow = state.layoutFor(Orientation.VERTICAL, 177, 840);
+        eq(128, forcedNarrow.capsuleX(), "narrow V capsule x=177-49=128");
 
         StandControlsLayoutState nullFallback = new StandControlsLayoutState(null);
-        eq(291, nullFallback.layoutFor(Orientation.HORIZONTAL, 800, 840).capsuleX(),
+        eq(317, nullFallback.layoutFor(Orientation.HORIZONTAL, 800, 840).capsuleX(),
                 "null metrics fall back to defaults");
     }
 
@@ -3631,9 +3631,9 @@ public final class PresentationSelfTest extends TestSuite {
         ru.macstudio.colorpicker.presentation.render.StandProgram.class.getMethod("setVec4Array", String.class,
                 float[].class);
         StandControlsMetrics defaults = StandControlsMetrics.defaults();
-        check(defaults.blurRadius() == 14, "default blur radius logical 14");
+        check(defaults.blurRadius() == 11, "default blur radius logical 11");
         check(defaults.shadowOffset() == 2, "default shadow offset logical 2");
-        check(defaults.shadowBlur() == 6, "default shadow blur logical 6 from metrics (not margin-2)");
+        check(defaults.shadowBlur() == 5, "default shadow blur logical 5 from metrics (not margin-2)");
 
         String sceneSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
                 "colorpicker", "presentation", "render", "StandSceneRenderer.java"), StandardCharsets.UTF_8);
@@ -3654,6 +3654,14 @@ public final class PresentationSelfTest extends TestSuite {
                         && engineSource.contains("instanceof StandCommand.SetUiDocked")
                         && engineSource.contains("instanceof StandCommand.SetUiStyle"),
                 "engine handles all UI commands");
+        check(engineSource.contains("pose.yawWorld((clockwise ? AUTO_SPEED_DEG : -AUTO_SPEED_DEG) * dt)"),
+                "engine auto rotation: clockwise=true turns model right (positive yaw), false turns left");
+        check(engineSource.contains("pose.yawWorld(step.clockwise() ? STEP_DEG : -STEP_DEG)"),
+                "engine step: clockwise=true turns model right (+5 deg), false turns left");
+        check(engineSource.contains("protected void loop()") && engineSource.contains("glListener.runLoop()")
+                        && engineSource.contains("LockSupport.parkNanos(remaining)")
+                        && !engineSource.contains("glfwPollEvents"),
+                "engine uses own frame loop without glfwPollEvents (no render freeze during live resize on macOS)");
 
         eq("--ui-controls", CliOptions.UI_CONTROLS_OPTION, "--ui-controls option constant");
         eq("--ui-controls=", CliOptions.UI_CONTROLS_OPTION_PREFIX, "--ui-controls= prefix constant");
@@ -4571,7 +4579,6 @@ public final class PresentationSelfTest extends TestSuite {
             StatusBarPanel status = new StatusBarPanel();
             status.setSize(600, 30);
             status.showStatus(StatusMessage.ok("Проверка темы"));
-            status.showCycle(false, 3);
             ColorPickerController c = h.controller;
             c.onPickerColorChanged(AppColor.rgb(241, 17, 191), 321f, 93f, 95f);
             c.onAddCurrentClicked();
@@ -4629,8 +4636,6 @@ public final class PresentationSelfTest extends TestSuite {
             eqColor(0xBBCBDD, round.getForeground(), "RoundButton cached foreground follows textSoft token");
             eqColor(rgbInt(UiTheme.cyan()), status.getComponent(0).getForeground(),
                     "status OK color follows synthetic cyan after ThemeRefresh");
-            eqColor(rgbInt(UiTheme.cyan()), status.getComponent(1).getForeground(),
-                    "status cycle color follows synthetic cyan after ThemeRefresh");
             BufferedImage headerSyn = render(header);
             BufferedImage cardSyn = render(card);
             BufferedImage accentSyn = render(accent);
@@ -5074,7 +5079,6 @@ public final class PresentationSelfTest extends TestSuite {
             status.setSize(600, 30);
             layoutTree(status);
             status.showStatus(StatusMessage.ok("Проверка темы"));
-            status.showCycle(false, 3);
             status.applyTheme();
 
             Harness h = fresh();
@@ -5100,8 +5104,6 @@ public final class PresentationSelfTest extends TestSuite {
                 status.applyTheme();
                 eqColor(UiTheme.cyan().getRGB() & 0xFFFFFF, status.getComponent(0).getForeground(),
                         "status OK color restored to WB cyan");
-                eqColor(UiTheme.cyan().getRGB() & 0xFFFFFF, status.getComponent(1).getForeground(),
-                        "status cycle color restored to WB cyan");
 
                 check(pixelDiff(headerSyn, headerWb) > 50, "synthetic theme changes HeaderPanel pixels");
                 check(pixelDiff(cardSyn, cardWb) > 50, "synthetic theme changes CardPanel pixels");
