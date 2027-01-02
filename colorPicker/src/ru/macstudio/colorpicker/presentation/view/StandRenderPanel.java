@@ -390,10 +390,11 @@ public final class StandRenderPanel extends JPanel implements Compressible {
         super.addNotify();
         if (engine != null && !started) {
             started = true;
-            engine.start();
+            // Стартовые команды ставятся в очередь до запуска потока GL: первый кадр уже с панелью и темой.
             send(StandCommand.SetUiStyle.fromUiTheme());
             requestResize();
             send(new StandCommand.SetUiDocked(controls == null || controls.isDocked()));
+            engine.start();
         }
     }
 
