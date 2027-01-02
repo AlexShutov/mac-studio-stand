@@ -508,13 +508,29 @@ NORTH с удалением из старого родителя (`buildDockedTr
   внутренних пикселей равна цвету слота; критерий T3.6 — RGB ±6/255, для градиентов мутного стекла при
   насыщенном ярком слоте ошибка тона ≤6° и яркость ±25%).
 - Команды движку (`Stop`, `Resume`, `SetDirection`, `Step`, `Orbit`, `Manipulate`, `ResetView`, `Resize`,
-  `SetActive`, `SetPalette`, `Pick`, `Snapshot`) потокобезопасно кладутся в очередь `StandRenderEngine.send` и
+  `SetActive`, `SetPalette`, `Pick`, `Snapshot`, `SetTheme`, `SetUiControlsLayout`, `SetUiPointer`,
+  `SetUiDocked`, `SetUiStyle`) потокобезопасно кладутся в очередь `StandRenderEngine.send` и
   исполняются в потоке GL (`ApplicationListener.render`), где `StandSceneRenderer` рисует кадр; готовый кадр
   возвращается в Swing-панель через `SwingUtilities.invokeLater`.
-- Кнопки полосы `StandControlsBar` («Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать»)
-  превращаются в команды чистой логикой `StandRenderViewState.commandFor(button, StandRotationState)`:
-  во время вращения «Влево/Вправо» задают направление (`SetDirection`), в остановке — шаг 5° (`Step`);
-  `DOCK` движку не отправляется (обрабатывает `StandDockHost`).
+- Панель кнопок 3D — плавающий Liquid Glass на GL-движке: `StandControlsLayoutState` считает чистую
+  раскладку H/V с гистерезисом по высоте (кнопки 44 px, gap 10, padding 6, капсула 218×56,
+  shadowMargin 8, edge 8, порог H→V при зазоре <−8/высоте ≤699, возврат V→H при ≥−4/высоте ≥750,
+  форс V при ширине <234; 800×760 по политике — H), hit-test кнопок и тексты тултипов/имён;
+  `StandUiControlsState` — неизменяемый снимок (раскладка, hover/pressed/focus, docked, rotating,
+  clockwise, 5 ARGB-токенов). `StandSceneRenderer.render(pose, palette, ui)` пишет композит в
+  `targets.postFbo`, затем `StandUiControlsRenderer` (шейдер `UI_CONTROLS_FS`: тень/blur 13 тапов/
+  линза-хроматика/стекло/кнопки circle SDF с иконками, ранний выход вне `uOuter` сырым фоном 1:1,
+  BGR `.bgr` на входе/выходе) рисует финальный кадр в `targets.finalFbo` в том же `readFrame`;
+  `StandTargets` держит `postTex/postFbo` (RGBA8, GL_NEAREST). Перед UI-проходом — `glFinish()`
+  (барьер видимости Apple GL). `StandControlsBar` — не Swing-компонент, владелец ввода/фокуса/
+  тултипов/курсора/доступности (мышь до логики drag/pick, клавиши ←/→/↑/↓/Enter/Space без ловушки Tab,
+  `AccessibleStandView` с 4 кнопками, тултипы через `getToolTipText`/`ToolTipManager`), команды шлёт
+  через `StandRenderPanel.send` (слушатели извещаются и при `engine==null`); кнопки
+  «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать» превращаются в команды
+  чистой логикой `StandRenderViewState.commandFor(button, StandRotationState)`: во время вращения
+  «Влево/Вправо» задают направление (`SetDirection`), в остановке — шаг 5° (`Step`); `DOCK`
+  обрабатывает `StandDockHost` (`SetUiDocked`). HUD «кадр N мс» рисуется в `paintComponent` панели
+  слева снизу `(10, getHeight()−10)` без Timer (`StandRenderEngine.frameTimeMs` volatile).
 - Клик по вырезу: панель шлёт `StandCommand.Pick(x, y)` → в потоке GL `StandSceneRenderer.pick` читает регион
   буфера идентификаторов радиусом `StandRenderViewState.signPickRadius(w, h)` (8..24 px, ~min(w,h)/50) и выбирает
   `StandRenderViewState.nearbySignId`: окна 2..45 и центральный знак 46..49 имеют приоритет, иначе ближайший знак
@@ -613,7 +629,8 @@ NORTH с удалением из старого родителя (`buildDockedTr
   ≈ 211 vec4 + текстура контура (без массива станций).
 - Постер `--stand-poster` принимает `--yaw`, `--pitch`, `--roll`, `--zoom` и шлёт `Snapshot(pose)`;
   для крупных планов дистанция задаётся явно зумом.
-- Пристыковка: `StandDockHost` держит панель в левой половине главного окна либо переносит её в отдельное окно
+- Пристыковка: `StandDockHost` держит панель прямым ребёнком в левой половине главного окна
+  (`BorderLayout`, без `OverlayLayout`/промежуточной `view`) либо переносит её в отдельное окно
   `JDialog` «Mac Studio · Визуализация»; состояние (`DockState`: docked, позиция, размер окна) сохраняется и
   читается через порт `domain.port.DockStateRepository` адаптером `data.storage.PreferencesDockStateRepository`
   (Preferences). Закрытие отдельного окна возвращает панель в левую половину окна (главное окно при этом
@@ -623,12 +640,15 @@ NORTH с удалением из старого родителя (`buildDockedTr
   за кадр (живое перетаскивание границы окна не пересоздаёт GL-таргеты на каждый пиксель); `resize` ставит
   `dirty=true`, поэтому в остановке кадр перерисовывается под новый размер (без зависания/серой панели).
 - Слои: `presentation.render` — `StandRenderEngine`, `StandSceneRenderer`, `StandProgram`, `StandShaders`,
-  `StandGpuMesh`, `StandOverlayMesh`, `StandTargets`, `StandEngineListener`, `StandEngineLogger`; `presentation.controller` —
+  `StandGpuMesh`, `StandOverlayMesh`, `StandTargets`, `StandEngineListener`, `StandEngineLogger`,
+  `StandUiControlsRenderer`; `presentation.controller` —
   `StandCamera`, `StandOrbitPose`, `StandTonemap`, `StandCommand`, `StandRotationState`, `StandControlButton`,
-  `StandRenderViewState`, `SpaceMouseMapper`; `domain.model`/`domain.port` — `SpaceMouseSample`/`SpaceMouseSource`;
+  `StandRenderViewState`, `StandControlsLayoutState`, `StandUiControlsState`, `SpaceMouseMapper`;
+  `domain.model`/`domain.port` — `SpaceMouseSample`/`SpaceMouseSource`;
   `data.input` — `SpaceMouseReportParser`/`HidSpaceMouseSource`; `app` — `SpaceMouseProbeRunner`;
-  `presentation.view` — `StandRenderPanel`, `StandControlsBar`, `StandDockHost`, `ColorTablesPanel`
-  (`StandTabsCard` удалён вместе с вкладками); `presentation.view.component` — `VerticalColumnLayout`;
+  `presentation.view` — `StandRenderPanel`, `StandControlsBar` (не-Component владелец ввода GL-панели),
+  `StandDockHost`, `ColorTablesPanel` (`StandTabsCard` удалён вместе с вкладками);
+  `presentation.view.component` — `VerticalColumnLayout`;
   состав зависимостей и загрузка ассета — в composition root `ColorPickerApp`
   (`StandGeometryBinarySource`, `PreferencesDockStateRepository`). `presentation` не импортирует `data.*`
   и не печатает в консоль.
@@ -756,12 +776,15 @@ NORTH с удалением из старого родителя (`buildDockedTr
   кадр. `StandCommand.SetTheme(SceneTheme)` обрабатывается на GL-потоке: `renderer.setTheme`,
   `dirty=true` (перерисовка в остановке и после возврата из свёрнутого состояния). Начальная тема
   передаётся `StandRenderEngine`/`StandRenderPanel`/`StandDockHost` конструктором, чтобы первый кадр
-  не был тёмным. `StandRenderPanel.applyTheme(SceneTheme)` шлёт команду (без no-arg `ThemeAware`),
-  `StandDockHost.applyTheme(SceneTheme)` делегирует; в `ThemeAware` эти классы не входят.
+  не был тёмным. `StandRenderPanel.applyTheme(SceneTheme)` шлёт `SetTheme` и `SetUiStyle.fromUiTheme()`
+  (токены `UiTheme` → ARGB через `getRGB()`), `StandDockHost.applyTheme(SceneTheme)` делегирует;
+  в `ThemeAware` эти классы не входят. `StandControlsBar` — не-Component, `ThemeRefresh` его не
+  посещает; `SetUiStyle` ставит `dirty` → панель перекрашивается в остановке, стартовый стиль и
+  layout/docked ставятся до первого кадра.
 - **Рантайм-обновление UI.** `ThemeAware.applyTheme()` реализуют компоненты с кэшированными
   цветами/HTML/тултипами/явными `setForeground/setBorder` (`HeaderPanel`, `StatusBarPanel`,
   `CardPanel`, `ColorPickerCard`, `PaletteCard`, `SelectedColorsCard`, `AssignmentCard`, `ColorSlot`,
-  `StandControlsBar`, `BrandMark`, `AccentButton`, `RoundButton`, `PillLabel`, `TranslucentButton`
+  `BrandMark`, `AccentButton`, `RoundButton`, `PillLabel`, `TranslucentButton`
   и др.); компоненты, читающие токены только в `paintComponent`, перерисовываются автоматически.
   `ThemeRefresh.apply(root)` делает один рекурсивный проход и вызывает `applyTheme()` у
   реализующих (без static state). `ColorPickerFrame.applyThemeAndRefresh()` после применения токенов

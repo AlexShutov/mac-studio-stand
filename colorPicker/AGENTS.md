@@ -23,7 +23,7 @@
   референс `..\ref_jylos` (MIT).
 - Рендер визуализации: LibGDX 1.14.2 + LWJGL 3.3.3, классы в `presentation.render`; консоль в `presentation` запрещена.
 - Визуализация: LibGDX 1.14.2 + LWJGL 3.3.3; ассет `assets/stand.bin` собирается `tools/build_stand_bin.py`; зависимости — 17 координат Maven Central в `pom.xml` (vendored jar в `lib/` больше нет; лицензии — `lib/LICENSE-*`, `NOTICE-*`); спецификация — в папке планов `*-stand-vis-*`.
-- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` и блок освещения `domain.model.StandLighting` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandOverlayMesh`/`StandEngineListener`/`StandEngineLogger`, панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`/`SpaceMouseMapper`, SpaceMouse — `domain.model.SpaceMouseSample`/`domain.port.SpaceMouseSource`/`data.input.SpaceMouseReportParser`/`HidSpaceMouseSource`/`app.SpaceMouseProbeRunner` (исключение словаря `SpaceMouseMapper` допустимо, см. T5), пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
+- Роли новых классов визуализации: `*Engine`, `*Renderer`, `*Program`, `*Shaders`, `*Mesh`, `*Listener`, `*Logger` — `presentation.render`; `*Camera`, `*Tonemap`, `*Command`, `*State`, `*Button`, `*ViewState` — `presentation.controller`. Геометрия подставки — `domain.model.StandGeometry` и блок освещения `domain.model.StandLighting` (+ исключение `domain.exception.StandGeometryException`), порт — `domain.port.StandGeometrySource`, парсер/источник — `data.asset.StandBinParser`/`StandGeometryBinarySource`, движок — `presentation.render.StandRenderEngine`/`StandSceneRenderer`/`StandShaders`/`StandTargets`/`StandProgram`/`StandGpuMesh`/`StandOverlayMesh`/`StandEngineListener`/`StandEngineLogger`/`StandUiControlsRenderer` (GL-проход Liquid Glass панели кнопок), панели и док — `presentation.view.StandRenderPanel`/`StandControlsBar`/`StandDockHost`/`ColorTablesPanel` (плюс `presentation.view.component.VerticalColumnLayout`; `StandPlaceholderPanel` удалён вместе с заглушкой отстыковки; `StandControlsBar` — осознанное исключение словаря: не-Component владелец ввода/фокуса/тултипов/доступности GL-панели), логика — `presentation.controller.StandCamera`/`StandOrbitPose`/`StandTonemap`/`StandCommand`/`StandRotationState`/`StandControlButton`/`StandRenderViewState`/`StandControlsLayoutState`/`StandUiControlsState`/`SpaceMouseMapper`, SpaceMouse — `domain.model.SpaceMouseSample`/`domain.port.SpaceMouseSource`/`data.input.SpaceMouseReportParser`/`HidSpaceMouseSource`/`app.SpaceMouseProbeRunner` (исключение словаря `SpaceMouseMapper` допустимо, см. T5), пристыковка — `domain.model.DockState`/`domain.port.DockStateRepository`/`data.storage.PreferencesDockStateRepository`, CLI — `app.StandPosterRunner`/`StandTestGeometry` (`StandSpikeRunner` удалён в T4.6). Запуск приложения — `run_colorPicker.bat`; в этой среде `git` не в PATH — полный путь `C:\Users\HOME_PC\Apps\git\cmd\git.exe`.
 
 ## 1. Архитектура в одном абзаце
 
@@ -267,7 +267,7 @@ Adapter, Observer, Facade, Mediator/оркестратор и т. п.): пост
 - Запуск: `color-picker.jar --test` (или `run_colorPicker.bat --test`), ненулевой код возврата при провале.
 - Наборы разделены по слоям: `DomainSelfTest`, `DataSelfTest`, `PresentationSelfTest`,
   `ArchitectureGuard`; агрегатор `SelfTest` печатает `[OK]/[FAIL]` и
-  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 137 проверок: 24 доменных, 16 данных, 91 presentation, 6 ArchitectureGuard — включая `HighlightState`/
+  `SELF-TEST RESULT: PASS (N/N tests)` (актуально 154 проверок: 24 доменных, 16 данных, 108 presentation, 6 ArchitectureGuard — включая проверки GL-панели кнопок `testStandControlsLayoutState`, `testStandUiCommandsAndStyle`, `testStandUiShaderContract`, `testStandControlsInput`, `testStandControlsDockHostFlat`, `HighlightState`/
   `HighlightPolicy`/`PaletteHighlightPolicy`/`AssignmentHighlightPolicy`/`HighlightService`
   (`testHighlightPolicies`: валидация, `merge`, палитра/назначение, цепочка сервиса) и старт `MAIN(BACKLIGHT)`
   в `testServices`, `SpaceMouseSample`
@@ -286,7 +286,7 @@ Adapter, Observer, Facade, Mediator/оркестратор и т. п.): пост
   перетаскивания мышью, размер кадра HiDPI/предел 5 Мп/MSAA, подсветку плитки окна и
   репозиторий дока, центрирование окна визуализации на экране владельца, захват мышью во вращении,
   выбор запомненного экрана главного окна, крупный план 3D `StandCamera.fillDistance` (габарит + кольцо свечения r=200 мм + дуга полутени r=280 мм ±36°, поля 4%/8% снизу, диск r=360 мм уже не вписывается, изотропия, кадры 490×466/792×847/490×900/1200×466 и HiDPI×2, постеры сохраняют аспектную подгонку), выделение палитры/назначения из VM (`testControllerInitial` со стартом `MAIN(BACKLIGHT)`, `testAssignmentWindowSelection` — рамки по цвету редактируемого, `testPaletteHighlight` — ICE 2 px + кант свотча, `testDialogCardSync` — выделение в окнах карточек, `testControllerFields` — no-op HSV), нативная подписка `WindowsResizeGuard` subclass-based на `WM_GETMINMAXINFO` (`SetWindowSubclass`/`DefSubclassProc`/`RemoveWindowSubclass`, сначала штатный обработчик → `ptMinTrackSize = ceil(logical × DPI/96)`, kill-switch `-Dcolorpicker.resizeGuard=false`) и минимум панели отдельного окна 490×466 (внешнее окно по декорациям), столбец кнопок fallback при ширине кнопки <116 px (порог 388/387 таблиц для 3 кнопок), многоразмерный Windows ICO из AppIconFactory и jpackage app-image,
-  6 ArchitectureGuard; актуально PASS 137/137 — добавлены три проверки порядка деградации при ресайзе (`testResizeWidthOrderRegression`: правая колонка поглощает ширину до таблиц 330 при неподвижной вьюшке 792, левая/вьюшка сжимаются только ниже 1172, порог/масштаб модели неизменны до 1172 и падают ниже; `testResizeVerticalOrderCombined`: right height-fallback раньше сворачивания шапки и масштаба модели, свип вверх без осцилляции; `testResizeOrderEventFlowOrchestrator`: на resize правая колонка деградирует синхронно до раскладки, вьюшка не меняется до 1172, обратный рост без осцилляции), а также проверки вертикального сжатия/оркестратора/карточек этапа B и этапа C/D: `testCardWindowsHostExtraction` (три окна, toggle/closeRequested/closeUnavailable/sync/dispose/без назначения), `testWindowBoundsControllerStartupAndDockPlans` (старт saved/default, dock/compact-планы, минимум), `testWindowBoundsHostLifecycle` (экран, смена экрана, saveNow/debounce 350 мс/stopDebounce, запомненные dock-границы), `testWindowBoundsHostHiDpiScreenBounds` (логические границы без двойного масштаба) и `testWindowLayoutOrchestratorFrameDispatch` (FULL/NO_DETAILS/HEX_ONLY по resize, закрытие окон карточек/active кнопок, минимум, рост окна)). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
+  6 ArchitectureGuard; актуально PASS 154/154 — добавлены проверки GL-панели кнопок (`testStandControlsLayoutState`, `testStandUiCommandsAndStyle`, `testStandUiShaderContract`, `testStandControlsInput`, `testStandControlsDockHostFlat`; заменён `testStandControlsBarFitsMinimumView`) и три проверки порядка деградации при ресайзе (`testResizeWidthOrderRegression`: правая колонка поглощает ширину до таблиц 330 при неподвижной вьюшке 792, левая/вьюшка сжимаются только ниже 1172, порог/масштаб модели неизменны до 1172 и падают ниже; `testResizeVerticalOrderCombined`: right height-fallback раньше сворачивания шапки и масштаба модели, свип вверх без осцилляции; `testResizeOrderEventFlowOrchestrator`: на resize правая колонка деградирует синхронно до раскладки, вьюшка не меняется до 1172, обратный рост без осцилляции), а также проверки вертикального сжатия/оркестратора/карточек этапа B и этапа C/D: `testCardWindowsHostExtraction` (три окна, toggle/closeRequested/closeUnavailable/sync/dispose/без назначения), `testWindowBoundsControllerStartupAndDockPlans` (старт saved/default, dock/compact-планы, минимум), `testWindowBoundsHostLifecycle` (экран, смена экрана, saveNow/debounce 350 мс/stopDebounce, запомненные dock-границы), `testWindowBoundsHostHiDpiScreenBounds` (логические границы без двойного масштаба) и `testWindowLayoutOrchestratorFrameDispatch` (FULL/NO_DETAILS/HEX_ONLY по resize, закрытие окон карточек/active кнопок, минимум, рост окна)). Новые проверки рендера — в `--stand-poster --report`: `Color check` (RGB ±6/255 по
   медиане внутренних пикселей 3×3; для градиентов мутного стекла при насыщенном ярком слоте —
   тон ≤6° и яркость ±25%), `White clip check` (нет белого клиппинга в окнах/знаках).
 - Каждый новый/изменённый бизнес-правило или формат данных — покрыт проверкой (включая `HslColor`,
@@ -533,8 +533,11 @@ Adapter, Observer, Facade, Mediator/оркестратор и т. п.): пост
 Уроки и грабли сессии (не повторять):
 - `presentation` не должен содержать текст `System.out`/`System.err` даже в комментариях (guard).
 - Тест нумерации окон: id = 1 + N, поэтому `describe(12)` = «Угол 1 · окно 11», не «окно 12» (`BUG-T4-01`).
-- `StandControlsBar` в `OverlayLayout` добавлять ДО панели кадра и ставить `alignmentY=1.0f`,
-  иначе полоса скрыта за непрозрачной панелью или смещена к середине (`BUG-T3-02`, `BUG-T3-03`).
+- ~~`StandControlsBar` в `OverlayLayout` добавлять ДО панели кадра и ставить `alignmentY=1.0f`,
+  иначе полоса скрыта за непрозрачной панелью или смещена к середине (`BUG-T3-02`, `BUG-T3-03`).~~
+  Устарело с 02.01.2027: Swing-полоса удалена, `StandControlsBar` стал не-Component владельцем ввода
+  GL-панели, рисование делает `UI_CONTROLS_FS` внутри GL-кадра; `OverlayLayout`/`view` в хосте нет.
+  Правило оставлено для истории прежней полосы.
 - В `StandDockHost` один `CardLayout`: `setLayout(cards)` (`BUG-T4-03`); после `remove(view)` перед
   показом отдельного окна — `view.setVisible(true)` (`BUG-T4-04`); при пристыковке состояние
   `docked=true` сохранять после смены состояния (`BUG-T4-05`).
@@ -730,7 +733,7 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
 - **Рантайм-обновление.** Компоненты с кэшем/HTML/тултипами/явными `setForeground/setBorder`
   реализуют `ThemeAware` и переустанавливают токены (`HeaderPanel`, `StatusBarPanel`, `CardPanel`,
   `ColorPickerCard`, `PaletteCard`, `SelectedColorsCard`, `AssignmentCard`, `ColorSlot`,
-  `StandControlsBar`, `BrandMark`, `AccentButton`, `RoundButton`, `PillLabel`, `TranslucentButton`);
+  `BrandMark`, `AccentButton`, `RoundButton`, `PillLabel`, `TranslucentButton`);
   читающие токены только в `paintComponent` перерисовываются автоматически. `AccentButton`,
   `RoundButton`, `PillLabel` не хранят готовых `Color` (поставщики/токены, чтение в paint/applyTheme).
   `ColorPickerFrame.applyThemeAndRefresh()` обновляет дерево (`updateComponentTreeUI(this)` и все
@@ -751,7 +754,9 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   обновляет renderer и ставит `dirty=true` (перерисовка в остановке и после возврата из свёрнутого
   окна); начальная тема передаётся движку/панели/хосту конструктором (первый кадр не тёмный).
   `StandRenderPanel`/`StandDockHost` не входят в `ThemeAware` — только явный
-  `applyTheme(SceneTheme)`/`applyThemeAndRefresh(scene)`.
+  `applyTheme(SceneTheme)`/`applyThemeAndRefresh(scene)`. `StandRenderPanel.applyTheme(SceneTheme)`
+  дополнительно шлёт `StandCommand.SetUiStyle.fromUiTheme()` (токены `UiTheme` → ARGB через `getRGB()`)
+  для GL-панели кнопок; `StandControlsBar` больше не Component и не реализует `ThemeAware`.
 - **Проверки и документы.** Итог на момент блока B — `SELF-TEST RESULT: PASS (108/108 tests)` (22 Domain, 15 Data,
   65 Presentation, 6 ArchitectureGuard); после доработки 29.12.2026 (раздел 12) — PASS (109/109 tests), после Windows-доработки 29.12.2026 (раздел 13) — PASS (113/113 tests)
   (22 Domain, 15 Data, 70 Presentation, 6 ArchitectureGuard), WB/dark постеры `Color check: 48/48 OK`,
@@ -1140,25 +1145,56 @@ top/right padding (±1 px), диапазон 5..8 px и неизменность
 Итог: `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
 Документы: `TESTING.md`, `docs/BUGS.md` (`BUG-MAC-UI-12`).
 
-## 25. Активная задача 02.01.2027: плавающая Liquid Glass панель кнопок 3D (план на ревью GLM, код НЕ внесён)
+## 25. Задача 02.01.2027: плавающая Liquid Glass панель кнопок 3D на GL-движке (реализована)
 
-Пользователь просил сначала только план для ревью GLM; реализация ещё не начата (прототип был
-проверен и откатан). Выбранный подход: **вариант B — рисовать панель и круглые кнопки прямо в
-GL-движке LibGDX** (`postTex/postFbo` + UI-проход `UI_CONTROLS_FS` после композита в тот же кадр,
-без отдельной Swing-вьюшки/MigLayout; вариант A Swing/MigLayout — fallback в §1–8 плана).
-- План: `.kilo/plans/2027-01-02-stand-floating-glass-controls.md` (752 строки; §9 анализ и шаги
-  G0–G6, §9.9 детальная спецификация реализации с константами/шейдером/вводом/тестами).
-- Исследование PDF (15 стр.): `colorPicker/docs/research_liquid_glass_media_player.pdf`
-  (§9 GL-подход, §10 сравнение A/B, §11 план и детальная спецификация §11.4–11.5).
-- Команда `.kilo/command/дай-промпт-на-анализ-плана.md` обновлена: короткий промпт только с путём
-  к плану (без вставки полного текста).
-- Ключевые решения/находки прототипа: BGR-порядок каналов (`postTex` хранит BGR, работать через
-  `.bgr`), визуальные top-down координаты = `gl_FragCoord.xy` (без `H−y`), UV-смещения `(dx/W,+dy/H)`;
-  кнопки 44 px, gap10, padding6, shadowMargin8, edge8, overlap allowance8, hysteresis4 (порог V<700 /
-  возврат H≥750 при ширине 800; экранный старт 583×754 — H; min 490×466 — V; ширина 792→490 — H);
-  при остановленном вращении `Stop/Resume/SetDirection` ставят `dirty=true`; stats «кадр N мс» в
-  прототипе не рисовалась (открытый вопрос — атлас глифов/убрать/тултип).
-- Следующая сессия: пользователь передаст результаты ревью GLM → прочитать план, PDF при необходимости
-  и `ПАМЯТЬ_СЕССИИ.md` (запись «исследование Liquid Glass ... подготовка к ревью GLM»), учесть ревью
-  в плане и реализовать вариант B по G0–G6 (ветка от main, тесты/доки/сборка/установка). Сейчас
-  `./build.sh` + `./run_colorPicker.sh --test` → PASS (150/150), приложение в `/Applications` без GL-панели.
+Пользователь просил сначала план для ревью GLM, затем реализовать вариант B по шагам G1–G6.
+Ветка `agent/2027-01-02-stand-liquid-glass-gl-implementation` от `main` (включая коммит правок плана
+по второму ревью). План: `.kilo/plans/2027-01-02-stand-floating-glass-controls.md`; PDF
+`colorPicker/docs/research_liquid_glass_media_player.pdf`.
+- **Код G1–G3:** `StandControlsLayoutState` (чистая геометрия/гистерезис/hit-test/тексты;
+  `orientation`, `layoutFor`, `tooltip`, `name`; константы кнопки 44, gap 10, padding 6,
+  shadowMargin 8, edge 8, капсула 218×56, overlap 8, hysteresis 4; порог H→V при `gap < −8`
+  (высота ≤699), V→H при `gap ≥ −4` (высота ≥750), форс V только при ширине <234; 800×760 по
+  политике даёт **H**, V на 800×760 — только `layoutFor(VERTICAL,800,760)`/`--ui-controls V`);
+  `StandCommand` (+`SetUiControlsLayout/Pointer/Docked/Style`, `fromUiTheme()` с `Color→ARGB` через
+  `getRGB()`, `shadow=0x73000000`), `StandUiControlsState` (неизменяемый); ветки движка, `dirty=true`
+  в `Stop/Resume/SetDirection/SetUi*` только при смене, `StandProgram.setVec4Array` (`GL20.glUniform4fv`);
+  `StandTargets.postTex/postFbo` (RGBA8, GL_NEAREST, физический размер, удаление в `deleteSceneTargets`);
+  `StandShaders.UI_CONTROLS_FS` (все uniform §4.4, тень/blur 13 тапов/линза-хроматика/стекло/кнопки
+  SDF-иконки/фокус, `fwidth` до раннего выхода, BGR `.bgr` на входе/выходе, вне `uOuter` сырой фон 1:1);
+  `StandUiControlsRenderer` (программа в конструкторе, VAO, GL-state); `StandSceneRenderer.render(pose,palette,ui)`
+  (композит → postFbo, UI → finalFbo, `glFinish()` перед UI-проходом — барьер видимости на Apple GL);
+  единый путь `frame()/Snapshot`; CLI `--ui-controls H|V` (постер до `Snapshot` шлёт
+  `SetUiControlsLayout(layoutFor(форс,w,h))` и `SetUiStyle.fromUiTheme()`).
+- **Код G4–G5:** `StandControlsBar` переписан как не-Component владелец ввода/focus/тултипов/курсора/
+  доступности GL-панели (не Swing-компонент, без LayoutManager; мышь до существующей логики drag/pick, клавиши
+  ←/→/↑/↓/Enter/Space через input/action map без ловушки Tab, FocusListener, курсор HAND/DEFAULT,
+  AccessibleStandView на панели — 4 ребёнка PUSH_BUTTON с `AccessibleAction`; `send()` уведомляет
+  слушателей даже при `engine==null`, `addCommandListener`, `update/applyTheme` идут через `send()`,
+  `applyTheme` шлёт `SetTheme` + `SetUiStyle.fromUiTheme()`, `addNotify` ставит стартовые `SetUiStyle`,
+  `requestResize` (Resize + `controls.viewResized` → `SetUiControlsLayout`), `SetUiDocked` в очередь
+  до запуска GL-потока; `viewResized` пересчитывает hover по последней позиции курсора и сбрасывает
+  pressed, шлёт layout только при смене размеров/ориентации; `setDocked` шлёт `SetUiDocked`; HUD
+  «кадр %.1f мс»/«кадр — мс» слева снизу `(10,getHeight()−10)` без Timer; `getToolTipText` и
+  `ToolTipManager`; `StandDockHost` без `OverlayLayout`/`view` — panel прямой ребёнок хоста/диалога,
+  `controls` только при `engine!=null`; `ThemeRefresh` больше не посещает bar).
+- **Второе ревью (а)–(з) подтверждено:** (а) 800×760 → H по порогам; (б) постер с `--ui-controls`
+  получает layout/style до `Snapshot`; (в) HUD перенесён влево вниз, не перекрывает HINT (`y=16`
+  справа сверху); (г) `fromUiTheme` использует `Color.getRGB()`; (д) headless `send()`/`applyTheme`
+  шлют команды при `engine==null`; (е) hit-test логический (радиус 22) при раздельных масштабах
+  имеет допуск порядка округления; (ё) hover пересчитывается по последнему курсору; (ж) стартовые
+  команды ставятся до первого кадра (в очередь до `engine.start()` — строже плана, без мигания);
+  (з) имя не-Component `StandControlsBar` сохранено осознанно, панель выросла с ~452 до ~540 строк —
+  хуки тонкие, но критерий >400 учтён.
+- **Дефект реализации:** на Apple GL редкие пиксели (±1–6) вне `uOuter` отличались из-за отсутствия
+  барьера видимости при чтении `postTex` в UI-проходе; исправлено `GL11.glFinish()` перед
+  `uiControls.render` (`docs/BUGS.md`, BUG-GL-01). Постеры с bloom на Apple GL не побитово
+  воспроизводимы между процессами даже база↔база (243 px ±6), поэтому пиксельная проверка
+  копирования вне `uOuter` выполнена с `--no-bloom`: H 800×840 и V 800×760 — outside diff 0,
+  внутри `uOuter` пиксели отличаются; PNG H/V визуально проверены.
+- **Проверки:** `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS
+  (154/154 tests)` (24 Domain, 16 Data, 108 Presentation, 6 ArchitectureGuard); `--stand-poster` WB и
+  dark → `Color check: 48/48 OK`, `White clip check: OK (0 clipped pixels)`. Документы: `TESTING.md`
+  раздел 17, `README.md`, `ARCHITECTURE.md`, `tools/mac_check.md` (раздел «Liquid Glass панель»),
+  `docs/BUGS.md`, корневые `AGENTS.md`/`ПАМЯТЬ_СЕССИИ.md`. Ручные проверки macOS (скриншоты/видео,
+  плавность 60 fps/HUD/RSS/без мигания на порогах) — за пользователем.
