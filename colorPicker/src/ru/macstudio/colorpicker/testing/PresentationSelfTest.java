@@ -101,6 +101,8 @@ import ru.macstudio.colorpicker.presentation.render.StandOverlayMesh;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
 import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
 import ru.macstudio.colorpicker.presentation.render.StandShaders;
+import ru.macstudio.colorpicker.presentation.render.StandTargets;
+import ru.macstudio.colorpicker.presentation.render.StandUiControlsRenderer;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
 import ru.macstudio.colorpicker.presentation.controller.StandUiControlsState;
@@ -312,6 +314,8 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testStandControlsLayoutState);
         test("stand ui commands: records instanceof StandCommand, SetUiStyle.fromUiTheme tokens/shadow, state immutable",
                 this::testStandUiCommandsAndStyle);
+        test("stand ui shader contract: UI_CONTROLS_FS uniforms/sdRoundedBox/fwidth/.bgr/early exit, renderer/targets/engine APIs",
+                this::testStandUiShaderContract);
         test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
         test("WindowLayoutOrchestrator: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
@@ -2988,6 +2992,91 @@ public final class PresentationSelfTest extends TestSuite {
         } catch (NoSuchMethodException ex) {
             throw new AssertionError("StandProgram.setVec4Array missing");
         }
+    }
+
+    private void testStandUiShaderContract() throws Exception {
+        String fs = StandShaders.UI_CONTROLS_FS;
+        check(fs.startsWith("#version 330 core"), "UI_CONTROLS_FS starts with GLSL 330 core");
+        List<String> declarations = List.of(
+                "uniform sampler2D uPost;", "uniform vec2 uFrameSize;", "uniform vec4 uOuter;",
+                "uniform vec4 uCapsule;", "uniform vec4 uButtons[4];", "uniform vec4 uTint;",
+                "uniform vec4 uAccent;", "uniform vec4 uBorder;", "uniform vec4 uIcon;", "uniform vec4 uShadow;",
+                "uniform float uScale;", "uniform float uBlurRadius;", "uniform float uShadowRange;",
+                "uniform float uShadowOffset;", "uniform int uHover;", "uniform int uPressed;", "uniform int uFocus;",
+                "uniform int uRotating;", "uniform int uClockwise;", "uniform int uDocked;");
+        for (String decl : declarations) {
+            check(fs.contains(decl), "UI_CONTROLS_FS declares " + decl);
+            String name = decl.substring(decl.indexOf(' ') + 1, decl.length() - 1);
+            name = name.replace("sampler2D ", "").replace("vec2 ", "").replace("vec4 ", "").replace("float ", "");
+            if (decl.contains("uniform int ")) {
+                name = name.replace("int ", "");
+            }
+            if (name.contains("[")) {
+                name = name.substring(0, name.indexOf('['));
+            }
+            check(fs.indexOf(name) != fs.lastIndexOf(name), "UI_CONTROLS_FS uses uniform " + name);
+        }
+        check(fs.contains("float sdRoundedBox("), "UI_CONTROLS_FS defines sdRoundedBox");
+        check(fs.indexOf("sdRoundedBox(") != fs.lastIndexOf("sdRoundedBox("), "UI_CONTROLS_FS uses sdRoundedBox");
+        int fwidthAt = fs.indexOf("fwidth");
+        int outerAt = fs.indexOf("if (p.x < uOuter.x");
+        check(fwidthAt > 0 && outerAt > 0 && fwidthAt < outerAt,
+                "fwidth computed before early exit branch (uniform control flow): " + fwidthAt + " < " + outerAt);
+        check(fs.contains("if (p.x < uOuter.x") && fs.contains("fragColor = texture(uPost, uv);")
+                        && fs.contains("return;"),
+                "early exit outside uOuter outputs raw post texture");
+        check(fs.contains(".bgr"), "UI_CONTROLS_FS reads/writes BGR via .bgr");
+        check(fs.contains("vec4(col.b, col.g, col.r, 1.0)"), "UI_CONTROLS_FS writes BGR back and alpha 1");
+        check(!fs.contains("const vec3"), "UI_CONTROLS_FS has no const vec3 palette literals");
+        for (String constant : List.of("LENS_WIDTH", "LENS_SHIFT", "CHROMA_SHIFT", "BORDER_WIDTH",
+                "ICON_STROKE", "ACTIVE_RING_INSET", "FOCUS_RING_OFFSET")) {
+            check(fs.contains(constant), "UI_CONTROLS_FS keeps constant " + constant);
+        }
+
+        java.lang.reflect.Field postTex = StandTargets.class.getDeclaredField("postTex");
+        java.lang.reflect.Field postFbo = StandTargets.class.getDeclaredField("postFbo");
+        eq(int.class, postTex.getType(), "StandTargets.postTex is int GL name");
+        eq(int.class, postFbo.getType(), "StandTargets.postFbo is int GL name");
+        StandUiControlsRenderer.class.getConstructor();
+        StandUiControlsRenderer.class.getMethod("render", int.class, int.class, int.class, int.class,
+                StandUiControlsState.class);
+        StandUiControlsRenderer.class.getMethod("dispose");
+        StandSceneRenderer.class.getMethod("render", StandOrbitPose.class, int[].class,
+                StandUiControlsState.class);
+        StandSceneRenderer.class.getMethod("render", StandOrbitPose.class, int[].class);
+        ru.macstudio.colorpicker.presentation.render.StandProgram.class.getMethod("setVec4Array", String.class,
+                float[].class);
+        check(StandUiControlsRenderer.BLUR_RADIUS_LOGICAL == 14, "blur radius logical 14");
+        check(StandUiControlsRenderer.SHADOW_OFFSET_LOGICAL == 2, "shadow offset logical 2");
+        check(StandUiControlsRenderer.SHADOW_BLUR_LOGICAL == 6, "shadow blur logical 6 = margin 8 - 2");
+
+        String engineSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
+                "colorpicker", "presentation", "render", "StandRenderEngine.java"), StandardCharsets.UTF_8);
+        check(engineSource.contains("rotating = false;\n            dirty = true;\n            publishState();"),
+                "engine Stop sets dirty");
+        check(engineSource.contains("rotating = true;\n            dirty = true;\n            publishState();"),
+                "engine Resume sets dirty");
+        check(engineSource.contains("clockwise = direction.clockwise();\n            dirty = true;"),
+                "engine SetDirection sets dirty");
+        check(engineSource.contains("instanceof StandCommand.SetUiControlsLayout")
+                        && engineSource.contains("instanceof StandCommand.SetUiPointer")
+                        && engineSource.contains("instanceof StandCommand.SetUiDocked")
+                        && engineSource.contains("instanceof StandCommand.SetUiStyle"),
+                "engine handles all UI commands");
+
+        CliOptions uiH = CliOptions.parse(new String[] {"--stand-poster", "p.png", "--ui-controls", "H"});
+        eq("H", uiH.uiControls(), "--ui-controls H parsed");
+        check(!uiH.hasErrors(), "no errors for --ui-controls H");
+        CliOptions uiV = CliOptions.parse(new String[] {"--stand-poster", "p.png", "--ui-controls=V"});
+        eq("V", uiV.uiControls(), "--ui-controls=V parsed");
+        check(!uiV.hasErrors(), "no errors for --ui-controls=V");
+        CliOptions uiBad = CliOptions.parse(new String[] {"--ui-controls", "X"});
+        check(uiBad.hasErrors(), "--ui-controls X rejected");
+        eq(null, uiBad.uiControls(), "invalid --ui-controls leaves value null");
+        CliOptions uiMissing = CliOptions.parse(new String[] {"--ui-controls"});
+        check(uiMissing.hasErrors(), "missing --ui-controls value rejected");
+        eq(null, CliOptions.parse(new String[] {"--stand-poster", "p.png"}).uiControls(),
+                "poster without --ui-controls has no UI layout");
     }
 
     private void testStandGrabStopsRotation() {

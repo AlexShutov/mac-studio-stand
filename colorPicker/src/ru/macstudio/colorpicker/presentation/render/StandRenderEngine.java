@@ -281,7 +281,7 @@ public final class StandRenderEngine {
             float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.1f);
             pose = pose.yawWorld((clockwise ? -AUTO_SPEED_DEG : AUTO_SPEED_DEG) * dt);
         }
-        renderer.render(pose, palette);
+        renderer.render(pose, palette, uiState());
         int count = viewWidth * viewHeight;
         int[] target = flip ? frameA : frameB;
         flip = !flip;
@@ -293,12 +293,15 @@ public final class StandRenderEngine {
     private void apply(StandCommand command) {
         if (command instanceof StandCommand.Stop) {
             rotating = false;
+            dirty = true;
             publishState();
         } else if (command instanceof StandCommand.Resume) {
             rotating = true;
+            dirty = true;
             publishState();
         } else if (command instanceof StandCommand.SetDirection direction) {
             clockwise = direction.clockwise();
+            dirty = true;
             publishState();
         } else if (command instanceof StandCommand.Step step) {
             pose = pose.yawWorld(step.clockwise() ? -STEP_DEG : STEP_DEG);
@@ -374,7 +377,7 @@ public final class StandRenderEngine {
             rotating = false;
             publishState();
             if (renderer != null && viewWidth > 0 && viewHeight > 0) {
-                renderer.render(pose, palette);
+                renderer.render(pose, palette, uiState());
                 int count = viewWidth * viewHeight;
                 int[] argb = new int[count];
                 int[] ids = new int[count];

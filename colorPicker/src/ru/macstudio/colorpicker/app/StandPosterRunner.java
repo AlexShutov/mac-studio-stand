@@ -32,6 +32,7 @@ import ru.macstudio.colorpicker.domain.service.ColorSelectionService;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerController;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
@@ -68,6 +69,14 @@ public final class StandPosterRunner {
             engine.send(new StandCommand.Stop());
             engine.send(new StandCommand.SetPalette(palette));
             engine.send(new StandCommand.Resize(size[0], size[1]));
+            if (options.uiControls() != null) {
+                StandControlsLayoutState.Orientation orientation = "V".equals(options.uiControls())
+                        ? StandControlsLayoutState.Orientation.VERTICAL
+                        : StandControlsLayoutState.Orientation.HORIZONTAL;
+                engine.send(new StandCommand.SetUiControlsLayout(
+                        StandControlsLayoutState.layoutFor(orientation, size[0], size[1])));
+                engine.send(StandCommand.SetUiStyle.fromUiTheme());
+            }
             float[] yaws = options.posterYaw() == null
                     ? new float[] {0f, 90f, 180f, 270f}
                     : new float[] {parseFloat(options.posterYaw(), 0f, "--yaw")};
