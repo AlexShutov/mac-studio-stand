@@ -9,6 +9,7 @@ import java.nio.file.StandardCopyOption;
 
 import ru.macstudio.colorpicker.app.CliOptions;
 import ru.macstudio.colorpicker.app.CliRunner;
+import ru.macstudio.colorpicker.data.asset.PropertiesStandControlsMetricsSource;
 import ru.macstudio.colorpicker.data.asset.StandGeometryBinarySource;
 import ru.macstudio.colorpicker.data.defaults.JsonDefaultColorSchemeSource;
 import ru.macstudio.colorpicker.data.input.HidSpaceMouseSource;
@@ -18,7 +19,9 @@ import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
 import ru.macstudio.colorpicker.data.storage.PreferencesDockStateRepository;
 import ru.macstudio.colorpicker.data.storage.PreferencesThemeRepository;
 import ru.macstudio.colorpicker.data.theme.PropertiesThemeSource;
+import ru.macstudio.colorpicker.domain.exception.StandControlsMetricsException;
 import ru.macstudio.colorpicker.domain.exception.StandGeometryException;
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.port.SpaceMouseSource;
@@ -57,7 +60,9 @@ public final class ColorPickerApp {
         ThemeController themeController = new ThemeController(new PropertiesThemeSource(),
                 new PreferencesThemeRepository());
         CliOptions options = CliOptions.parse(args);
-        Integer cliExit = new CliRunner(paletteService, themeController).run(options, System.out, System.err);
+        StandControlsMetrics controlsMetrics = loadStandControlsMetrics();
+        Integer cliExit = new CliRunner(paletteService, themeController, controlsMetrics)
+                .run(options, System.out, System.err);
         if (cliExit != null) {
             System.exit(cliExit);
         }
@@ -76,7 +81,8 @@ public final class ColorPickerApp {
             }
             SpaceMouseSource spaceMouse = new HidSpaceMouseSource();
             ColorPickerFrame frame = new ColorPickerFrame(controller, loadStandGeometry(),
-                    new PreferencesDockStateRepository(), () -> System.exit(0), spaceMouse, themeController);
+                    new PreferencesDockStateRepository(), () -> System.exit(0), spaceMouse, themeController,
+                    controlsMetrics);
             controller.attachView(frame);
             java.util.List<String> warnings = themeController.warnings();
             if (!warnings.isEmpty()) {
@@ -107,6 +113,17 @@ public final class ColorPickerApp {
             return file.toAbsolutePath().toString();
         } catch (IOException | RuntimeException ex) {
             return null;
+        }
+    }
+
+    /** Параметры панели из ресурса; при ошибке — значения по умолчанию и предупреждение в stderr. */
+    private static StandControlsMetrics loadStandControlsMetrics() {
+        try {
+            return new PropertiesStandControlsMetricsSource().load();
+        } catch (StandControlsMetricsException ex) {
+            System.err.println("Параметры панели: " + ex.getMessage()
+                    + " — используются значения по умолчанию");
+            return StandControlsMetrics.defaults();
         }
     }
 

@@ -10,6 +10,7 @@ import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.model.AppColor;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.PaletteService;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
@@ -25,17 +26,24 @@ public final class CliRunner {
 
     private final PaletteService paletteService;
     private final ThemeController themeController;
+    private final StandControlsMetrics controlsMetrics;
 
     public CliRunner(PaletteService paletteService) {
-        this(paletteService, null);
+        this(paletteService, null, StandControlsMetrics.defaults());
     }
 
     public CliRunner(PaletteService paletteService, ThemeController themeController) {
+        this(paletteService, themeController, StandControlsMetrics.defaults());
+    }
+
+    public CliRunner(PaletteService paletteService, ThemeController themeController,
+                     StandControlsMetrics controlsMetrics) {
         if (paletteService == null) {
             throw new IllegalArgumentException("Сервис палитры не задан");
         }
         this.paletteService = paletteService;
         this.themeController = themeController;
+        this.controlsMetrics = controlsMetrics == null ? StandControlsMetrics.defaults() : controlsMetrics;
     }
 
     /** Код выхода для CLI-режима; null означает обычный запуск GUI. */
@@ -65,7 +73,7 @@ public final class CliRunner {
                     err.println("Тема: " + warning);
                 }
             }
-            return new StandPosterRunner(paletteService, sceneTheme).run(options, out, err);
+            return new StandPosterRunner(paletteService, sceneTheme, controlsMetrics).run(options, out, err);
         }
         if (options.spaceMouseProbe()) {
             return new SpaceMouseProbeRunner().run(options, out, err);

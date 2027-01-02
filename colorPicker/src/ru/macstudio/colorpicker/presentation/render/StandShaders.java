@@ -466,13 +466,96 @@ public final class StandShaders {
 
     public static final String UI_CONTROLS_FS = """
             #version 330 core
+            // GL-панель Liquid Glass кнопок 3D. Все размеры/стиль приходят uniforms из метрик
+            // (assets/stand_controls.properties); в шейдере нет захардкоженных размеров панели.
+            // Сырой постер кадра (BGR, RGBA8) читается из uPost, вне uOuter отдаётся 1:1.
+            // --- Новые/стилевые uniforms ---
+            // uCapsuleRadius — радиус скругления капсулы (логические px, умножается на uScale);
+            // uLensWidth — ширина зоны линзы у кромки; uLensShift — сдвиг линзы к центру;
+            // uChromaShift — разведение R/B каналов хроматики; uEdgeFactor — доля линзы в смешивании;
+            // uBorderWidth — ширина канта капсулы; uBorderStrength — сила канта;
+            // uIconStroke — доля диаметра кнопки для штриха SDF-иконок;
+            // uActiveRingInset — отступ активного кольца внутрь от радиуса кнопки;
+            // uFocusRingOffset — отступ кольца фокуса наружу от радиуса кнопки.
+            // uButtons[BUTTON_COUNT] — xy центра и физический радиус z кнопки; диаметр = 2 * z.
+            // uHover/uPressed/uFocus — индексы кнопок (-1 нет); uRotating/uClockwise/uDocked — флаги 0/1.
             in vec2 vUv;
             out vec4 fragColor;
+            const int BUTTON_COUNT = 4;
+            const int BUTTON_TOGGLE = 0;
+            const int BUTTON_LEFT = 1;
+            const int BUTTON_RIGHT = 2;
+            const int BUTTON_DOCK = 3;
+            const int INDEX_START = 0;
+            const int INDEX_STEP = 1;
+            const int UNIFORM_TRUE = 1;
+            const int UNIFORM_FALSE = 0;
+            const float ZERO = 0.0;
+            const float HALF = 0.5;
+            const float ONE = 1.0;
+            const float AA_MIN = 1e-3;
+            const float GRAD_EPSILON = 1e-5;
+            const float LENGTH_EPSILON = 1e-6;
+            const float HASH_MUL_X = 12.9898;
+            const float HASH_MUL_Y = 78.233;
+            const float HASH_SCALE = 43758.5453;
+            const float BLUR_AXIS_FACTOR = 0.55;
+            const float BLUR_DIAG_FACTOR = 0.78;
+            const float BLUR_DIAG_NORM = 0.70710678;
+            const float BLUR_WEIGHT_CENTER = 0.18;
+            const float BLUR_WEIGHT_AXIS = 0.12;
+            const float BLUR_WEIGHT_DIAG = 0.065;
+            const float BLUR_WEIGHT_OUTER = 0.02;
+            const float GLASS_BOTTOM_START = 0.55;
+            const float GLASS_BOTTOM_DARKEN = 0.18;
+            const float GLASS_TOP_END = 0.45;
+            const float GLASS_TOP_HIGHLIGHT = 0.10;
+            const float GLASS_RIM_WIDTH = 2.2;
+            const float GLASS_RIM_STRENGTH = 0.16;
+            const float GLASS_NOISE_STRENGTH = 0.016;
+            const float DIAMETER_FROM_RADIUS = 2.0;
+            const float HOVER_TINT_MIN = 0.18;
+            const float HOVER_TINT_MAX = 0.26;
+            const float BUTTON_TOP_END = 0.5;
+            const float BUTTON_TOP_HIGHLIGHT = 0.20;
+            const float PRESSED_DARKEN = 0.86;
+            const float BUTTON_BOTTOM_START = 0.5;
+            const float BUTTON_BOTTOM_DARKEN = 0.13;
+            const float RING_ALPHA_MIN = 0.58;
+            const float RING_ALPHA_MAX = 0.88;
+            const float BUTTON_RING_WIDTH = 1.3;
+            const float BUTTON_RIM_WIDTH = 2.0;
+            const float BUTTON_RIM_STRENGTH = 0.12;
+            const float ACTIVE_RING_HALF_WIDTH = 0.5;
+            const float ACTIVE_RING_STRENGTH = 0.55;
+            const float FOCUS_RING_HALF_WIDTH = 0.6;
+            const float FOCUS_RING_STRENGTH = 0.85;
+            const float FOCUSED_THRESHOLD = 0.5;
+            const float ICON_PAUSE_BAR_OFFSET_X = 4.0;
+            const float ICON_PAUSE_BAR_HALF_WIDTH = 2.0;
+            const float ICON_PAUSE_HALF_HEIGHT = 7.0;
+            const float ICON_PLAY_LEFT_X = 4.5;
+            const float ICON_PLAY_HALF_HEIGHT = 7.0;
+            const float ICON_PLAY_RIGHT_X = 7.5;
+            const float ICON_CHEVRON_TIP_X = 4.5;
+            const float ICON_CHEVRON_EDGE_X = 3.5;
+            const float ICON_CHEVRON_HALF_HEIGHT = 6.5;
+            const float ICON_DOCK_FRAME_X = -9.0;
+            const float ICON_DOCK_FRAME_Y = -7.0;
+            const float ICON_DOCK_FRAME_WIDTH = 18.0;
+            const float ICON_DOCK_FRAME_HEIGHT = 14.0;
+            const float ICON_DOCK_FRAME_RADIUS = 2.5;
+            const float ICON_DOCK_BAR_OFFSET_Y = -3.0;
+            const float ICON_DOCK_BAR_HALF_WIDTH = 5.0;
+            const float ICON_DOCK_BAR_HALF_HEIGHT = 0.9;
+            const float ICON_DOCK_SLOT_OFFSET_Y = 2.5;
+            const float ICON_DOCK_SLOT_HALF_WIDTH = 2.6;
+            const float ICON_DOCK_SLOT_HALF_HEIGHT = 1.6;
             uniform sampler2D uPost;
             uniform vec2 uFrameSize;
             uniform vec4 uOuter;
             uniform vec4 uCapsule;
-            uniform vec4 uButtons[4];
+            uniform vec4 uButtons[BUTTON_COUNT];
             uniform vec4 uTint;
             uniform vec4 uAccent;
             uniform vec4 uBorder;
@@ -482,42 +565,41 @@ public final class StandShaders {
             uniform float uBlurRadius;
             uniform float uShadowRange;
             uniform float uShadowOffset;
+            uniform float uCapsuleRadius;
+            uniform float uLensWidth;
+            uniform float uLensShift;
+            uniform float uChromaShift;
+            uniform float uEdgeFactor;
+            uniform float uBorderWidth;
+            uniform float uBorderStrength;
+            uniform float uIconStroke;
+            uniform float uActiveRingInset;
+            uniform float uFocusRingOffset;
             uniform int uHover;
             uniform int uPressed;
             uniform int uFocus;
             uniform int uRotating;
             uniform int uClockwise;
             uniform int uDocked;
-            const float BUTTON_DIAMETER = 44.0;
-            const float CAPSULE_RADIUS = 28.0;
-            const float LENS_WIDTH = 12.0;
-            const float LENS_SHIFT = 2.2;
-            const float CHROMA_SHIFT = 0.8;
-            const float EDGE_FACTOR = 0.55;
-            const float BORDER_WIDTH = 1.1;
-            const float BORDER_STRENGTH = 0.65;
-            const float ICON_STROKE = 0.08;
-            const float ACTIVE_RING_INSET = 2.6;
-            const float FOCUS_RING_OFFSET = 2.4;
             float hash(vec2 p) {
-                return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+                return fract(sin(dot(p, vec2(HASH_MUL_X, HASH_MUL_Y))) * HASH_SCALE);
             }
             vec2 uvShiftPx(vec2 px) {
                 return px / uFrameSize;
             }
             float sdRoundedBox(vec2 p, vec4 box, float r) {
-                vec2 center = box.xy + box.zw * 0.5;
-                vec2 d = abs(p - center) - box.zw * 0.5 + r;
-                return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r;
+                vec2 center = box.xy + box.zw * HALF;
+                vec2 d = abs(p - center) - box.zw * HALF + r;
+                return length(max(d, vec2(ZERO))) + min(max(d.x, d.y), ZERO) - r;
             }
             float sdBox(vec2 p, vec2 halfSize) {
                 vec2 d = abs(p) - halfSize;
-                return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
+                return length(max(d, vec2(ZERO))) + min(max(d.x, d.y), ZERO);
             }
             float sdSegment(vec2 p, vec2 a, vec2 b) {
                 vec2 pa = p - a;
                 vec2 ba = b - a;
-                float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+                float h = clamp(dot(pa, ba) / max(dot(ba, ba), LENGTH_EPSILON), ZERO, ONE);
                 return length(pa - ba * h);
             }
             float sdTriangle(vec2 p, vec2 p0, vec2 p1, vec2 p2) {
@@ -527,9 +609,9 @@ public final class StandShaders {
                 vec2 v0 = p - p0;
                 vec2 v1 = p - p1;
                 vec2 v2 = p - p2;
-                vec2 q0 = v0 - e0 * clamp(dot(v0, e0) / max(dot(e0, e0), 1e-6), 0.0, 1.0);
-                vec2 q1 = v1 - e1 * clamp(dot(v1, e1) / max(dot(e1, e1), 1e-6), 0.0, 1.0);
-                vec2 q2 = v2 - e2 * clamp(dot(v2, e2) / max(dot(e2, e2), 1e-6), 0.0, 1.0);
+                vec2 q0 = v0 - e0 * clamp(dot(v0, e0) / max(dot(e0, e0), LENGTH_EPSILON), ZERO, ONE);
+                vec2 q1 = v1 - e1 * clamp(dot(v1, e1) / max(dot(e1, e1), LENGTH_EPSILON), ZERO, ONE);
+                vec2 q2 = v2 - e2 * clamp(dot(v2, e2) / max(dot(e2, e2), LENGTH_EPSILON), ZERO, ONE);
                 float s = sign(e0.x * e2.y - e0.y * e2.x);
                 vec2 d = min(min(vec2(dot(q0, q0), s * (v0.x * e0.y - v0.y * e0.x)),
                         vec2(dot(q1, q1), s * (v1.x * e1.y - v1.y * e1.x))),
@@ -538,31 +620,38 @@ public final class StandShaders {
             }
             float iconToggle(vec2 bp, float s, bool rotating) {
                 if (rotating) {
-                    return min(sdBox(bp - vec2(-4.0 * s, 0.0), vec2(2.0 * s, 7.0 * s)),
-                            sdBox(bp - vec2(4.0 * s, 0.0), vec2(2.0 * s, 7.0 * s)));
+                    return min(sdBox(bp - vec2(-ICON_PAUSE_BAR_OFFSET_X * s, ZERO),
+                                    vec2(ICON_PAUSE_BAR_HALF_WIDTH * s, ICON_PAUSE_HALF_HEIGHT * s)),
+                            sdBox(bp - vec2(ICON_PAUSE_BAR_OFFSET_X * s, ZERO),
+                                    vec2(ICON_PAUSE_BAR_HALF_WIDTH * s, ICON_PAUSE_HALF_HEIGHT * s)));
                 }
-                return sdTriangle(bp, vec2(-4.5 * s, -7.0 * s), vec2(-4.5 * s, 7.0 * s),
-                        vec2(7.5 * s, 0.0));
+                return sdTriangle(bp, vec2(-ICON_PLAY_LEFT_X * s, -ICON_PLAY_HALF_HEIGHT * s),
+                        vec2(-ICON_PLAY_LEFT_X * s, ICON_PLAY_HALF_HEIGHT * s),
+                        vec2(ICON_PLAY_RIGHT_X * s, ZERO));
             }
             float iconChevron(vec2 bp, float s, bool right, float stroke) {
-                float tx = right ? 4.5 * s : -4.5 * s;
-                float ex = right ? -3.5 * s : 3.5 * s;
-                vec2 tip = vec2(tx, 0.0);
-                float d = min(sdSegment(bp, vec2(ex, -6.5 * s), tip),
-                        sdSegment(bp, tip, vec2(ex, 6.5 * s)));
-                return d - stroke * 0.5;
+                float tx = right ? ICON_CHEVRON_TIP_X * s : -ICON_CHEVRON_TIP_X * s;
+                float ex = right ? -ICON_CHEVRON_EDGE_X * s : ICON_CHEVRON_EDGE_X * s;
+                vec2 tip = vec2(tx, ZERO);
+                float d = min(sdSegment(bp, vec2(ex, -ICON_CHEVRON_HALF_HEIGHT * s), tip),
+                        sdSegment(bp, tip, vec2(ex, ICON_CHEVRON_HALF_HEIGHT * s)));
+                return d - stroke * HALF;
             }
             float iconDock(vec2 bp, float s, float stroke) {
-                float halfStroke = stroke * 0.5;
-                float frame = abs(sdRoundedBox(bp, vec4(-9.0 * s, -7.0 * s, 18.0 * s, 14.0 * s), 2.5 * s)) - halfStroke;
-                float bar = sdBox(bp - vec2(0.0, -3.0 * s), vec2(5.0 * s, 0.9 * s)) ;
-                float slot = sdBox(bp - vec2(0.0, 2.5 * s), vec2(2.6 * s, 1.6 * s));
+                float halfStroke = stroke * HALF;
+                float frame = abs(sdRoundedBox(bp, vec4(ICON_DOCK_FRAME_X * s, ICON_DOCK_FRAME_Y * s,
+                        ICON_DOCK_FRAME_WIDTH * s, ICON_DOCK_FRAME_HEIGHT * s),
+                        ICON_DOCK_FRAME_RADIUS * s)) - halfStroke;
+                float bar = sdBox(bp - vec2(ZERO, ICON_DOCK_BAR_OFFSET_Y * s),
+                        vec2(ICON_DOCK_BAR_HALF_WIDTH * s, ICON_DOCK_BAR_HALF_HEIGHT * s));
+                float slot = sdBox(bp - vec2(ZERO, ICON_DOCK_SLOT_OFFSET_Y * s),
+                        vec2(ICON_DOCK_SLOT_HALF_WIDTH * s, ICON_DOCK_SLOT_HALF_HEIGHT * s));
                 return min(frame, min(bar, slot));
             }
             void main() {
                 vec2 p = gl_FragCoord.xy;
                 vec2 fw = fwidth(p);
-                float aa = max(max(fw.x, fw.y), 1e-3);
+                float aa = max(max(fw.x, fw.y), AA_MIN);
                 vec2 uv = vUv;
                 if (p.x < uOuter.x || p.y < uOuter.y
                         || p.x > uOuter.x + uOuter.z || p.y > uOuter.y + uOuter.w) {
@@ -570,116 +659,119 @@ public final class StandShaders {
                     return;
                 }
                 vec3 bg = texture(uPost, uv).bgr;
-                float capRadius = CAPSULE_RADIUS * uScale;
+                float capRadius = uCapsuleRadius * uScale;
                 float capSd = sdRoundedBox(p, uCapsule, capRadius);
-                float capCov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, capSd);
+                float capCov = ONE - smoothstep(-aa * HALF, aa * HALF, capSd);
                 float edgeDist = -capSd;
                 // 1. Мягкая тень капсулы со сдвигом вниз и затуханием к границе uOuter.
-                float shadowSd = sdRoundedBox(p - vec2(0.0, uShadowOffset), uCapsule, capRadius);
-                float shadowMask = 1.0 - smoothstep(0.0, uShadowRange, shadowSd);
-                vec3 shadowed = mix(bg, uShadow.rgb, clamp(uShadow.a * shadowMask, 0.0, 1.0));
+                float shadowSd = sdRoundedBox(p - vec2(ZERO, uShadowOffset), uCapsule, capRadius);
+                float shadowMask = ONE - smoothstep(ZERO, uShadowRange, shadowSd);
+                vec3 shadowed = mix(bg, uShadow.rgb, clamp(uShadow.a * shadowMask, ZERO, ONE));
                 // 2. Backdrop blur: 13 тапов по сырому постеру (сумма весов 1.0).
                 float r = uBlurRadius;
-                vec2 axis = vec2(r * 0.55, 0.0);
-                vec2 diag = vec2(r * 0.78 * 0.70710678, r * 0.78 * 0.70710678);
-                vec2 outer = vec2(r, 0.0);
-                vec3 blur = texture(uPost, uv).bgr * 0.18;
-                blur += texture(uPost, uv + uvShiftPx(axis)).bgr * 0.12;
-                blur += texture(uPost, uv + uvShiftPx(-axis)).bgr * 0.12;
-                blur += texture(uPost, uv + uvShiftPx(vec2(0.0, axis.x))).bgr * 0.12;
-                blur += texture(uPost, uv + uvShiftPx(vec2(0.0, -axis.x))).bgr * 0.12;
-                blur += texture(uPost, uv + uvShiftPx(diag)).bgr * 0.065;
-                blur += texture(uPost, uv + uvShiftPx(vec2(-diag.x, diag.y))).bgr * 0.065;
-                blur += texture(uPost, uv + uvShiftPx(vec2(diag.x, -diag.y))).bgr * 0.065;
-                blur += texture(uPost, uv + uvShiftPx(-diag)).bgr * 0.065;
-                blur += texture(uPost, uv + uvShiftPx(outer)).bgr * 0.02;
-                blur += texture(uPost, uv + uvShiftPx(-outer)).bgr * 0.02;
-                blur += texture(uPost, uv + uvShiftPx(vec2(0.0, outer.x))).bgr * 0.02;
-                blur += texture(uPost, uv + uvShiftPx(vec2(0.0, -outer.x))).bgr * 0.02;
+                vec2 axis = vec2(r * BLUR_AXIS_FACTOR, ZERO);
+                vec2 diag = vec2(r * BLUR_DIAG_FACTOR * BLUR_DIAG_NORM, r * BLUR_DIAG_FACTOR * BLUR_DIAG_NORM);
+                vec2 outer = vec2(r, ZERO);
+                vec3 blur = texture(uPost, uv).bgr * BLUR_WEIGHT_CENTER;
+                blur += texture(uPost, uv + uvShiftPx(axis)).bgr * BLUR_WEIGHT_AXIS;
+                blur += texture(uPost, uv + uvShiftPx(-axis)).bgr * BLUR_WEIGHT_AXIS;
+                blur += texture(uPost, uv + uvShiftPx(vec2(ZERO, axis.x))).bgr * BLUR_WEIGHT_AXIS;
+                blur += texture(uPost, uv + uvShiftPx(vec2(ZERO, -axis.x))).bgr * BLUR_WEIGHT_AXIS;
+                blur += texture(uPost, uv + uvShiftPx(diag)).bgr * BLUR_WEIGHT_DIAG;
+                blur += texture(uPost, uv + uvShiftPx(vec2(-diag.x, diag.y))).bgr * BLUR_WEIGHT_DIAG;
+                blur += texture(uPost, uv + uvShiftPx(vec2(diag.x, -diag.y))).bgr * BLUR_WEIGHT_DIAG;
+                blur += texture(uPost, uv + uvShiftPx(-diag)).bgr * BLUR_WEIGHT_DIAG;
+                blur += texture(uPost, uv + uvShiftPx(outer)).bgr * BLUR_WEIGHT_OUTER;
+                blur += texture(uPost, uv + uvShiftPx(-outer)).bgr * BLUR_WEIGHT_OUTER;
+                blur += texture(uPost, uv + uvShiftPx(vec2(ZERO, outer.x))).bgr * BLUR_WEIGHT_OUTER;
+                blur += texture(uPost, uv + uvShiftPx(vec2(ZERO, -outer.x))).bgr * BLUR_WEIGHT_OUTER;
                 // 3. Линза/хроматика кромки: сдвиг к центру и разведение R/B по нормали SDF.
-                float eps = max(1.0, aa);
+                float eps = max(ONE, aa);
                 vec2 grad = vec2(
-                        sdRoundedBox(p + vec2(eps, 0.0), uCapsule, capRadius)
-                                - sdRoundedBox(p - vec2(eps, 0.0), uCapsule, capRadius),
-                        sdRoundedBox(p + vec2(0.0, eps), uCapsule, capRadius)
-                                - sdRoundedBox(p - vec2(0.0, eps), uCapsule, capRadius));
-                vec2 normal = length(grad) > 1e-5 ? normalize(grad) : vec2(0.0, 1.0);
-                float edgeFactor = 1.0 - smoothstep(0.0, LENS_WIDTH * uScale, edgeDist);
-                float lensShift = LENS_SHIFT * uScale * edgeFactor;
-                float chroma = CHROMA_SHIFT * uScale * edgeFactor * EDGE_FACTOR;
+                        sdRoundedBox(p + vec2(eps, ZERO), uCapsule, capRadius)
+                                - sdRoundedBox(p - vec2(eps, ZERO), uCapsule, capRadius),
+                        sdRoundedBox(p + vec2(ZERO, eps), uCapsule, capRadius)
+                                - sdRoundedBox(p - vec2(ZERO, eps), uCapsule, capRadius));
+                vec2 normal = length(grad) > GRAD_EPSILON ? normalize(grad) : vec2(ZERO, ONE);
+                float edgeFactor = ONE - smoothstep(ZERO, uLensWidth * uScale, edgeDist);
+                float lensShift = uLensShift * uScale * edgeFactor;
+                float chroma = uChromaShift * uScale * edgeFactor * uEdgeFactor;
                 vec2 baseShift = -normal * lensShift;
                 vec3 lensCol;
                 lensCol.r = texture(uPost, uv + uvShiftPx(baseShift + normal * chroma)).bgr.r;
                 lensCol.g = texture(uPost, uv + uvShiftPx(baseShift)).bgr.g;
                 lensCol.b = texture(uPost, uv + uvShiftPx(baseShift - normal * chroma)).bgr.b;
-                vec3 backdrop = mix(blur, lensCol, clamp(edgeFactor * EDGE_FACTOR, 0.0, 1.0));
+                vec3 backdrop = mix(blur, lensCol, clamp(edgeFactor * uEdgeFactor, ZERO, ONE));
                 // 4. Стекло: тонировка, верхний блик, нижнее затемнение, rim, шум и кант.
                 vec3 glass = mix(backdrop, uTint.rgb, uTint.a);
-                float ty = clamp((p.y - uCapsule.y) / max(uCapsule.w, 1.0), 0.0, 1.0);
-                glass *= 1.0 - smoothstep(0.55, 1.0, ty) * 0.18;
-                glass += vec3((1.0 - smoothstep(0.0, 0.45, ty)) * 0.10);
-                glass += vec3((1.0 - smoothstep(0.0, 2.2 * uScale, edgeDist)) * 0.16);
-                glass += vec3((hash(p) - 0.5) * 0.016);
-                float borderMask = (1.0 - smoothstep(0.0, BORDER_WIDTH * uScale, edgeDist)) * BORDER_STRENGTH;
-                glass = mix(glass, uBorder.rgb, clamp(borderMask * uBorder.a, 0.0, 1.0));
+                float ty = clamp((p.y - uCapsule.y) / max(uCapsule.w, ONE), ZERO, ONE);
+                glass *= ONE - smoothstep(GLASS_BOTTOM_START, ONE, ty) * GLASS_BOTTOM_DARKEN;
+                glass += vec3((ONE - smoothstep(ZERO, GLASS_TOP_END, ty)) * GLASS_TOP_HIGHLIGHT);
+                glass += vec3((ONE - smoothstep(ZERO, GLASS_RIM_WIDTH * uScale, edgeDist)) * GLASS_RIM_STRENGTH);
+                glass += vec3((hash(p) - HALF) * GLASS_NOISE_STRENGTH);
+                float borderMask = (ONE - smoothstep(ZERO, uBorderWidth * uScale, edgeDist)) * uBorderStrength;
+                glass = mix(glass, uBorder.rgb, clamp(borderMask * uBorder.a, ZERO, ONE));
                 // 5. Круглые кнопки: circle SDF + AA, состояния hover/press/active/focus, SDF-иконки.
-                float stroke = ICON_STROKE * BUTTON_DIAMETER * uScale;
-                bool rotating = uRotating == 1;
-                bool clockwise = uClockwise == 1;
-                for (int i = 0; i < 4; i++) {
+                bool rotating = uRotating == UNIFORM_TRUE;
+                bool clockwise = uClockwise == UNIFORM_TRUE;
+                for (int i = INDEX_START; i < BUTTON_COUNT; i += INDEX_STEP) {
                     vec2 center = uButtons[i].xy;
                     float br = uButtons[i].z;
+                    float stroke = uIconStroke * DIAMETER_FROM_RADIUS * br;
                     vec2 bp = p - center;
                     float bd = length(bp) - br;
-                    float bCov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, bd);
-                    float hovered = uHover == i ? 1.0 : 0.0;
-                    float focused = uFocus == i ? 1.0 : 0.0;
-                    bool activeDir = (i == 1 && rotating && !clockwise) || (i == 2 && rotating && clockwise);
-                    bool activeDock = i == 3 && uDocked == 0;
+                    float bCov = ONE - smoothstep(-aa * HALF, aa * HALF, bd);
+                    float hovered = uHover == i ? ONE : ZERO;
+                    float focused = uFocus == i ? ONE : ZERO;
+                    bool activeDir = (i == BUTTON_LEFT && rotating && !clockwise)
+                            || (i == BUTTON_RIGHT && rotating && clockwise);
+                    bool activeDock = i == BUTTON_DOCK && uDocked == UNIFORM_FALSE;
                     bool activeButton = activeDir || activeDock;
                     vec3 btn = glass;
-                    btn = mix(btn, vec3(1.0), mix(0.18, 0.26, hovered));
-                    float tyB = clamp((bp.y + br) / max(2.0 * br, 1.0), 0.0, 1.0);
-                    btn += vec3((1.0 - smoothstep(0.0, 0.5, tyB)) * 0.20);
+                    btn = mix(btn, vec3(ONE), mix(HOVER_TINT_MIN, HOVER_TINT_MAX, hovered));
+                    float tyB = clamp((bp.y + br) / max(DIAMETER_FROM_RADIUS * br, ONE), ZERO, ONE);
+                    btn += vec3((ONE - smoothstep(ZERO, BUTTON_TOP_END, tyB)) * BUTTON_TOP_HIGHLIGHT);
                     if (uPressed == i && uHover == i) {
-                        btn *= 0.86;
+                        btn *= PRESSED_DARKEN;
                     }
-                    btn *= 1.0 - smoothstep(0.5, 1.0, tyB) * 0.13;
-                    float ringAlpha = mix(0.58, 0.88, hovered);
-                    btn = mix(btn, vec3(1.0),
-                            (1.0 - smoothstep(0.0, 1.3 * uScale, -bd)) * ringAlpha);
-                    btn += vec3((1.0 - smoothstep(0.0, 2.0 * uScale, -bd)) * 0.12);
+                    btn *= ONE - smoothstep(BUTTON_BOTTOM_START, ONE, tyB) * BUTTON_BOTTOM_DARKEN;
+                    float ringAlpha = mix(RING_ALPHA_MIN, RING_ALPHA_MAX, hovered);
+                    btn = mix(btn, vec3(ONE),
+                            (ONE - smoothstep(ZERO, BUTTON_RING_WIDTH * uScale, -bd)) * ringAlpha);
+                    btn += vec3((ONE - smoothstep(ZERO, BUTTON_RIM_WIDTH * uScale, -bd)) * BUTTON_RIM_STRENGTH);
                     float iconSd;
-                    if (i == 0) {
+                    if (i == BUTTON_TOGGLE) {
                         iconSd = iconToggle(bp, uScale, rotating);
-                    } else if (i == 1) {
+                    } else if (i == BUTTON_LEFT) {
                         iconSd = iconChevron(bp, uScale, false, stroke);
-                    } else if (i == 2) {
+                    } else if (i == BUTTON_RIGHT) {
                         iconSd = iconChevron(bp, uScale, true, stroke);
                     } else {
                         iconSd = iconDock(bp, uScale, stroke);
                     }
-                    float iconCov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, iconSd);
+                    float iconCov = ONE - smoothstep(-aa * HALF, aa * HALF, iconSd);
                     vec3 iconColor = activeButton ? uAccent.rgb : uIcon.rgb;
                     float iconAlpha = activeButton ? uAccent.a : uIcon.a;
-                    btn = mix(btn, iconColor, clamp(iconCov * iconAlpha, 0.0, 1.0));
-                    if ((i == 0 && rotating) || activeButton) {
-                        float ringRadius = br - ACTIVE_RING_INSET * uScale;
-                        float ringSd = abs(length(bp) - ringRadius) - 0.5 * uScale;
-                        float accentMask = (1.0 - smoothstep(-aa * 0.5, aa * 0.5, ringSd)) * 0.55;
-                        btn = mix(btn, uAccent.rgb, clamp(accentMask * uAccent.a, 0.0, 1.0));
+                    btn = mix(btn, iconColor, clamp(iconCov * iconAlpha, ZERO, ONE));
+                    if ((i == BUTTON_TOGGLE && rotating) || activeButton) {
+                        float ringRadius = br - uActiveRingInset * uScale;
+                        float ringSd = abs(length(bp) - ringRadius) - ACTIVE_RING_HALF_WIDTH * uScale;
+                        float accentMask = (ONE - smoothstep(-aa * HALF, aa * HALF, ringSd))
+                                * ACTIVE_RING_STRENGTH;
+                        btn = mix(btn, uAccent.rgb, clamp(accentMask * uAccent.a, ZERO, ONE));
                     }
                     glass = mix(glass, btn, bCov);
-                    if (focused > 0.5) {
-                        float focusRadius = br + FOCUS_RING_OFFSET * uScale;
-                        float focusSd = abs(length(bp) - focusRadius) - 0.6 * uScale;
-                        float focusMask = (1.0 - smoothstep(-aa * 0.5, aa * 0.5, focusSd)) * 0.85;
-                        glass = mix(glass, uAccent.rgb, clamp(focusMask * uAccent.a, 0.0, 1.0));
+                    if (focused > FOCUSED_THRESHOLD) {
+                        float focusRadius = br + uFocusRingOffset * uScale;
+                        float focusSd = abs(length(bp) - focusRadius) - FOCUS_RING_HALF_WIDTH * uScale;
+                        float focusMask = (ONE - smoothstep(-aa * HALF, aa * HALF, focusSd))
+                                * FOCUS_RING_STRENGTH;
+                        glass = mix(glass, uAccent.rgb, clamp(focusMask * uAccent.a, ZERO, ONE));
                     }
                 }
                 // 6. Композит: тень/стекло с AA; вывод в BGR (как postTex), альфа 1.
                 vec3 col = mix(shadowed, glass, capCov);
-                fragColor = vec4(col.b, col.g, col.r, 1.0);
+                fragColor = vec4(col.b, col.g, col.r, ONE);
             }
             """;
 }

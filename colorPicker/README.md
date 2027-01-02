@@ -139,7 +139,12 @@ colorPicker (окна — циклом, знаки — ролями), вырез
 тултипы, клавиши ←/→/↑/↓ и Enter/Space (Tab не перехватывается), доступность `AccessibleContext`
 (4 кнопки PUSH_BUTTON с действием), курсор HAND над кнопками; H/SpaceMouse и клики/drag вне кнопок
 работают как раньше. Время кадра показывается HUD слева снизу «кадр N мс» (или «кадр — мс» без
-замера), без Swing Timer.
+замера), без Swing Timer. Размеры кнопок/капсулы/панели, пороги раскладки, отступы HUD и визуальный
+стиль (`blurRadius`, тень, линза/хроматика, кант, штрих иконок, кольца, альфы/`shadowArgb`) берутся из
+ресурса `assets/stand_controls.properties` через неизменяемую модель `StandControlsMetrics`: адаптер
+`PropertiesStandControlsMetricsSource` читает его через порт `StandControlsMetricsSource`, composition
+root передаёт метрики конструкторами (при ошибке — предупреждение в stderr и `defaults()`), поэтому
+размеры/стиль меняются правкой ресурса без изменения кода.
 
 ### Персистентность размеров и позиции окон
 
@@ -743,6 +748,7 @@ colorPicker\
   assets\themes\wildberries.properties  тема по умолчанию (UI-токены, 3D-токены, iconResource WB)
   assets\themes\dark.properties         прежняя тёмная схема 1:1
   assets\default_scheme.json  фабричная схема цветов по умолчанию (5 ролей + цикл выбранных цветов)
+  assets\stand_controls.properties  настраиваемые размеры GL-панели кнопок, панели визуализации, HUD и стиль шейдера (UTF-8; меняются без правки кода)
   assets\app_icon.png         растровая иконка окна/шапки «вид модели сбоку» (тот же рисунок для темы dark)
   assets\app_icon_wb.png      растровая иконка окна/шапки «вид модели сбоку» (мастер, 1024×1024, тема wildberries)
   assets\app_icon_app.png     системная 3D-иконка: прозрачный ARGB 1024×1024, угол со знаками ∞ и ∯
@@ -1571,3 +1577,42 @@ FlatLaf: объявление переменных `@bgDeep = #0F0618`, ссыл
    `Color check: 48/48 OK` и `White clip check: OK`). Неверный id/битый файл не роняет приложение:
    предупреждение в статусе/stderr и откат на `wildberries`/fallback; успешный выбор запоминается
    в Preferences до следующего запуска без флага.
+
+---
+
+## 12. Ресурс параметров GL-панели и инъекция метрик (02.01.2027)
+
+Все настраиваемые размеры и визуальный стиль GL-панели кнопок 3D и панели визуализации вынесены в
+`assets/stand_controls.properties` (UTF-8, комментарии по-русски; размеры — логические px):
+
+- геометрия раскладки: `buttonDiameter=44`, `buttonGap=10`, `panelPadding=6`, `shadowMargin=8`,
+  `edgeMargin=8`, `modelOverlapAllowance=8`, `hysteresisGap=4`;
+- панель визуализации: `panelPreferredWidth=480`, `panelPreferredHeight=420`, `panelMinWidth=490`,
+  `panelMinHeight=466`;
+- HUD: `hudMarginX=10`, `hudMarginBottom=10`, `hudMinFrameMs=0.1`;
+- стиль GL-панели: `blurRadius=14`, `shadowOffset=2`, `shadowBlur=6`, `capsuleRadius=28`, `lensWidth=12`,
+  `lensShift=2.2`, `chromaShift=0.8`, `edgeFactor=0.55`, `borderWidth=1.1`, `borderStrength=0.65`,
+  `iconStroke=0.08`, `activeRingInset=2.6`, `focusRingOffset=2.4`;
+- альфы/цвет из токенов темы: `tintAlpha=150`, `borderAlpha=215`, `iconAlpha=240`,
+  `shadowArgb=0x73000000`.
+
+Слои: неизменяемая модель `domain.model.StandControlsMetrics` (валидация диапазонов, `defaults()` — точная
+копия ресурса для fallback), порт `domain.port.StandControlsMetricsSource` (`load()`), исключение
+`domain.exception.StandControlsMetricsException`, адаптер `data.asset.PropertiesStandControlsMetricsSource`
+(проверяет полноту обязательных ключей, парсинг целых/дробных чисел и ARGB). Composition root
+`ColorPickerApp` загружает ресурс один раз, печатает предупреждение в stderr при ошибке и передаёт
+`StandControlsMetrics.defaults()` в `CliRunner`/`StandPosterRunner` и `ColorPickerFrame` → `StandDockHost` →
+`StandRenderPanel`/`StandControlsBar`/`StandControlsLayoutState`/`StandRenderEngine` →
+`StandSceneRenderer` → `StandUiControlsRenderer`. `StandPosterRunner --ui-controls H|V` использует те же
+инжектированные метрики для раскладки и стиля. `StandShaders.UI_CONTROLS_FS` не содержит захардкоженных
+размеров: все числовые коэффициенты — именованные `const float/int`, стиль приходит новыми uniforms
+(`uCapsuleRadius`, `uLensWidth`, `uLensShift`, `uChromaShift`, `uEdgeFactor`, `uBorderWidth`,
+`uBorderStrength`, `uIconStroke`, `uActiveRingInset`, `uFocusRingOffset`), диаметр иконок вычисляется из
+радиуса кнопки (`uButtons[i].z`). Правило: магические числовые литералы запрещены — именованные константы
+(подробнее в `AGENTS.md` §26).
+
+Проверки: `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (157/157 tests)`
+(24 Domain, 17 Data, 110 Presentation, 6 ArchitectureGuard); `--stand-poster` WB и `--theme dark` →
+`Color check: 48/48 OK`, `White clip check: OK (0 clipped pixels)`; `--ui-controls H` (800×840) и
+`--ui-controls V` (800×760) с `--no-bloom` создают PNG, вне `uOuter` совпадают с базой без панели
+(max diff 0). Тесты с кастомными метриками доказывают, что размеры/стиль меняются без правки кода.

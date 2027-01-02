@@ -1,5 +1,6 @@
 package ru.macstudio.colorpicker.presentation.controller;
 
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
@@ -76,14 +77,20 @@ public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Res
     /** Стиль GL-панели — токены темы в ARGB (tint, accent, border, icon, shadow). */
     record SetUiStyle(int tintArgb, int accentArgb, int borderArgb, int iconArgb, int shadowArgb)
             implements StandCommand {
-        /** Один маппинг токенов UiTheme для GUI и постера (Color → ARGB через getRGB()). */
+        /** Маппинг токенов UiTheme с альфами и тенью из значений по умолчанию. */
         public static SetUiStyle fromUiTheme() {
+            return fromUiTheme(StandControlsMetrics.defaults());
+        }
+
+        /** Один маппинг токенов UiTheme для GUI и постера (Color → ARGB через getRGB()). */
+        public static SetUiStyle fromUiTheme(StandControlsMetrics metrics) {
+            StandControlsMetrics m = metrics == null ? StandControlsMetrics.defaults() : metrics;
             return new SetUiStyle(
-                    UiTheme.alpha(UiTheme.surfaceRaised(), 150).getRGB(),
+                    UiTheme.alpha(UiTheme.surfaceRaised(), m.tintAlpha()).getRGB(),
                     UiTheme.coral().getRGB(),
-                    UiTheme.alpha(UiTheme.borderLight(), 215).getRGB(),
-                    UiTheme.alpha(UiTheme.text(), 240).getRGB(),
-                    0x73000000);
+                    UiTheme.alpha(UiTheme.borderLight(), m.borderAlpha()).getRGB(),
+                    UiTheme.alpha(UiTheme.text(), m.iconAlpha()).getRGB(),
+                    m.shadowArgb());
         }
     }
 }

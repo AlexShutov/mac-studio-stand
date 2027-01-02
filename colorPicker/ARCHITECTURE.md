@@ -47,10 +47,10 @@
 
 ```
 src/ru/macstudio/colorpicker/
-  ColorPickerApp.java                    # main + composition root (ручная сборка зависимостей)
+  ColorPickerApp.java                    # main + composition root: загрузка StandControlsMetricsSource → метрики панели конструкторами
   app/
-    CliOptions.java                      # разбор аргументов (--out, --test/--selftest, --example, --help)
-    CliRunner.java                       # выполнение CLI-режимов без Swing
+    CliOptions.java                      # разбор аргументов (--out, --test/--selftest, --example, --help, --ui-controls)
+    CliRunner.java                       # выполнение CLI-режимов без Swing; получает метрики панели конструктором
   domain/
     package-info.java
     model/
@@ -203,6 +203,22 @@ B — Wildberries, C — Лазурные оттенки, D — Весенние
 `/assets/default_scheme.json`) даёт фабричную схему ролей и цикла; `PaletteService` приводит её к
 пресетам палитры и отдаёт `defaultScheme()`/`defaultColor()` (роль `BACKLIGHT` схемы; при отсутствии
 ресурса — совместимый резерв A1/пустой цикл).
+
+### 3.2a `StandControlsMetricsSource` (порт параметров GL-панели и панели визуализации)
+
+```java
+public interface StandControlsMetricsSource {
+    StandControlsMetrics load();
+}
+```
+
+Неизменяемая модель `domain.model.StandControlsMetrics` хранит все размерные/визуальные параметры GL-панели
+кнопок и панели визуализации (геометрия раскладки, preferred/min панели, HUD, стиль шейдера, альфы и
+`shadowArgb`) с валидацией диапазонов и `defaults()` — fallback, равным ресурсу. Адаптер
+`data.asset.PropertiesStandControlsMetricsSource` читает classpath `assets/stand_controls.properties` в
+UTF-8 через `Properties`, проверяет полноту обязательных ключей, парсинг целых/дробных чисел и ARGB и
+бросает `domain.exception.StandControlsMetricsException` с понятным сообщением при отсутствии/битом файле.
+Презентация получает метрики только конструкторами, не импортирует `data.*` и не печатает.
 
 ### 3.3 Контракт ошибок
 
@@ -418,7 +434,9 @@ SwingUtilities.invokeLater(() -> {
 ```
 
 - Конкретные классы `data.*` упоминаются только в `ColorPickerApp`, `app.CliRunner` (режим
-  `--example`) и тестах.
+  `--example`) и тестах. `ColorPickerApp` один раз загружает `PropertiesStandControlsMetricsSource().load()`
+  (при ошибке — предупреждение в stderr и `StandControlsMetrics.defaults()`) и передаёт метрики конструкторами
+  в `CliRunner`/`StandPosterRunner` и `ColorPickerFrame` → `StandDockHost` → панели/движок/рендерер.
 - CLI-режимы (`--test`, `--example`, `--help`) обрабатываются в `app.CliRunner` до создания
   Swing-окна; `--example` использует те же доменные сервисы/репозиторий, а не отдельную логику.
 - Назначение окон 1–44 видимо: карточка `AssignmentCard` строится и обновляется из view-model
@@ -512,15 +530,21 @@ NORTH с удалением из старого родителя (`buildDockedTr
   `SetUiDocked`, `SetUiStyle`) потокобезопасно кладутся в очередь `StandRenderEngine.send` и
   исполняются в потоке GL (`ApplicationListener.render`), где `StandSceneRenderer` рисует кадр; готовый кадр
   возвращается в Swing-панель через `SwingUtilities.invokeLater`.
-- Панель кнопок 3D — плавающий Liquid Glass на GL-движке: `StandControlsLayoutState` считает чистую
-  раскладку H/V с гистерезисом по высоте (кнопки 44 px, gap 10, padding 6, капсула 218×56,
+- Панель кнопок 3D — плавающий Liquid Glass на GL-движке: `StandControlsLayoutState` — экземплярное
+  состояние с внедрёнными `StandControlsMetrics` (ресурс `assets/stand_controls.properties`), считает чистую
+  раскладку H/V с гистерезисом по высоте (по умолчанию кнопки 44 px, gap 10, padding 6, капсула 218×56,
   shadowMargin 8, edge 8, порог H→V при зазоре <−8/высоте ≤699, возврат V→H при ≥−4/высоте ≥750,
-  форс V при ширине <234; 800×760 по политике — H), hit-test кнопок и тексты тултипов/имён;
+  форс V при ширине <234; 800×760 по политике — H; все размеры/пороги меняются ресурсом без кода), hit-test
+  кнопок и тексты тултипов/имён; `Layout` хранит `buttonRadius` и `shadowMargin`, статических размерных
+  констант нет (только `BUTTON_COUNT`, именованные индексы `BUTTON_TOGGLE/LEFT/RIGHT/DOCK`, `NO_BUTTON`);
   `StandUiControlsState` — неизменяемый снимок (раскладка, hover/pressed/focus, docked, rotating,
   clockwise, 5 ARGB-токенов). `StandSceneRenderer.render(pose, palette, ui)` пишет композит в
-  `targets.postFbo`, затем `StandUiControlsRenderer` (шейдер `UI_CONTROLS_FS`: тень/blur 13 тапов/
-  линза-хроматика/стекло/кнопки circle SDF с иконками, ранний выход вне `uOuter` сырым фоном 1:1,
-  BGR `.bgr` на входе/выходе) рисует финальный кадр в `targets.finalFbo` в том же `readFrame`;
+  `targets.postFbo`, затем `StandUiControlsRenderer` (шейдер `UI_CONTROLS_FS`: все числовые коэффициенты — именованные
+  `const float/int`, тень/blur 13 тапов/линза-хроматика/стекло/кнопки circle SDF с иконками, стиль приходит
+  новыми uniforms `uCapsuleRadius/uLensWidth/uLensShift/uChromaShift/uEdgeFactor/uBorderWidth/uBorderStrength/
+  uIconStroke/uActiveRingInset/uFocusRingOffset`, диаметр иконок — из радиуса `uButtons[i].z`; ранний выход
+  вне `uOuter` сырым фоном 1:1, BGR `.bgr` на входе/выходе) рисует финальный кадр в `targets.finalFbo` в том же
+  `readFrame`;
   `StandTargets` держит `postTex/postFbo` (RGBA8, GL_NEAREST). Перед UI-проходом — `glFinish()`
   (барьер видимости Apple GL). `StandControlsBar` — не Swing-компонент, владелец ввода/фокуса/
   тултипов/курсора/доступности (мышь до логики drag/pick, клавиши ←/→/↑/↓/Enter/Space без ловушки Tab,
@@ -644,13 +668,16 @@ NORTH с удалением из старого родителя (`buildDockedTr
   `StandUiControlsRenderer`; `presentation.controller` —
   `StandCamera`, `StandOrbitPose`, `StandTonemap`, `StandCommand`, `StandRotationState`, `StandControlButton`,
   `StandRenderViewState`, `StandControlsLayoutState`, `StandUiControlsState`, `SpaceMouseMapper`;
-  `domain.model`/`domain.port` — `SpaceMouseSample`/`SpaceMouseSource`;
+  `domain.model`/`domain.port`/`domain.exception` — `SpaceMouseSample`/`SpaceMouseSource`,
+  `StandControlsMetrics`/`StandControlsMetricsSource`/`StandControlsMetricsException`;
+  `data.asset` — `PropertiesStandControlsMetricsSource` (classpath `assets/stand_controls.properties`, UTF-8,
+  проверка ключей/чисел/ARGB);
   `data.input` — `SpaceMouseReportParser`/`HidSpaceMouseSource`; `app` — `SpaceMouseProbeRunner`;
   `presentation.view` — `StandRenderPanel`, `StandControlsBar` (не-Component владелец ввода GL-панели),
   `StandDockHost`, `ColorTablesPanel` (`StandTabsCard` удалён вместе с вкладками);
   `presentation.view.component` — `VerticalColumnLayout`;
-  состав зависимостей и загрузка ассета — в composition root `ColorPickerApp`
-  (`StandGeometryBinarySource`, `PreferencesDockStateRepository`). `presentation` не импортирует `data.*`
+  состав зависимостей и загрузка ассета/метрик — в composition root `ColorPickerApp`
+  (`StandGeometryBinarySource`, `PropertiesStandControlsMetricsSource`, `PreferencesDockStateRepository`). `presentation` не импортирует `data.*`
   и не печатает в консоль.
 
 ## 8. Сборка и тесты (Maven Wrapper + maven-shade-plugin, SelfTest без JUnit)
@@ -1013,3 +1040,35 @@ NORTH с удалением из старого родителя (`buildDockedTr
   рост, окно палитры, dock/undock, dark); живой пробник — `probe_before.txt`/`probe_after.txt`. Багхунт —
   `docs/BUGS.md` раздел «Багхунтинг порядка деградации при ресайзе (30.12.2026)», `BUG-R-01..02`;
   ручные пункты macOS — `tools/mac_check.md`.
+
+## 15. Ресурс параметров GL-панели и инъекция метрик (02.01.2027)
+
+- **Модель/порт/адаптер.** `domain.model.StandControlsMetrics` — неизменяемый набор всех размерных и
+  визуальных параметров GL-панели кнопок и панели визуализации (геометрия раскладки, preferred/min панели,
+  HUD, стиль шейдера, альфы и `shadowArgb`) с валидацией диапазонов и `defaults()`, совпадающими с ресурсом;
+  порт `domain.port.StandControlsMetricsSource` (`load()`); исключение
+  `domain.exception.StandControlsMetricsException`; адаптер `data.asset.PropertiesStandControlsMetricsSource`
+  читает classpath `/assets/stand_controls.properties` (UTF-8) и проверяет полноту обязательных ключей,
+  целые/дробные числа и ARGB `0xAARRGGBB`.
+- **Инъекция.** Composition root `ColorPickerApp` загружает метрики один раз (при ошибке — предупреждение в
+  stderr и `StandControlsMetrics.defaults()` без падения GUI) и передаёт конструкторами: `CliRunner` →
+  `StandPosterRunner`, `ColorPickerFrame` → `StandDockHost` → `StandRenderPanel`/`StandControlsBar` →
+  `StandControlsLayoutState`, `StandRenderEngine` → `StandSceneRenderer` → `StandUiControlsRenderer`. Старые
+  конструкторы без метрик делегируют `defaults()` для совместимости тестов. `StandControlsLayoutState` —
+  экземплярное состояние (`orientation`/`layoutFor`/hit-test/пороги из метрик; `Layout` хранит радиус кнопки и
+  `shadowMargin`), `StandRenderPanel` — размеры preferred/min и HUD из метрик, стиль —
+  `StandCommand.SetUiStyle.fromUiTheme(metrics)`, `StandPosterRunner --ui-controls H|V` — раскладка/стиль из
+  инжектированных метрик; `StandUiControlsRenderer` передаёт все стилевые параметры новыми uniforms в
+  `UI_CONTROLS_FS` (все коэффициенты шейдера — именованные константы), диаметр иконок вычисляется из радиуса
+  кнопки `uButtons[i].z`.
+- **Правило.** Магические числовые литералы в новых/затронутых методах запрещены — именованные константы
+  (структурные 0/1 — по возможности тоже именованные смысловые константы). Все настраиваемые размеры/стиль
+  меняются правкой `assets/stand_controls.properties` без изменения кода.
+- **Проверки.** `DataSelfTest.testStandControlsMetricsResource` (ресурс в classpath равен `defaults()`,
+  валидация, ошибки отсутствующего/неполного/нечислового/вне диапазона/битого ARGB ресурса);
+  `PresentationSelfTest.testStandControlsCustomMetrics` (кастомные метрики меняют капсулу/центры/hit-радиус/
+  пороги/форс V, размеры панели, ARGB стиля, раскладку bar/host и доступны конструкторам engine/renderer/
+  runner) и `testStandControlsNoMagicNumbers` (скан новых классов и формул `UI_CONTROLS_FS` без литералов).
+  Итог: `./build.sh` → Built; `--test` → `SELF-TEST RESULT: PASS (157/157 tests)` (24 Domain, 17 Data,
+  110 Presentation, 6 ArchitectureGuard); постеры WB/dark → `Color check: 48/48 OK`, `White clip check: OK`;
+  `--ui-controls H|V` с `--no-bloom` — PNG создаются, вне `uOuter` max diff 0.
