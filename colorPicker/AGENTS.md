@@ -1063,3 +1063,39 @@ harness T8 `/tmp/kilo/cp_t8` — 44/44 PASS):
   330 — плитки ~27×27, правый отступ сжат; 879 — всё восстановлено). Итог: `./build.sh` → Built;
   `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (149/149 tests)`. Документы: `TESTING.md`,
   `docs/BUGS.md` (`BUG-MAC-UI-09`).
+
+## 22. Доработка 02.01.2027: иконка-мусорка и плавный съезд кнопки очистки по MigLayout
+
+Ветка `agent/2027-01-02-selected-trash-button-slide` от `main` (правки начаты в ветке после замечания
+пользователя о правилах AGENTS: ветка от main, никаких хардкодов геометрии/цветов — именованные
+константы и токены темы).
+- **Кнопка очистки — иконка-мусорка.** Вместо текстовой `RoundButton("Очистить список", 140×28)`
+  добавлен компонент `presentation.view.component.TrashButton`: квадрат 28×28 (`TrashButton.SIZE`),
+  полупрозрачный фон из токенов `UiTheme` (`surfaceRaised/surfaceHover/purpleDark` с alpha-константами
+  `BG_ALPHA_*`, рамка `borderLight/coral` `BORDER_ALPHA_*`, иконка корзины линиями/`Path2D` с
+  константами геометрии `*_RATIO`, `*_HALF_RATIO`, `*_STROKE`), без текста, tooltip и accessible
+  name `TrashButton.ACTION_NAME` («Очистить список — удалить все выбранные цвета»); клик вызывает
+  `controller.onClearClicked()`. При узкой ширине (<430) кнопка встаёт второй строкой под заголовком
+  слева (как раньше), при полной ширине — справа в строке заголовка.
+- **Constraint-based раскладка и плавный съезд вниз (`SelectedColorsCard`, MigLayout).** Отдельный
+  контейнер-шапка с `BorderLayout` удалён; содержимое карточки — один `MigLayout` с динамическими
+  `insets`/столбцами/строками (`migConstraints`, `rebuildContentLayout`): заголовок и тело — ячейки
+  сетки (`hidemode 3`, при скрытии заголовка его строка схлопывается в 0), кнопка очистки добавлена
+  как абсолютно позиционированный оверлей `pos` и при скрытии заголовка на уровне 5 остаётся
+  видимой: едет из строки шапки вниз в свободную правую область тела, к нижнему правому углу
+  (`container.x2-SIDE_PADDING-buttonW`, `container.y2-bottomPadding-buttonH`), не занимая отдельной
+  строки и не увеличивая высоту карточки (политика высот 194/… и `heightAtLevel` сохранены).
+  Переход анимируется `javax.swing.Timer` (`BUTTON_SLIDE_FRAME_MS=16`, `BUTTON_SLIDE_MS=180`,
+  ease-out cubic степень `BUTTON_SLIDE_EASE_POWER=3`) обновлением `MigLayout.setComponentConstraints`;
+  при невидимом компоненте (headless/тесты) позиция ставится сразу. В `applyNarrowHeader` также
+  перестраиваются констрейнты и при горизонтальном сужении кнопка переезжает на вторую строку.
+  Отступы заданы через MigLayout `insets` (`top right bottom left`), поэтому `container.x2/y2`
+  работают без двойного учёта рамки.
+- **Тест `testSelectedClearButtonTrashAndSlide`:** проверяет размер 28×28, отсутствие текста,
+  tooltip/accessible name, полупрозрачность фона и более плотную иконку (alpha пикселей), что при
+  каждом вертикальном шаге 0→5 кнопка остаётся видимой, на уровне 5 заголовок скрыт, кнопка
+  сместилась вниз (>15 px) к нижнему правому углу с зазором ≤6 px, клик очищает выбранные цвета,
+  после reset заголовок и кнопка возвращаются в шапку. Обновлены проверки заголовка выбранных
+  цветов и компактной карточки под `TrashButton`. Итог: `./build.sh` → Built;
+  `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`. Документы: `TESTING.md`,
+  `docs/BUGS.md` (`BUG-MAC-UI-10`).
