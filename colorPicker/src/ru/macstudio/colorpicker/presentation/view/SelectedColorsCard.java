@@ -3,14 +3,12 @@ package ru.macstudio.colorpicker.presentation.view;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.GraphicsEnvironment;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.Timer;
 
 import net.miginfocom.swing.MigLayout;
 
@@ -58,19 +56,13 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
     /** Ступени вертикальной деградации: 0 база, 1 минимальные отступы, 2..4 сжатие грида 0.9/0.8/0.7, 5 скрытие заголовка. */
     private static final int MAX_VERTICAL_LEVEL = 5;
     private static final double[] GRID_SCALES = {1.0, 1.0, 0.9, 0.8, 0.7, 0.7};
-    private static final int NARROW_TITLE_GAP = 4;
     private static final int HEADER_TITLE_BUTTON_GAP = 10;
-    private static final int BUTTON_SLIDE_MS = 180;
-    private static final int BUTTON_SLIDE_FRAME_MS = 16;
-    private static final double BUTTON_SLIDE_EASE_POWER = 3.0;
     private int baseBorderTop = 10;
     private int baseBorderBottom = 10;
     private int baseVgap = 8;
     private int verticalLevel;
     private boolean narrowHeader;
     private boolean compactSpacing;
-    private int buttonY;
-    private Timer buttonSlideTimer;
     private List<AppColor> renderedSelected = List.of();
 
     public SelectedColorsCard(ColorPickerController controller) {
@@ -102,7 +94,7 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
 
         body = new SelectedColorsPanel(mainColors, sequence, new CapacityOrientationStrategy());
         add(inner, BorderLayout.CENTER);
-        rebuildContentLayout(null);
+        rebuildContentLayout();
         render(vm);
     }
 
@@ -130,29 +122,19 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
         return level >= 1 ? MIN_HEADER_GAP : baseVgap;
     }
 
-    /** Высота шапки: широкая строка 28 px (кнопка выше заголовка) или узкая двухстрочная 19+4+28 px. */
+    /** Высота строки шапки: заголовок и кнопка-мусорка в одной строке сверху справа. */
     private int headerHeight() {
-        int titleH = title.getPreferredSize().height;
-        int buttonH = clearButton.getPreferredSize().height;
-        if (narrowHeader) {
-            return titleH + NARROW_TITLE_GAP + buttonH;
-        }
-        return Math.max(titleH, buttonH);
+        return Math.max(title.getPreferredSize().height, clearButton.getPreferredSize().height);
     }
 
     /** Применяет состояние вертикальной деградации: отступы, масштаб грида и видимость заголовка. */
     private void applyVerticalState(int level) {
-        int width = getWidth() > 0 ? getWidth() : ColorPickerLayoutState.TABLES_FULL_WIDTH;
-        int previousLevel = verticalLevel;
-        int startY = buttonTargetY(previousLevel, width);
         int clamped = Math.max(0, Math.min(MAX_VERTICAL_LEVEL, level));
         verticalLevel = clamped;
         boolean headerVisible = clamped < MAX_VERTICAL_LEVEL;
         title.setVisible(headerVisible);
         body.setGridScale(GRID_SCALES[clamped]);
-        rebuildContentLayout(null);
-        int targetY = buttonTargetY(clamped, width);
-        animateButtonTo(startY, targetY);
+        rebuildContentLayout();
         revalidate();
         repaint();
     }
@@ -168,23 +150,6 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
                 + (headerVisibleState ? headerHeight + headerGapAt(clamped) : 0) + bodyHeight;
     }
 
-    /** Y кнопки в координатах панели контента: в строке шапки сверху или внизу справа в теле. */
-    private int buttonTargetY(int level, int width) {
-        int buttonH = clearButton.getPreferredSize().height;
-        if (level >= MAX_VERTICAL_LEVEL) {
-            return Math.max(0, heightAtLevel(level, width) - bottomPaddingAt(level) - buttonH);
-        }
-        int top = topPaddingAt(level);
-        if (narrowHeader) {
-            return top + title.getPreferredSize().height + NARROW_TITLE_GAP;
-        }
-        return top;
-    }
-
-    private MigLayout currentMigLayout() {
-        return inner.getLayout() instanceof MigLayout mig ? mig : null;
-    }
-
     private String migConstraints() {
         int top = topPaddingAt(verticalLevel);
         int bottom = bottomPaddingAt(verticalLevel);
@@ -192,38 +157,28 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
                 + ", fillx, filly, hidemode 3, wrap 1";
     }
 
-    private String buttonConstraint(Integer animatedY) {
+    /** Кнопка очистки пристыкована к правому верхнему углу корневой панели и не зависит от тела. */
+    private String buttonConstraint() {
         int buttonW = clearButton.getPreferredSize().width;
         int buttonH = clearButton.getPreferredSize().height;
-        boolean headerVisible = verticalLevel < MAX_VERTICAL_LEVEL;
-        String xExpr = headerVisible && narrowHeader
-                ? String.valueOf(SIDE_PADDING)
-                : "(container.x2-" + SIDE_PADDING + "-" + buttonW + ")";
-        String y;
-        if (animatedY != null) {
-            y = String.valueOf(animatedY);
-        } else if (!headerVisible) {
-            y = "(container.y2-" + bottomPaddingAt(verticalLevel) + "-" + buttonH + ")";
-        } else if (narrowHeader) {
-            y = String.valueOf(topPaddingAt(verticalLevel) + title.getPreferredSize().height + NARROW_TITLE_GAP);
-        } else {
-            y = String.valueOf(topPaddingAt(verticalLevel));
-        }
-        return "pos " + xExpr + " " + y + ", w " + buttonW + "!, h " + buttonH + "!";
+        return "pos (container.x2-" + SIDE_PADDING + "-" + buttonW + ") "
+                + topPaddingAt(verticalLevel)
+                + ", w " + buttonW + "!, h " + buttonH + "!";
     }
 
     /**
-     * Перестраивает констрейнты MigLayout для текущего состояния: заголовок и тело — обычные
-     * ячейки, кнопка очистки — абсолютно позиционированный оверлей (pos), который при скрытии
-     * заголовка переезжает вниз в свободную правую область тела, не занимая отдельной строки.
+     * Плоская иерархия MigLayout: в корневой панели лежат заголовок, тело-грид и кнопка очистки
+     * как отдельные дети. Кнопка пристыкована справа сверху абсолютной позицией и остаётся на
+     * месте при сжатии: при скрытии заголовка его строка схлопывается, тело поднимается, а
+     * кнопка не уезжает вниз и не занимает отдельную строку.
      */
-    private void rebuildContentLayout(Integer animatedY) {
+    private void rebuildContentLayout() {
         inner.removeAll();
         boolean headerVisible = verticalLevel < MAX_VERTICAL_LEVEL;
         int gap = headerGapAt(verticalLevel);
-        String rows;
         int buttonW = clearButton.getPreferredSize().width;
-        int buttonH = clearButton.getPreferredSize().height;
+        String columns = "[grow]" + HEADER_TITLE_BUTTON_GAP + "[" + buttonW + "!]";
+        String rows;
         String bodyConstraints;
         if (!headerVisible) {
             rows = "[grow]";
@@ -231,71 +186,18 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
             inner.add(title, "hidemode 3, h 0:0:0");
             title.setVisible(false);
             bodyConstraints = "growx, growy";
-        } else if (narrowHeader) {
-            int titleH = title.getPreferredSize().height;
-            rows = "[]" + NARROW_TITLE_GAP + "[" + buttonH + "!]" + gap + "[grow]";
-            inner.setLayout(new MigLayout(migConstraints(), "[grow]", rows));
-            inner.add(title, "growx, h " + titleH + "!");
-            title.setVisible(true);
-            bodyConstraints = "growx, growy";
         } else {
             int headerH = headerHeight();
             rows = "[" + headerH + "!]" + gap + "[grow]";
-            String columns = "[grow]" + HEADER_TITLE_BUTTON_GAP + "[" + buttonW + "!]";
             inner.setLayout(new MigLayout(migConstraints(), columns, rows));
             inner.add(title, "growx, h " + headerH + "!");
             title.setVisible(true);
             bodyConstraints = "spanx 2, growx, growy";
         }
         inner.add(body, bodyConstraints);
-        inner.add(clearButton, buttonConstraint(animatedY));
+        inner.add(clearButton, buttonConstraint());
         inner.revalidate();
         inner.repaint();
-    }
-
-    private void applyButtonConstraint(Integer animatedY) {
-        MigLayout mig = currentMigLayout();
-        if (mig == null) {
-            return;
-        }
-        mig.setComponentConstraints(clearButton, buttonConstraint(animatedY));
-    }
-
-    /** Плавное скольжение кнопки очистки по вертикали (Swing Timer, ease-out cubic) при деградации. */
-    private void animateButtonTo(int fromY, int toY) {
-        if (buttonSlideTimer != null) {
-            buttonSlideTimer.stop();
-            buttonSlideTimer = null;
-        }
-        buttonY = toY;
-        if (fromY == toY || !isShowing() || GraphicsEnvironment.isHeadless()) {
-            applyButtonConstraint(null);
-            inner.revalidate();
-            inner.repaint();
-            return;
-        }
-        final long startedAt = System.nanoTime();
-        buttonSlideTimer = new Timer(BUTTON_SLIDE_FRAME_MS, event -> {
-            double elapsedMs = (System.nanoTime() - startedAt) / 1_000_000.0;
-            double t = Math.max(0.0, Math.min(1.0, elapsedMs / BUTTON_SLIDE_MS));
-            double eased = 1.0 - Math.pow(1.0 - t, BUTTON_SLIDE_EASE_POWER);
-            int y = (int) Math.round(fromY + (toY - fromY) * eased);
-            buttonY = y;
-            applyButtonConstraint(y);
-            inner.revalidate();
-            inner.repaint();
-            if (t >= 1.0) {
-                Timer timer = (Timer) event.getSource();
-                timer.stop();
-                buttonSlideTimer = null;
-                buttonY = toY;
-                applyButtonConstraint(null);
-                inner.revalidate();
-                inner.repaint();
-            }
-        });
-        buttonSlideTimer.setCoalesce(true);
-        buttonSlideTimer.start();
     }
 
     /**
@@ -334,14 +236,8 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
         if (narrow == narrowHeader) {
             return;
         }
-        int width = getWidth() > 0 ? getWidth() : 792;
-        int startY = buttonTargetY(verticalLevel, width);
         narrowHeader = narrow;
-        rebuildContentLayout(null);
-        int targetY = buttonTargetY(verticalLevel, width);
-        animateButtonTo(startY, targetY);
-        inner.revalidate();
-        inner.repaint();
+        rebuildContentLayout();
     }
 
     /** Высота карточки при заданной ширине без смены видимости (общая стратегия замера). */
