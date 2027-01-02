@@ -57,6 +57,8 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
     private static final int MAX_VERTICAL_LEVEL = 5;
     private static final double[] GRID_SCALES = {1.0, 1.0, 0.9, 0.8, 0.7, 0.7};
     private static final int HEADER_TITLE_BUTTON_GAP = 10;
+    /** Равные отступы кнопки очистки от правого и верхнего краёв корня (половина бокового поля). */
+    private static final int BUTTON_CORNER_PADDING = SIDE_PADDING / 2;
     private int baseBorderTop = 10;
     private int baseBorderBottom = 10;
     private int baseVgap = 8;
@@ -161,8 +163,8 @@ public final class SelectedColorsCard extends CardPanel implements ThemeAware, C
     private String buttonConstraint() {
         int buttonW = clearButton.getPreferredSize().width;
         int buttonH = clearButton.getPreferredSize().height;
-        return "pos (container.x2-" + SIDE_PADDING + "-" + buttonW + ") "
-                + topPaddingAt(verticalLevel)
+        return "pos (container.x2-" + BUTTON_CORNER_PADDING + "-" + buttonW + ") "
+                + BUTTON_CORNER_PADDING
                 + ", w " + buttonW + "!, h " + buttonH + "!";
     }
 
