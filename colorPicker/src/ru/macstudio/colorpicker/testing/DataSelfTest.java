@@ -1240,13 +1240,13 @@ public final class DataSelfTest extends TestSuite {
         StandControlsMetrics defaults = StandControlsMetrics.defaults();
         StandControlsMetrics loaded = new PropertiesStandControlsMetricsSource().load();
         eq(defaults, loaded, "resource values equal StandControlsMetrics.defaults()");
-        eq(44, loaded.buttonDiameter(), "buttonDiameter 44");
-        eq(10, loaded.buttonGap(), "buttonGap 10");
-        eq(6, loaded.panelPadding(), "panelPadding 6");
-        eq(8, loaded.shadowMargin(), "shadowMargin 8");
-        eq(8, loaded.edgeMargin(), "edgeMargin 8");
-        eq(8, loaded.modelOverlapAllowance(), "modelOverlapAllowance 8");
-        eq(4, loaded.hysteresisGap(), "hysteresisGap 4");
+        eq(33, loaded.buttonDiameter(), "buttonDiameter 33");
+        eq(8, loaded.buttonGap(), "buttonGap 8");
+        eq(5, loaded.panelPadding(), "panelPadding 5");
+        eq(6, loaded.shadowMargin(), "shadowMargin 6");
+        eq(6, loaded.edgeMargin(), "edgeMargin 6");
+        eq(6, loaded.modelOverlapAllowance(), "modelOverlapAllowance 6");
+        eq(3, loaded.hysteresisGap(), "hysteresisGap 3");
         eq(480, loaded.panelPreferredWidth(), "panelPreferredWidth 480");
         eq(420, loaded.panelPreferredHeight(), "panelPreferredHeight 420");
         eq(490, loaded.panelMinWidth(), "panelMinWidth 490");
@@ -1254,19 +1254,19 @@ public final class DataSelfTest extends TestSuite {
         eq(10, loaded.hudMarginX(), "hudMarginX 10");
         eq(10, loaded.hudMarginBottom(), "hudMarginBottom 10");
         eq(0.1f, loaded.hudMinFrameMs(), "hudMinFrameMs 0.1");
-        eq(14, loaded.blurRadius(), "blurRadius 14");
+        eq(11, loaded.blurRadius(), "blurRadius 11");
         eq(2, loaded.shadowOffset(), "shadowOffset 2");
-        eq(6, loaded.shadowBlur(), "shadowBlur 6");
-        eq(28f, loaded.capsuleRadius(), "capsuleRadius 28");
-        eq(12f, loaded.lensWidth(), "lensWidth 12");
-        eq(2.2f, loaded.lensShift(), "lensShift 2.2");
-        eq(0.8f, loaded.chromaShift(), "chromaShift 0.8");
+        eq(5, loaded.shadowBlur(), "shadowBlur 5");
+        eq(21f, loaded.capsuleRadius(), "capsuleRadius 21");
+        eq(9f, loaded.lensWidth(), "lensWidth 9");
+        eq(1.65f, loaded.lensShift(), "lensShift 1.65");
+        eq(0.6f, loaded.chromaShift(), "chromaShift 0.6");
         eq(0.55f, loaded.edgeFactor(), "edgeFactor 0.55");
-        eq(1.1f, loaded.borderWidth(), "borderWidth 1.1");
+        eq(0.825f, loaded.borderWidth(), "borderWidth 0.825");
         eq(0.65f, loaded.borderStrength(), "borderStrength 0.65");
         eq(0.08f, loaded.iconStroke(), "iconStroke 0.08");
-        eq(2.6f, loaded.activeRingInset(), "activeRingInset 2.6");
-        eq(2.4f, loaded.focusRingOffset(), "focusRingOffset 2.4");
+        eq(1.95f, loaded.activeRingInset(), "activeRingInset 1.95");
+        eq(1.8f, loaded.focusRingOffset(), "focusRingOffset 1.8");
         eq(150, loaded.tintAlpha(), "tintAlpha 150");
         eq(215, loaded.borderAlpha(), "borderAlpha 215");
         eq(240, loaded.iconAlpha(), "iconAlpha 240");
@@ -1290,7 +1290,7 @@ public final class DataSelfTest extends TestSuite {
 
         Path partialDir = Files.createTempDirectory("cp-controls-partial-");
         try {
-            writeControlsResource(partialDir, "buttonDiameter=44\n");
+            writeControlsResource(partialDir, "buttonDiameter=33\n");
             try (URLClassLoader isolated = new URLClassLoader(new URL[]{partialDir.toUri().toURL()}, null)) {
                 boolean partialThrown = false;
                 try {
@@ -1308,7 +1308,7 @@ public final class DataSelfTest extends TestSuite {
         Path badIntDir = Files.createTempDirectory("cp-controls-badint-");
         try {
             writeControlsResource(badIntDir,
-                    resourceText.replace("buttonDiameter=44", "buttonDiameter=abc"));
+                    resourceText.replace("buttonDiameter=33", "buttonDiameter=abc"));
             try (URLClassLoader isolated = new URLClassLoader(new URL[]{badIntDir.toUri().toURL()}, null)) {
                 boolean badIntThrown = false;
                 try {
@@ -1326,7 +1326,7 @@ public final class DataSelfTest extends TestSuite {
         Path badRangeDir = Files.createTempDirectory("cp-controls-range-");
         try {
             writeControlsResource(badRangeDir,
-                    resourceText.replace("buttonDiameter=44", "buttonDiameter=0"));
+                    resourceText.replace("buttonDiameter=33", "buttonDiameter=0"));
             try (URLClassLoader isolated = new URLClassLoader(new URL[]{badRangeDir.toUri().toURL()}, null)) {
                 boolean rangeThrown = false;
                 try {
