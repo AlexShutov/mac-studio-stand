@@ -13,6 +13,7 @@ import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.ThemeModel;
 import ru.macstudio.colorpicker.domain.port.DockStateRepository;
@@ -49,18 +50,27 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView, W
     private Consumer<ThemeModel> themeListener;
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository, Runnable onClosed) {
-        this(controller, geometry, dockRepository, onClosed, null, null);
+        this(controller, geometry, dockRepository, onClosed, null, null, StandControlsMetrics.defaults());
     }
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository,
                             Runnable onClosed, SpaceMouseSource spaceMouseSource) {
-        this(controller, geometry, dockRepository, onClosed, spaceMouseSource, null);
+        this(controller, geometry, dockRepository, onClosed, spaceMouseSource, null, StandControlsMetrics.defaults());
     }
 
     public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository,
                             Runnable onClosed, SpaceMouseSource spaceMouseSource, ThemeController themeController) {
+        this(controller, geometry, dockRepository, onClosed, spaceMouseSource, themeController,
+                StandControlsMetrics.defaults());
+    }
+
+    public ColorPickerFrame(ColorPickerController controller, StandGeometry geometry, DockStateRepository dockRepository,
+                            Runnable onClosed, SpaceMouseSource spaceMouseSource, ThemeController themeController,
+                            StandControlsMetrics controlsMetrics) {
         super("Mac Studio · Color Picker — цвета 44 окон");
         this.themeController = themeController;
+        StandControlsMetrics metrics =
+                controlsMetrics == null ? StandControlsMetrics.defaults() : controlsMetrics;
         if (controller == null) {
             throw new IllegalArgumentException("Контроллер не задан");
         }
@@ -136,7 +146,7 @@ public final class ColorPickerFrame extends JFrame implements ColorPickerView, W
         SceneTheme initialSceneTheme = themeController == null
                 ? SceneTheme.defaults() : themeController.currentSceneTheme();
         standDockHost = new StandDockHost(geometry, controller, vm, dockRepository, this, spaceMouseSource,
-                initialSceneTheme);
+                initialSceneTheme, metrics);
         statusBar = new StatusBarPanel();
         cardWindowsHost = new CardWindowsHost(this, controller, vm, ColorTablesHost.SHOW_ASSIGNMENT);
         tablesHost = new ColorTablesHost(controller, vm, cardWindowsHost::toggleAssignmentWindow,

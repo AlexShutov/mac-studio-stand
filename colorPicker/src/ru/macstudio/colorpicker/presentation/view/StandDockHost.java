@@ -19,6 +19,7 @@ import javax.swing.Timer;
 
 import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.SpaceMouseSample;
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.DockStateRepository;
 import ru.macstudio.colorpicker.domain.port.SpaceMouseSource;
@@ -39,7 +40,13 @@ import ru.macstudio.colorpicker.presentation.theme.ThemeRefresh;
  * Клик по вырезу превращает в выделение цвета через контроллер.
  */
 public final class StandDockHost extends JPanel {
+    private static final String WINDOW_TITLE = "Mac Studio · Визуализация";
+    private static final String MISSING_GEOMETRY_REASON = "Модель подставки не найдена (assets/stand.bin)";
+    private static final int DEFAULT_UNDOCKED_WIDTH = 960;
+    private static final int DEFAULT_UNDOCKED_HEIGHT = 640;
+
     private final ColorPickerController controller;
+    private final StandControlsMetrics metrics;
     private final StandRenderPanel panel;
     private final StandControlsBar controls;
     private final JDialog window;
@@ -59,26 +66,36 @@ public final class StandDockHost extends JPanel {
 
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner) {
-        this(geometry, controller, vm, repository, owner, null, SceneTheme.defaults());
+        this(geometry, controller, vm, repository, owner, null, SceneTheme.defaults(),
+                StandControlsMetrics.defaults());
     }
 
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner, SpaceMouseSource spaceMouseSource) {
-        this(geometry, controller, vm, repository, owner, spaceMouseSource, SceneTheme.defaults());
+        this(geometry, controller, vm, repository, owner, spaceMouseSource, SceneTheme.defaults(),
+                StandControlsMetrics.defaults());
     }
 
     public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
                          DockStateRepository repository, Frame owner, SpaceMouseSource spaceMouseSource,
                          SceneTheme sceneTheme) {
+        this(geometry, controller, vm, repository, owner, spaceMouseSource, sceneTheme,
+                StandControlsMetrics.defaults());
+    }
+
+    public StandDockHost(StandGeometry geometry, ColorPickerController controller, ColorPickerViewModel vm,
+                         DockStateRepository repository, Frame owner, SpaceMouseSource spaceMouseSource,
+                         SceneTheme sceneTheme, StandControlsMetrics controlsMetrics) {
         super(new BorderLayout());
+        this.metrics = controlsMetrics == null ? StandControlsMetrics.defaults() : controlsMetrics;
         this.initialSceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
         this.controller = controller;
         this.repository = repository;
         this.owner = owner;
         this.spaceMouseSource = spaceMouseSource;
         setOpaque(false);
-        String reason = geometry == null ? "Модель подставки не найдена (assets/stand.bin)" : null;
-        panel = new StandRenderPanel(geometry, reason, this::deliverPick, initialSceneTheme);
+        String reason = geometry == null ? MISSING_GEOMETRY_REASON : null;
+        panel = new StandRenderPanel(geometry, reason, this::deliverPick, initialSceneTheme, metrics);
         if (spaceMouseSource != null) {
             panel.setSpaceMouseWheelFilter(spaceMouseSource::consumeDriverWheelEvent);
         }
@@ -89,11 +106,11 @@ public final class StandDockHost extends JPanel {
             add(panel, BorderLayout.CENTER);
             return;
         }
-        controls = new StandControlsBar(panel, this::toggleDock);
+        controls = new StandControlsBar(panel, this::toggleDock, metrics);
         add(panel, BorderLayout.CENTER);
-        window = new JDialog(owner, "Mac Studio · Визуализация", false);
+        window = new JDialog(owner, WINDOW_TITLE, false);
         window.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
-        window.setMinimumSize(new Dimension(StandRenderPanel.MIN_WIDTH, StandRenderPanel.MIN_HEIGHT));
+        window.setMinimumSize(new Dimension(metrics.panelMinWidth(), metrics.panelMinHeight()));
         window.setIconImages(AppIconFactory.createWindowIcons());
         window.addWindowListener(new WindowAdapter() {
             @Override
@@ -225,8 +242,8 @@ public final class StandDockHost extends JPanel {
             decoW = insets.left + insets.right;
             decoH = insets.top + insets.bottom;
         }
-        Dimension minimum = minimumWindowSize(decoW, decoH, StandRenderPanel.MIN_WIDTH,
-                StandRenderPanel.MIN_HEIGHT);
+        Dimension minimum = minimumWindowSize(decoW, decoH, metrics.panelMinWidth(),
+                metrics.panelMinHeight());
         windowResizeGuard.setLogicalMinimum(minimum.width, minimum.height);
         if (window.getMinimumSize().width != minimum.width || window.getMinimumSize().height != minimum.height) {
             window.setMinimumSize(minimum);
@@ -286,8 +303,8 @@ public final class StandDockHost extends JPanel {
         remove(panel);
         window.add(panel, BorderLayout.CENTER);
         panel.setVisible(true);
-        window.setSize(saved == null ? 960 : Math.max(StandRenderPanel.MIN_WIDTH, saved.width()),
-                saved == null ? 640 : Math.max(StandRenderPanel.MIN_HEIGHT, saved.height()));
+        window.setSize(saved == null ? DEFAULT_UNDOCKED_WIDTH : Math.max(metrics.panelMinWidth(), saved.width()),
+                saved == null ? DEFAULT_UNDOCKED_HEIGHT : Math.max(metrics.panelMinHeight(), saved.height()));
         Rectangle screen = screenBoundsOf(owner);
         Point center = centerOnScreen(screen, window.getSize());
         window.setLocation(center.x, center.y);

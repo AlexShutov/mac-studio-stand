@@ -20,6 +20,7 @@ import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
 import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState;
@@ -33,37 +34,57 @@ import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
  * фокус, тултипы, курсор и доступность. Рисунок панели делает GL-движок по командам панели.
  */
 public final class StandControlsBar {
+    private static final int FOCUS_DELTA_PREV = -1;
+    private static final int FOCUS_DELTA_NONE = 0;
+    private static final int FOCUS_DELTA_NEXT = 1;
+    private static final int MIN_VIEW_DIMENSION = 1;
+    private static final String ACTION_PREV = "stand-ui-prev";
+    private static final String ACTION_NEXT = "stand-ui-next";
+    private static final String ACTION_ACTIVATE = "stand-ui-activate";
+    private static final int NO_MODIFIERS = 0;
+    private static final int POINTER_UNSET = Integer.MIN_VALUE;
+    private static final int ACCESSIBLE_ACTION_FIRST = 0;
+    private static final int ACCESSIBLE_ACTION_COUNT = 1;
+    private static final int NO_ACCESSIBLE_CHILDREN = 0;
+    private static final int NO_BUTTON = StandControlsLayoutState.NO_BUTTON;
+
     private final StandRenderPanel panel;
     private final Runnable onDockToggle;
+    private final StandControlsLayoutState layoutState;
     private Orientation orientation = Orientation.HORIZONTAL;
     private Layout layout;
     private boolean docked = true;
-    private int hover = -1;
-    private int pressed = -1;
-    private int focusButton = -1;
+    private int hover = NO_BUTTON;
+    private int pressed = NO_BUTTON;
+    private int focusButton = NO_BUTTON;
     private boolean focusOwner;
     private boolean pressActive;
     private boolean handCursor;
     private boolean cursorInside;
-    private int lastMouseX = -1;
-    private int lastMouseY = -1;
-    private int lastPointerHover = -1;
-    private int lastPointerPressed = -1;
-    private int lastPointerFocus = -1;
+    private int lastMouseX = NO_BUTTON;
+    private int lastMouseY = NO_BUTTON;
+    private int lastPointerHover = NO_BUTTON;
+    private int lastPointerPressed = NO_BUTTON;
+    private int lastPointerFocus = NO_BUTTON;
 
     public StandControlsBar(StandRenderPanel panel, Runnable onDockToggle) {
+        this(panel, onDockToggle, panel == null ? StandControlsMetrics.defaults() : panel.metrics());
+    }
+
+    public StandControlsBar(StandRenderPanel panel, Runnable onDockToggle, StandControlsMetrics metrics) {
         if (panel == null) {
             throw new IllegalArgumentException("Панель визуализации не задана");
         }
         this.panel = panel;
         this.onDockToggle = onDockToggle;
+        this.layoutState = new StandControlsLayoutState(metrics == null ? panel.metrics() : metrics);
         panel.installControls(this);
         installKeys();
         panel.addFocusListener(new FocusAdapter() {
             @Override
             public void focusGained(FocusEvent e) {
                 focusOwner = true;
-                focusButton = Math.max(0, focusButton);
+                focusButton = Math.max(StandControlsLayoutState.BUTTON_TOGGLE, focusButton);
                 sendPointer();
             }
 
@@ -95,22 +116,22 @@ public final class StandControlsBar {
 
     /** Размер вьюшки изменился: пересчёт ориентации/раскладки, hover по последнему курсору. */
     public void viewResized(int width, int height) {
-        if (width <= 0 || height <= 0) {
+        if (width < MIN_VIEW_DIMENSION || height < MIN_VIEW_DIMENSION) {
             return;
         }
-        Orientation next = StandControlsLayoutState.orientation(width, height, orientation);
+        Orientation next = layoutState.orientation(width, height, orientation);
         boolean changed = layout == null || next != orientation
                 || layout.viewWidth() != width || layout.viewHeight() != height;
         if (!changed) {
             return;
         }
         orientation = next;
-        layout = StandControlsLayoutState.layoutFor(orientation, width, height);
+        layout = layoutState.layoutFor(orientation, width, height);
         panel.send(new StandCommand.SetUiControlsLayout(layout));
-        hover = cursorInside ? layout.hitButton(lastMouseX, lastMouseY) : -1;
-        pressed = -1;
+        hover = cursorInside ? layout.hitButton(lastMouseX, lastMouseY) : NO_BUTTON;
+        pressed = NO_BUTTON;
         pressActive = false;
-        updateCursor(hover >= 0);
+        updateCursor(hover != NO_BUTTON);
         forcePointer();
     }
 
@@ -120,7 +141,7 @@ public final class StandControlsBar {
             return false;
         }
         int hit = layout.hitButton(e.getX(), e.getY());
-        if (hit < 0) {
+        if (hit == NO_BUTTON) {
             return false;
         }
         panel.requestFocusInWindow();
@@ -140,14 +161,14 @@ public final class StandControlsBar {
             return false;
         }
         pressActive = false;
-        int hit = layout == null ? -1 : layout.hitButton(e.getX(), e.getY());
+        int hit = layout == null ? NO_BUTTON : layout.hitButton(e.getX(), e.getY());
         int released = pressed;
-        pressed = -1;
+        pressed = NO_BUTTON;
         hover = hit;
-        if (hit >= 0 && hit == released) {
+        if (hit != NO_BUTTON && hit == released) {
             activateControl(hit);
         }
-        updateCursor(hover >= 0);
+        updateCursor(hover != NO_BUTTON);
         sendPointer();
         return true;
     }
@@ -173,16 +194,16 @@ public final class StandControlsBar {
         cursorInside = true;
         lastMouseX = e.getX();
         lastMouseY = e.getY();
-        int hit = layout == null ? -1 : layout.hitButton(e.getX(), e.getY());
+        int hit = layout == null ? NO_BUTTON : layout.hitButton(e.getX(), e.getY());
         hover = hit;
-        updateCursor(hit >= 0);
+        updateCursor(hit != NO_BUTTON);
         sendPointer();
     }
 
     /** Курсор покинул вьюшку: hover снят, курсор обычный. */
     public void mouseExited(MouseEvent e) {
         cursorInside = false;
-        hover = -1;
+        hover = NO_BUTTON;
         updateCursor(false);
         sendPointer();
     }
@@ -193,7 +214,7 @@ public final class StandControlsBar {
             return null;
         }
         int hit = layout.hitButton(x, y);
-        if (hit < 0) {
+        if (hit == NO_BUTTON) {
             return null;
         }
         return StandControlsLayoutState.tooltip(hit, docked);
@@ -201,17 +222,17 @@ public final class StandControlsBar {
 
     /** Ребёнок доступности для кнопки 0..3 (AccessibleRole.PUSH_BUTTON + AccessibleAction). */
     Accessible accessibleChild(int index) {
-        if (index < 0 || index >= StandControlsLayoutState.BUTTON_COUNT) {
+        if (index < StandControlsLayoutState.BUTTON_TOGGLE || index >= StandControlsLayoutState.BUTTON_COUNT) {
             return null;
         }
         return new AccessibleControl(index);
     }
 
     private void activateControl(int button) {
-        if (button < 0 || button >= StandControlsLayoutState.BUTTON_COUNT) {
+        if (button < StandControlsLayoutState.BUTTON_TOGGLE || button >= StandControlsLayoutState.BUTTON_COUNT) {
             return;
         }
-        if (button == 3) {
+        if (button == StandControlsLayoutState.BUTTON_DOCK) {
             if (onDockToggle != null) {
                 onDockToggle.run();
             }
@@ -225,8 +246,9 @@ public final class StandControlsBar {
     }
 
     private void moveFocus(int delta) {
-        if (focusButton < 0) {
-            focusButton = delta > 0 ? 0 : StandControlsLayoutState.BUTTON_COUNT - 1;
+        if (focusButton == NO_BUTTON) {
+            focusButton = delta > FOCUS_DELTA_NONE
+                    ? StandControlsLayoutState.BUTTON_TOGGLE : StandControlsLayoutState.BUTTON_DOCK;
         } else {
             focusButton = Math.floorMod(focusButton + delta, StandControlsLayoutState.BUTTON_COUNT);
         }
@@ -235,8 +257,8 @@ public final class StandControlsBar {
     }
 
     private void activateFocused() {
-        if (focusButton < 0) {
-            focusButton = 0;
+        if (focusButton == NO_BUTTON) {
+            focusButton = StandControlsLayoutState.BUTTON_TOGGLE;
         }
         activateControl(focusButton);
     }
@@ -244,16 +266,16 @@ public final class StandControlsBar {
     private void installKeys() {
         InputMap input = panel.getInputMap(JComponent.WHEN_FOCUSED);
         ActionMap actions = panel.getActionMap();
-        bind(input, actions, KeyEvent.VK_LEFT, "stand-ui-prev", () -> moveFocus(-1));
-        bind(input, actions, KeyEvent.VK_UP, "stand-ui-prev", () -> moveFocus(-1));
-        bind(input, actions, KeyEvent.VK_RIGHT, "stand-ui-next", () -> moveFocus(1));
-        bind(input, actions, KeyEvent.VK_DOWN, "stand-ui-next", () -> moveFocus(1));
-        bind(input, actions, KeyEvent.VK_ENTER, "stand-ui-activate", this::activateFocused);
-        bind(input, actions, KeyEvent.VK_SPACE, "stand-ui-activate", this::activateFocused);
+        bind(input, actions, KeyEvent.VK_LEFT, ACTION_PREV, () -> moveFocus(FOCUS_DELTA_PREV));
+        bind(input, actions, KeyEvent.VK_UP, ACTION_PREV, () -> moveFocus(FOCUS_DELTA_PREV));
+        bind(input, actions, KeyEvent.VK_RIGHT, ACTION_NEXT, () -> moveFocus(FOCUS_DELTA_NEXT));
+        bind(input, actions, KeyEvent.VK_DOWN, ACTION_NEXT, () -> moveFocus(FOCUS_DELTA_NEXT));
+        bind(input, actions, KeyEvent.VK_ENTER, ACTION_ACTIVATE, this::activateFocused);
+        bind(input, actions, KeyEvent.VK_SPACE, ACTION_ACTIVATE, this::activateFocused);
     }
 
     private static void bind(InputMap input, ActionMap actions, int key, String name, Runnable action) {
-        input.put(KeyStroke.getKeyStroke(key, 0), name);
+        input.put(KeyStroke.getKeyStroke(key, NO_MODIFIERS), name);
         actions.put(name, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -263,7 +285,7 @@ public final class StandControlsBar {
     }
 
     private void sendPointer() {
-        int focus = focusOwner ? focusButton : -1;
+        int focus = focusOwner ? focusButton : NO_BUTTON;
         if (hover == lastPointerHover && pressed == lastPointerPressed && focus == lastPointerFocus) {
             return;
         }
@@ -274,9 +296,9 @@ public final class StandControlsBar {
     }
 
     private void forcePointer() {
-        lastPointerHover = Integer.MIN_VALUE;
-        lastPointerPressed = Integer.MIN_VALUE;
-        lastPointerFocus = Integer.MIN_VALUE;
+        lastPointerHover = POINTER_UNSET;
+        lastPointerPressed = POINTER_UNSET;
+        lastPointerFocus = POINTER_UNSET;
         sendPointer();
     }
 
@@ -335,17 +357,17 @@ public final class StandControlsBar {
 
         @Override
         public int getAccessibleActionCount() {
-            return 1;
+            return ACCESSIBLE_ACTION_COUNT;
         }
 
         @Override
         public String getAccessibleActionDescription(int i) {
-            return i == 0 ? getAccessibleName() : null;
+            return i == ACCESSIBLE_ACTION_FIRST ? getAccessibleName() : null;
         }
 
         @Override
         public boolean doAccessibleAction(int i) {
-            if (i != 0) {
+            if (i != ACCESSIBLE_ACTION_FIRST) {
                 return false;
             }
             if (SwingUtilities.isEventDispatchThread()) {
@@ -363,7 +385,7 @@ public final class StandControlsBar {
 
         @Override
         public int getAccessibleChildrenCount() {
-            return 0;
+            return NO_ACCESSIBLE_CHILDREN;
         }
 
         @Override
