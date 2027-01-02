@@ -10,11 +10,13 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.Window;
 import java.awt.geom.AffineTransform;
 import java.awt.image.ColorModel;
 import java.awt.event.ActionEvent;
@@ -341,6 +343,8 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testRibbonInnerBottomShader);
         test("spacemouse mapper: deadzone, linear curve, smoothing/dt cap, stale zero, Orca axes and pose manipulation",
                 this::testSpaceMouseMapper);
+        test("headless test run: true headless and no native windows after all presentation tests",
+                this::testHeadlessModeNoWindows);
     }
 
     // ------------------------------------------------------------- component checks
@@ -6032,6 +6036,7 @@ public final class PresentationSelfTest extends TestSuite {
     private void testCardWindowsHostExtraction() throws IOException {
         Harness h = fresh();
         try {
+            check(GraphicsEnvironment.isHeadless(), "self-test runs in true headless mode");
             ColorPickerController c = h.controller;
             ColorPickerViewModel vm = c.viewModel();
             CardWindowsHost host = new CardWindowsHost(null, c, vm, true);
@@ -6051,6 +6056,9 @@ public final class PresentationSelfTest extends TestSuite {
 
             host.toggleDetailsWindow();
             check(host.isDetailsOpen(), "toggleDetailsWindow opens details host");
+            check(host.colorDetailHost().isWindowInitialized(),
+                    "headless details host marks window initialized on open");
+            eq(0, Window.getWindows().length, "headless details window creates no native windows");
             eq(List.of(true), detailsEvents, "details open event fired once");
             host.toggleDetailsWindow();
             check(!host.isDetailsOpen(), "second toggleDetailsWindow closes details host");
@@ -6062,6 +6070,9 @@ public final class PresentationSelfTest extends TestSuite {
 
             host.setPaletteOpen(true);
             check(host.isPaletteOpen(), "setPaletteOpen(true) opens palette window");
+            check(host.paletteWindowHost().isWindowInitialized(),
+                    "headless palette host marks window initialized on open");
+            eq(0, Window.getWindows().length, "headless palette window creates no native windows");
             eq(List.of(true), paletteEvents, "palette open event fired once");
             host.setPaletteOpen(true);
             eq(List.of(true), paletteEvents, "repeated palette open is idempotent");
@@ -6070,6 +6081,9 @@ public final class PresentationSelfTest extends TestSuite {
             eq(List.of(true, false), paletteEvents, "palette close event fired");
             host.toggleAssignmentWindow();
             check(host.isAssignmentOpen(), "toggleAssignmentWindow opens assignment window");
+            check(host.assignmentWindowHost().isWindowInitialized(),
+                    "headless assignment host marks window initialized on open");
+            eq(0, Window.getWindows().length, "headless assignment window creates no native windows");
             eq(List.of(true), assignmentEvents, "assignment open event fired once");
             host.setAssignmentOpen(false);
             check(!host.isAssignmentOpen(), "setAssignmentOpen(false) closes assignment window");
@@ -6095,12 +6109,15 @@ public final class PresentationSelfTest extends TestSuite {
             int dBefore = detailsEvents.size();
             int pBefore = paletteEvents.size();
             int aBefore = assignmentEvents.size();
+            eq(0, Window.getWindows().length,
+                    "headless card windows host opens all three windows without native windows");
             host.dispose();
             check(!host.isDetailsOpen() && !host.isPaletteOpen() && !host.isAssignmentOpen(),
                     "dispose closes all card windows");
             eq(dBefore, detailsEvents.size(), "dispose does not fire details open listener");
             eq(pBefore, paletteEvents.size(), "dispose does not fire palette open listener");
             eq(aBefore, assignmentEvents.size(), "dispose does not fire assignment open listener");
+            eq(0, Window.getWindows().length, "headless card windows host disposes without native windows");
 
             HsvColor pickedHsv = new HsvColor(20f, 0.7f, 0.8f);
             int[] pickedRgb = pickedHsv.toRgb();
@@ -6134,6 +6151,8 @@ public final class PresentationSelfTest extends TestSuite {
             noAssignment.sync(c.viewModel());
             noAssignment.closeUnavailable(false, false, false);
             noAssignment.dispose();
+            eq(0, Window.getWindows().length,
+                    "headless disabled assignment variant creates no native windows");
             check(noAssignment.dialogColorCard() != null && noAssignment.dialogPaletteCard() != null,
                     "disabled assignment variant keeps color/palette dialogs usable");
         } finally {
@@ -6973,6 +6992,7 @@ public final class PresentationSelfTest extends TestSuite {
     private void testCardWindowHost() throws IOException {
         Harness h = fresh();
         try {
+            check(GraphicsEnvironment.isHeadless(), "self-test runs in true headless mode");
             ColorPickerCard colorCard = new ColorPickerCard(h.controller);
             colorCard.setMode(ColorPickerLayoutState.Mode.NO_DETAILS);
             CardWindowHost colorHost = new CardWindowHost(null, "Цвет", colorCard);
@@ -7005,13 +7025,17 @@ public final class PresentationSelfTest extends TestSuite {
             check(!colorHost.isOpen(), "host starts closed");
             check(!colorHost.isWindowInitialized(),
                     "hidden dialog window is not created at startup (no macOS flash)");
+            eq(0, Window.getWindows().length, "headless card host has no native windows before open");
             colorHost.setOpen(true);
             check(colorHost.isWindowInitialized(),
                     "dialog window is created lazily on first open");
+            eq(0, Window.getWindows().length,
+                    "headless setOpen(true) marks initialized without creating a native JDialog window");
             check(colorHost.isOpen(), "setOpen(true) opens");
             eq(List.of(true), events, "open callback fired once");
             colorHost.setOpen(true);
             eq(List.of(true), events, "repeated setOpen(true) is idempotent");
+            eq(0, Window.getWindows().length, "repeated headless setOpen(true) creates no native window");
             colorHost.toggle();
             check(!colorHost.isOpen(), "toggle closes open host");
             eq(List.of(true, false), events, "close callback fired");
@@ -7024,9 +7048,38 @@ public final class PresentationSelfTest extends TestSuite {
             eq(List.of(true, false, true, false), events, "window closing uses same setOpen path");
             colorHost.closeRequested();
             eq(List.of(true, false, true, false), events, "repeated window close does not fire twice");
+            eq(0, Window.getWindows().length,
+                    "repeated headless opens/closes leave no native windows");
             colorHost.dispose();
             check(!colorHost.isOpen(), "dispose closes host");
             eq(List.of(true, false, true, false), events, "dispose does not fire open listener");
+            eq(0, Window.getWindows().length, "headless card host leaves no native windows after dispose");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testHeadlessModeNoWindows() throws IOException {
+        Harness h = fresh();
+        try {
+            check(GraphicsEnvironment.isHeadless(), "test run uses true headless mode");
+            eq(0, Window.getWindows().length, "all earlier presentation tests left zero native windows");
+            ColorPickerViewModel vm = h.controller.viewModel();
+            CardWindowsHost host = new CardWindowsHost(null, h.controller, vm, true);
+            host.setDetailsOpen(true);
+            host.setPaletteOpen(true);
+            host.setAssignmentOpen(true);
+            eq(0, Window.getWindows().length,
+                    "opening all card windows in headless creates no AWT windows");
+            check(host.colorDetailHost().isWindowInitialized()
+                            && host.paletteWindowHost().isWindowInitialized()
+                            && host.assignmentWindowHost().isWindowInitialized(),
+                    "headless card hosts mark window initialized on first open");
+            host.setDetailsOpen(false);
+            host.setPaletteOpen(false);
+            host.closeUnavailable(false, false, false);
+            host.dispose();
+            eq(0, Window.getWindows().length, "headless card windows leave Window.getWindows() empty");
         } finally {
             deleteTree(tmpDir(h));
         }
