@@ -156,6 +156,7 @@ import ru.macstudio.colorpicker.presentation.view.component.TranslucentButton;
 import ru.macstudio.colorpicker.presentation.view.component.WidthColumnsStrategy;
 import ru.macstudio.colorpicker.presentation.view.component.VerticalColumnLayout;
 import ru.macstudio.colorpicker.presentation.view.component.RoundButton;
+import ru.macstudio.colorpicker.presentation.view.component.TrashButton;
 import ru.macstudio.colorpicker.presentation.view.component.SplitDivider;
 import ru.macstudio.colorpicker.presentation.view.component.WindowTile;
 
@@ -174,6 +175,8 @@ public final class PresentationSelfTest extends TestSuite {
         test("MainColorsContainer: wide 2 cols x 3 rows 136x152, vertical 1 col x 5 rows 64x260, role slots/glyphs/clicks", this::testMainColorsContainerOrientations);
         test("environment: adaptive coordinator wide<->vertical threshold, no oscillation, bounds, wrap height", this::testCoordinatorAdaptiveOrientation);
         test("SelectedColorsCard: hosts 5 role slots + sequence with 19 px gap, adaptive orientation, wrap height", this::testSelectedColorsCardIntegration);
+        test("SelectedColorsCard: semi-transparent trash button and smooth slide to bottom-right when header hides",
+                this::testSelectedClearButtonTrashAndSlide);
         test("HeaderPanel: left brand width fallback / fixed fill width via supplier, right side transparent", this::testHeaderPanelLeftWidth);
         test("palette strip: 3 swatches (236 px) baseline, columns follow width (10 at 792), swatch 64×44", this::testPaletteStripWidth);
         test("PaletteCard implements ColorPicker: click emits preset, showColor syncs without event", this::testPaletteCardColorPicker);
@@ -766,6 +769,113 @@ public final class PresentationSelfTest extends TestSuite {
             layoutTree(card);
             eq(MainColorsContainer.Orientation.WIDE, main.getOrientation(), "widened card returns roles to wide");
             eq(136, main.getWidth(), "wide main width restored 136");
+        } finally {
+            deleteTree(tmpDir(h));
+        }
+    }
+
+    private void testSelectedClearButtonTrashAndSlide() throws IOException {
+        Harness h = fresh();
+        try {
+            for (int i = 0; i < 8; i++) {
+                AppColor color = AppColor.rgb(20 + i * 25, 80, 140 - i * 8);
+                h.controller.onPickerColorChanged(color, 210f, 50f, 60f);
+                h.controller.onAddCurrentClicked();
+            }
+            SelectedColorsCard card = new SelectedColorsCard(h.controller);
+            List<javax.swing.JLabel> labels = new ArrayList<>();
+            collectComponents(card, javax.swing.JLabel.class, labels);
+            javax.swing.JLabel title = null;
+            for (javax.swing.JLabel label : labels) {
+                if ("Список выбранных цветов".equals(label.getText())) {
+                    title = label;
+                }
+            }
+            List<TrashButton> trashButtons = new ArrayList<>();
+            collectComponents(card, TrashButton.class, trashButtons);
+            check(title != null && !trashButtons.isEmpty(), "selected card title and trash button found");
+            TrashButton trash = trashButtons.get(0);
+            eq(TrashButton.SIZE, trash.getPreferredSize().width, "trash button preferred width 28");
+            eq(TrashButton.SIZE, trash.getPreferredSize().height, "trash button preferred height 28");
+            check(trash.getText() == null || trash.getText().isEmpty(), "trash button has no text label");
+            check(trash.getToolTipText() != null && trash.getToolTipText().contains("Очистить список"),
+                    "trash button tooltip explains delete all");
+            check(trash.getAccessibleContext().getAccessibleName() != null
+                            && trash.getAccessibleContext().getAccessibleName().contains("Очистить список"),
+                    "trash button accessible name explains delete all");
+
+            BufferedImage buttonImg = new BufferedImage(TrashButton.SIZE, TrashButton.SIZE,
+                    BufferedImage.TYPE_INT_ARGB);
+            Graphics2D bgG = buttonImg.createGraphics();
+            try {
+                trash.setSize(TrashButton.SIZE, TrashButton.SIZE);
+                trash.paint(bgG);
+            } finally {
+                bgG.dispose();
+            }
+            int cornerAlpha = (buttonImg.getRGB(4, 4) >>> 24) & 255;
+            check(cornerAlpha > 40 && cornerAlpha < 240,
+                    "trash button background is semi-transparent alpha=" + cornerAlpha);
+            int maxAlpha = 0;
+            for (int y = 0; y < TrashButton.SIZE; y++) {
+                for (int x = 0; x < TrashButton.SIZE; x++) {
+                    maxAlpha = Math.max(maxAlpha, (buttonImg.getRGB(x, y) >>> 24) & 255);
+                }
+            }
+            check(maxAlpha > cornerAlpha + 20,
+                    "trash icon strokes are more opaque than background: " + maxAlpha + " > " + cornerAlpha);
+
+            int width = 810;
+            card.setSize(width, card.preferredHeightForWidth(width));
+            layoutTree(card);
+            check(title.isVisible() && isVisibleInTree(trash, card), "full selected card shows title and trash button");
+            int headerButtonY = absY(trash);
+            int headerButtonRight = absX(trash) + trash.getWidth();
+            check(headerButtonRight >= absX(card) + width - 16,
+                    "header trash button sits at card top-right: right=" + headerButtonRight);
+            check(headerButtonY <= absY(card) + 12,
+                    "header trash button sits on header row: y=" + headerButtonY);
+
+            int guard = 0;
+            while (card.degradedLevel(Compressible.Axis.VERTICAL) < 5 && guard++ < 10) {
+                check(card.applyNextStep(Compressible.Axis.VERTICAL) > 0,
+                        "selected vertical step applies: " + card.degradedLevel(Compressible.Axis.VERTICAL));
+                card.setSize(width, card.preferredHeightForWidth(width));
+                layoutTree(card);
+                check(isVisibleInTree(trash, card),
+                        "trash button stays visible through vertical degradation level "
+                                + card.degradedLevel(Compressible.Axis.VERTICAL));
+            }
+            eq(5, card.degradedLevel(Compressible.Axis.VERTICAL), "vertical degradation reaches header hide");
+            check(!isVisibleInTree(title, card), "title hides at final vertical level");
+            check(isVisibleInTree(trash, card), "trash button remains visible after header title hides");
+            int hiddenButtonY = absY(trash);
+            check(hiddenButtonY > headerButtonY + 15,
+                    "trash button moves down into right body area: " + headerButtonY + " -> " + hiddenButtonY);
+            int cardH = card.preferredHeightForWidth(width);
+            int cardTop = absY(card);
+            int buttonBottom = absY(trash) + trash.getHeight();
+            int bottomGap = cardTop + cardH - buttonBottom;
+            check(bottomGap >= 0 && bottomGap <= 6,
+                    "hidden-header trash button sits at bottom-right of card with small gap: " + bottomGap);
+            int hiddenRight = absX(trash) + trash.getWidth();
+            check(hiddenRight >= cardTop * 0 + absX(card) + width - 16,
+                    "hidden-header trash button stays right-aligned");
+            check(card.getPreferredSize().height > 0, "selected card remains measurable at hidden header");
+            // Клик по иконке очищает список выбранных цветов
+            int beforeSelected = h.controller.viewModel().selectedColors().size();
+            check(beforeSelected > 0, "selected colors present before trash click");
+            trash.doClick();
+            eq(0, h.controller.viewModel().selectedColors().size(), "trash button click clears all selected colors");
+
+            check(card.reset(Compressible.Axis.VERTICAL) > 0, "vertical reset occupied px");
+            card.setSize(width, card.preferredHeightForWidth(width));
+            layoutTree(card);
+            check(card.degradedLevel(Compressible.Axis.VERTICAL) == 0, "vertical reset restored full selected card");
+            check(isVisibleInTree(title, card), "title returns after reset");
+            check(isVisibleInTree(trash, card), "trash button returns top-right after reset");
+            check(Math.abs(absY(trash) - headerButtonY) <= 2,
+                    "trash button returns to header row: " + headerButtonY + " vs " + absY(trash));
         } finally {
             deleteTree(tmpDir(h));
         }
@@ -4846,15 +4956,14 @@ public final class PresentationSelfTest extends TestSuite {
                     title = label;
                 }
             }
-            List<RoundButton> clearButtons = new ArrayList<>();
-            collectComponents(card, RoundButton.class, clearButtons);
-            RoundButton clear = null;
-            for (RoundButton b : clearButtons) {
-                if ("Очистить список".equals(b.getText())) {
-                    clear = b;
-                }
-            }
-            check(title != null && clear != null, "selected card title and clear button found");
+            List<TrashButton> clearButtons = new ArrayList<>();
+            collectComponents(card, TrashButton.class, clearButtons);
+            TrashButton clear = clearButtons.isEmpty() ? null : clearButtons.get(0);
+            check(title != null && clear != null, "selected card title and trash clear button found");
+            check(clear.getWidth() == 0 || clear.getPreferredSize().width == TrashButton.SIZE && clear.getPreferredSize().height == TrashButton.SIZE,
+                    "clear trash button is small 28x28");
+            check(clear.getToolTipText() != null && clear.getToolTipText().contains("Очистить список"),
+                    "clear trash button tooltip explains deletion");
 
             card.setSize(810, 500);
             applySelectedWidth(card, 810);
@@ -4865,7 +4974,9 @@ public final class PresentationSelfTest extends TestSuite {
                     clear.getWidth(), clear.getHeight());
             check(!wideTitle.intersects(wideClear), "wide header title and clear do not overlap");
             check(wideClear.x > wideTitle.x, "wide header clear button is to the right of title");
-            int wideHeaderHeight = title.getParent().getHeight();
+            eq(TrashButton.SIZE, clear.getWidth(), "wide clear button width 28");
+            eq(TrashButton.SIZE, clear.getHeight(), "wide clear button height 28");
+            int wideHeaderHeight = wideClear.y + wideClear.height - wideTitle.y;
 
             card.setSize(330, 500);
             applySelectedWidth(card, 330);
@@ -4877,7 +4988,8 @@ public final class PresentationSelfTest extends TestSuite {
             check(!narrowTitle.intersects(narrowClear), "narrow 330 header title and clear do not overlap");
             check(narrowClear.y >= narrowTitle.y + narrowTitle.height,
                     "narrow 330 clear button moves to second row below title");
-            int narrowHeaderHeight = title.getParent().getHeight();
+            check(narrowClear.x == narrowTitle.x, "narrow 330 clear button aligned left under title");
+            int narrowHeaderHeight = narrowClear.y + narrowClear.height - narrowTitle.y;
             check(narrowHeaderHeight > wideHeaderHeight, "narrow header is taller: "
                     + wideHeaderHeight + " -> " + narrowHeaderHeight);
             int measured330 = card.preferredHeightForWidth(330);
@@ -5444,10 +5556,11 @@ public final class PresentationSelfTest extends TestSuite {
             check(assignmentLabels.stream().anyMatch(l -> "Назначение цветов окнам 1–44".equals(l.getText())
                             && l.isVisible()),
                     "compact assignment keeps title visible");
-            List<RoundButton> selectedButtons = new ArrayList<>();
-            collectComponents(tables.selectedColorsCard(), RoundButton.class, selectedButtons);
-            check(selectedButtons.stream().anyMatch(b -> "Очистить список".equals(b.getText()) && b.isVisible()),
-                    "compact selected card keeps clear button visible");
+            List<TrashButton> selectedButtons = new ArrayList<>();
+            collectComponents(tables.selectedColorsCard(), TrashButton.class, selectedButtons);
+            check(selectedButtons.stream().anyMatch(b -> b.getToolTipText() != null
+                            && b.getToolTipText().contains("Очистить список") && b.isVisible()),
+                    "compact selected card keeps trash clear button visible");
             tables.setCompactSpacing(false);
             eq(925, tables.tablesHeightForWidth(792), "normal spacing restores tables height 925");
             eq(272, tables.colorPickerCard().preferredHeightForWidth(792), "normal color card restored to 272");
