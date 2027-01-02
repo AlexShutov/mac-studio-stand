@@ -590,3 +590,163 @@ API и возможностью гибрида (GL-визуал + скрытые
 - Плавность/нагрузка: допустимый бюджет прохода UI (мс/кадр) и допустимость обновления stats
   раз в кадр при вращении (движок и так перерисовывает каждый tick) — проверить на Retina и
   Windows GL3.3.
+
+## 9.9. Детальная спецификация реализации варианта B (проверено прототипом, код в main ещё не внесён)
+
+Примечание: после согласования подхода был быстро собран прототип в ветке (шейдер скомпилировался,
+poster-CLI дал 48/48 OK и сохранил фон вне панели, кадры H/V отрисованы и проверены визуально;
+прототип затем откатан, чтобы сначала провести ревью GLM — в main только план/исследование).
+Ниже — конкретика для ревью и последующей реализации.
+
+### 9.9.1. Изменения конвейера и файлов
+
+- `StandTargets`: добавить `postTex/postFbo` (RGBA8, GL_NEAREST, полный физический размер кадра,
+  создаётся/удаляется в `resize`/`deleteSceneTargets`). Композит `StandSceneRenderer.render()`
+  пишет в `postFbo` вместо `finalFbo`; `finalFbo` остаётся выходным для `readFrame()`.
+- `StandShaders.UI_CONTROLS_FS`: новый полноэкранный fragment shader (переиспользует
+  `FULLSCREEN_VS`, `#version 330 core`). Вызывается ПОСЛЕ композита: читает `postTex`, пишет в
+  `finalFbo`. При `uVisible=0` (нет layout/панель скрыта, например `--stand-poster`) шейдер
+  выводит `texture(uPost,vUv)` без изменений каналов — фон вне панели пиксельно сохраняется
+  (проверено poster-CLI: цвета вырезов 48/48 OK).
+- `StandUiControlsRenderer` (новый, только GL-поток): владеет `StandProgram`,
+  fullscreen-VAO, состоянием style/pointer/layout; метод `render(postTex,targetFbo,frameW,frameH,
+  rotating,clockwise)` биндит `finalFbo`, ставит uniforms, рисует один треугольник, возвращает
+  depth-test. Константы: `BLUR_RADIUS_LOGICAL=14`, `SHADOW_OFFSET_LOGICAL=2`,
+  `SHADOW_BLUR_LOGICAL=SHADOW_MARGIN(8)-offset(2)=6`; все цвета — ARGB из `UiTheme`.
+- `StandUiControlsState` (record): immutable снимок кадра UI — layout (логический), hover/pressed/
+  focus, docked, tint/accent/border/icon/shadow ARGB.
+- `StandSceneRenderer`: поле `StandUiControlsRenderer uiControls`, метод `renderUiControls(state,
+  rotating, clockwise)` (вызывается движком после `render()` и перед `readFrame()`), dispose
+  программы/VAO. Сигнатура существующего `render(pose,palette)` не меняется.
+- `StandCommand` (sealed): новые record-команды и permits: `SetUiControlsLayout(Layout)`,
+  `SetUiPointer(int hover,int pressed,int focus)`, `SetUiDocked(boolean)`,
+  `SetUiStyle(int tintArgb,int accentArgb,int borderArgb,int iconArgb,int shadowArgb)`.
+- `StandRenderEngine`: поля UI-состояния (layout, hover/pressed/focus=-1, docked=true, 5 цветов
+  из `UiTheme`), обработка команд с `dirty=true` при изменении; критично: `Stop`/`Resume`/
+  `SetDirection` тоже ставят `dirty=true` (раньше кадр после остановки не перерисовывался, а
+  иконка play/pause и активная стрелка должны обновиться). В `frame()` и `Snapshot` после
+  `renderer.render(...)` вызывается `renderer.renderUiControls(uiControlsState(), rotating,
+  clockwise)` до `readFrame`. Скрытое вращение по умолчанию рендерит кадры каждый tick — UI
+  обновляется бесплатно; при остановке любой UI-команда даёт один кадр.
+- `StandRenderPanel`: становится владельцем ввода/focus/тултипов GL-панели (см. 9.9.5); старый
+  Swing-оверлей `StandControlsBar` удаляется, `StandDockHost` теряет `OverlayLayout` и держит
+  `panel` в обычном `BorderLayout` (панель больше не отдельная Swing-вьюшка).
+- `StandControlsLayoutPolicy` (новый, чистый controller): геометрия/гистерезис/hit-test (9.9.2).
+
+### 9.9.2. Геометрия и политика (логические px)
+
+Константы `StandControlsLayoutPolicy`: `BUTTON_COUNT=4`, `BUTTON_DIAMETER=44`, `BUTTON_RADIUS=22`,
+`BUTTON_GAP=10`, `PANEL_PADDING=6`, `SHADOW_MARGIN=8`, `EDGE_MARGIN=8`,
+`PANEL_MODEL_OVERLAP_ALLOWANCE=8`, `HYSTERESIS_GAP=4`.
+- Капсула H: ширина `4·44+3·10+2·6=218`, высота `44+2·6=56`; положение: `x=(viewW−218)/2`,
+  `y=viewH−8−56`; кнопки в ряд с шагом `44+10=54`, центр первой `capsule+6+22`.
+- Капсула V: `56×218`; `x=viewW−8−56`, `y=(viewH−218)/2`; кнопки столбцом тем же шагом.
+- `panelX/Y/W/H` = капсула ± `SHADOW_MARGIN` (bounds для шейдера/тени). Hit-test кнопок — круг
+  `dx²+dy² ≤ 22²` (цель касания 44 px), `hitButton` возвращает 0..3 или −1.
+- Переключение: `gapAboveModel = VIEW_FILL_MARGIN_BOTTOM(0.08)·viewH − EDGE_MARGIN − capsuleH`.
+  В VERTICAL при `gapAboveModel < −PANEL_MODEL_OVERLAP_ALLOWANCE(−8)`; обратно в HORIZONTAL при
+  `gapAboveModel ≥ −8 + HYSTERESIS_GAP(4)` (т.е. запас вырос); ширина не переключает (при
+  `capsuleW > viewW−2·EDGE` — форс V). Для ширины 800 это порог 699 px вниз и 750 px вверх;
+  экранный старт 583×754 остаётся HORIZONTAL (gap≈−3.7 > −8); min 490×466 — VERTICAL;
+  сжатие ширины 792→490 при высоте 847 всегда HORIZONTAL (проверено свип-тестами).
+
+### 9.9.3. Шейдер UI_CONTROLS_FS: uniforms и слои
+
+Uniforms: `sampler2D uPost`; `vec2 uFrameSize`; `int uVisible`; `vec4 uOuter, uCapsule`;
+`vec4 uButtons[4]` (x,y,radius физические px); `vec4 uTint,uAccent,uBorder,uIcon,uShadow`
+(RGB+alpha из токенов); `float uScale,uBlurRadius,uShadowRange,uShadowOffset`; `int uHover,
+uPressed,uFocus,uRotating,uClockwise,uDocked`.
+Критичные детали координат/каналов (проверено прототипом):
+- Визуальный кадр после `readPixels` перевёрнут относительно GL: строка 0 буфера = верх кадра,
+  поэтому в шейдере визуальные top-down координаты совпадают с `gl_FragCoord.xy` (без
+  `H−y`); смещения визуальных пикселей в UV: `(dx/W, +dy/H)` (не минус). Ошибка знака Y
+  сначала поставила панель сверху — исправлено и проверено кадрами.
+- Порядок каналов: `postTex` хранит BGR (композит пишет `vec4(col.b,col.g,col.r,1)`), при работе
+  с цветом сэмпл конвертируется `.bgr`, результат выводится обратно `.bgr`. Внешний ранний
+  выход (`uVisible=0` или вне `uOuter`) возвращает сырой `texture(uPost,vUv)` без изменений —
+  фон 1:1.
+- Физический масштаб: `scaleX=frameW/layout.viewWidth`, `scaleY=frameH/layout.viewHeight`,
+  `scale=min(sx,sy)`; все логические размеры/радиусы/толщины умножаются на scale (Retina ×2).
+Слои (в порядке кода), логические константы в GLSL:
+1. Тень: SDF капсулы со сдвигом `SHADOW_OFFSET=2` вниз, диапазон `SHADOW_BLUR=6`,
+   цвет `uShadow` (чёрный alpha 115/255), смешивается с фоном; ранний выход вне `uOuter`.
+2. Backdrop blur: 13 тапов по `uPost` вокруг UV с линзовым сдвигом (центр 0.18; 4 оси r·0.55
+   по 0.12; 4 диагонали r·0.78·0.707 по 0.065; 4 внешних оси r по 0.02; сумма 1.0), радиус
+   `BLUR_RADIUS_LOGICAL=14·scale`; платят только пиксели капсулы (early-out по SDF).
+3. Линза/хроматика: градиент SDF (`sdRoundBox`) → нормаль; внутри полосы
+   `LENS_WIDTH=12·scale` от кромки сдвиг UV к центру на `LENS_SHIFT=2.2·scale`; R/B каналы
+   дополнительно сдвигаются на `CHROMA_SHIFT=0.8·scale` (по 0.55 edgeFactor).
+4. Стекло капсулы: `glass=mix(blur,uTint,uTint.a)`; нижнее затемнение
+   `BOTTOM_SHADE=0.18` от `ty=0.55→1`; верхний блик `TOP_GLOW=0.10` до `ty=0.45`; внутренний
+   rim `INNER_RIM_WIDTH=2.2`, сила 0.16; hash-шум `NOISE_SCALE=1.4`, амплитуда 0.016; линия
+   канта `BORDER_WIDTH=1.1`, сила 0.65 цвета `uBorder`.
+5. Кнопки (цикл 4): circle SDF + AA; подложка полупрозрачная: fill alpha 0.18 (hover 0.26) +
+   блик сверху-слева до 0.20; press ×0.86; нижнее затемнение 0.13; кольцо канта толщиной 1.3
+   (0.58/0.88 hover); внутренний rim 2.0/0.12. Иконки — SDF: пауза (2 скруглённых бара),
+   play (треугольник), шевроны ←/→ (2 сегмента, толщина ICON_STROKE=0.08 в нормированных
+   координатах радиуса), окно dock (рамка+полоса+слот). Цвет иконки `uIcon`, акцентный
+   `uAccent`: активное направление при вращении (лево при !clockwise, право при clockwise),
+   dock при отстыковке; у toggle при вращении акцентное кольцо (`ACTIVE_RING_INSET=2.6`,
+   толщина1, сила0.55). Focus-ring: радиус `br+FOCUS_RING_OFFSET(2.4)`, толщина1.2, сила0.85,
+   `uAccent`.
+6. Композит: `mix(shadowed, glass, capCov)` с AA по SDF; вывод `.bgr`. Состояния hover/press/
+   focus/rotating/clockwise/docked — только uniforms, геометрия кнопок не меняется.
+
+### 9.9.4. Цвета темы (без хардкодов палитры)
+
+`StandRenderPanel.sendUiStyle()` шлёт ARGB из токенов при старте и в `applyTheme`:
+`tint=UiTheme.alpha(surfaceRaised,150)`, `accent=UiTheme.coral()`,
+`border=UiTheme.alpha(borderLight,215)`, `icon=UiTheme.alpha(text,240)`,
+`shadow=black alpha115` (алгоритмический чёрный разрешён). Движок хранит эти int и передаёт в
+шейдер; смена темы → `SetUiStyle` + `dirty=true`. Никаких RGB-литералов палитры в шейдере.
+
+### 9.9.5. Ввод, focus, tooltip (StandRenderPanel)
+
+- Поле `StandControlsLayoutPolicy controlsPolicy`, `Layout controlsLayout`; на `componentResized`
+  (в `requestResize`) вызывать `policy.update(getWidth(),getHeight())`, слать
+  `SetUiControlsLayout`, при смене состояния сбрасывать hover/pressed/pointer.
+- Мышь: `mousePressed` (ЛКМ): `requestFocusInWindow()`, hit-test `controlsLayout.hitButton`;
+  если кнопка — `uiPressActive=true, pressedButton=hit, hoverButton=hit, focusButton=hit`,
+  НЕ запускать drag/3D-pick; иначе прежний код drag. `mouseReleased`: если `uiPressActive`,
+  при отпускании над той же кнопкой — `activateControl(hit)`, сброс pressed, обновление pointer;
+  иначе прежний Pick/Reset. `mouseDragged`: при `uiPressActive` игнорировать. `mouseMoved`:
+  обновлять hover + курсор HAND/DEFAULT + pointer. `mouseExited`: сбросить hover/pressed.
+- `activateControl`: 0→`StandControlButton.TOGGLE_ROTATION`, 1→LEFT, 2→RIGHT через
+  `StandRenderViewState.commandFor(button, rotationState)` (как раньше), 3→dock callback
+  (`StandRenderPanel.setDockToggle(Runnable)`, который `StandDockHost` ставит на
+  `this::toggleDock`); при dock/undock `StandDockHost` вызывает `panel.setUiDocked(false/true)`.
+- `sendUiPointer()` шлёт `SetUiPointer(hover,pressed, isFocusOwner()?focusButton:−1)`.
+  Курсор/подсказка: `updateCursor` (HAND над кнопкой), override `getToolTipText(MouseEvent)` —
+  возвращает `StandControlsLayoutPolicy.tooltip(hit)` (тексты как у старых кнопок).
+- Клавиатура: панель `setFocusable(true)`, `setFocusTraversalKeysEnabled(false)`,
+  InputMap/ActionMap WHEN_FOCUSED: Tab → следующая кнопка, Shift+Tab → предыдущая, Enter/Space →
+  активация `focusButton`; focus-ring рисуется в GL через `uFocus`. Accessible name панели
+  «Панель управления визуализацией»; при желании ревью — гибрид со скрытыми Swing-кнопками для
+  screen-reader (см. открытые вопросы).
+- `StandDockHost`: удалить `StandControlsBar`, `OverlayLayout`, `alignmentX/Y`, `maximumSize 32`;
+  `view` — обычный `JPanel(BorderLayout)` с `panel` в CENTER; при старте
+  `panel.setDockToggle(this::toggleDock); panel.setUiDocked(true);`; `undock/dock` больше не
+  трогают controls; `applyTheme` вызывает `panel.applyTheme(theme)` (который шлёт 3D-тему и
+  UI-стиль).
+
+### 9.9.6. Тесты и проверки для реализации
+
+- Политика/hit-test (headless): границы/свипы H/V с гистерезисом (699/750 при ширине 800),
+  ширина 792→490 остаётся H, экранный старт 583×754 — H, min 490×466 — V и кнопки внутри,
+  hit центров/краёв/вне круга, тултипы.
+- Шейдер/команды (headless): наличие всех uniforms/функций SDF, `.bgr`, активные uniforms;
+  `SetUiControlsLayout/Pointer/Docked/Style` instanceof StandCommand и поля; reflection
+  `StandUiControlsRenderer` методов и `StandTargets.postTex/postFbo`; существующие 150 тестов
+  адаптированы (старый тест StandControlsBar заменён тестом политики).
+- Живой шейдер: `./run_colorPicker.sh --stand-poster <png> --size ...` — компиляция
+  UI_CONTROLS_FS и сохранение фона (цвета вырезов 48/48 OK, проверено прототипом); визуальные
+  кадры H/V через тестовый harness/ручной запуск (панель снизу по центру при 800×840 H,
+  справа по центру при 800×760 V; кнопки/иконки читаемы, фон blur-тонирован).
+- Ввод/окно: клики всех кнопок в H/V (toggle stop/resume, left/right direction/step, dock
+  callback), press на кнопке не вращает модель, drag вне панели/pick/зум/SpaceMouse работают,
+  остановленное вращение: клик toggle/resume ставит dirty и кадр обновляется; dock↔undock
+  (окно визуализации и главное окно), темы wildberries/dark, минимальные размеры окна не
+  изменились, `frameTimeMs`/память без регрессии; ручные проверки на Mac (скриншоты/видео —
+  пользователь).
+- Ожидаемый итог после реализации: `./build.sh` Built, `./run_colorPicker.sh --test` PASS
+  (≈152 теста + новые проверки ввода/окна), приложение пересобрано в `/Applications`.
