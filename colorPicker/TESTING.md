@@ -782,3 +782,52 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
 - `testSelectedClearButtonTrashPinnedTopRight`: проверяет `|topPadding - rightPadding| <= 1`,
   `rightPadding` в 5..8 px и `hiddenButtonY == headerButtonY` при скрытии заголовка.
 - `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
+
+
+## 17. Liquid Glass панель кнопок 3D на GL-движке (02.01.2027, 154/154)
+
+Ветка `agent/2027-01-02-stand-liquid-glass-gl-implementation` от `main`; план
+`.kilo/plans/2027-01-02-stand-floating-glass-controls.md` (шаги G1–G6, правки второго ревью);
+подробности реализации — `colorPicker/AGENTS.md` §25.
+
+- **Архитектура.** Панель и круглые кнопки рисуются тем же GL-кадром (`StandTargets.postTex/postFbo`
+  RGBA8 GL_NEAREST, `StandShaders.UI_CONTROLS_FS` в `StandUiControlsRenderer`, композит пишет в
+  `postFbo`, UI-проход — в `finalFbo`, один `readFrame`); вне `uOuter` фон копируется 1:1 сырым
+  `texture(uPost, vUv)`. Swing-полоса удалена: `StandControlsBar` — не-Component владелец раскладки
+  (гистерезис H/V), мыши (до логики drag/pick), клавиатуры/фокуса, тултипов, курсора и доступности;
+  `StandDockHost` без `OverlayLayout`/`view`, панель — прямой ребёнок хоста/диалога. HUD «кадр N мс»
+  показывается в `paintComponent` слева снизу `(10, getHeight()−10)` без Timer.
+- **Политика раскладки** (`StandControlsLayoutState`): кнопки 44 px, radius 22, gap 10, padding 6,
+  капсула 218×56, shadowMargin 8, edge 8, overlap allowance 8, hysteresis 4; H снизу по центру,
+  V справа по центру при зазоре над моделью `0.08·H−8−56 < −8` (H≤699), возврат H при `≥ −4`
+  (H≥750), форс V только при ширине <234; 800×840/800×760 по политике — H (V на 800×760 только
+  форсом `layoutFor(VERTICAL,…)`/`--ui-controls V`); экранный старт 583×754 — H; минимум 490×466 — V.
+- **Команды/состояние.** `SetUiControlsLayout`, `SetUiPointer`, `SetUiDocked`, `SetUiStyle`
+  (`fromUiTheme()` — токены `UiTheme` в ARGB через `getRGB()`, shadow `0x73000000`),
+  `StandUiControlsState` неизменяем; `Stop/Resume/SetDirection` ставят `dirty=true`, `SetUiPointer/Docked/Style`
+  — только при смене; `StandProgram.setVec4Array` через `GL20.glUniform4fv`; `render(pose,palette,ui)`
+  в `frame()` и `Snapshot`; `glFinish()` перед UI-проходом — барьер видимости Apple GL.
+- **Тесты (новые/заменённый, итог 154/154 — 24 Domain, 16 Data, 108 Presentation, 6 Guard):**
+  `testStandControlsLayoutState` (константы, H/V rect и центры, пороги/свипы без осцилляции, hit-test
+  22 px, тултипы/имена, форс V при ширине <234); `testStandUiCommandsAndStyle` (записи `StandCommand`,
+  токены `fromUiTheme`, неизменяемость состояния); `testStandUiShaderContract` (объявления и
+  использование всех uniform, `sdRoundedBox`, `fwidth` до раннего выхода, ранний выход по `uOuter`,
+  `.bgr` на входе/выходе, без `const vec3`, API рендера/таргетов, `dirty` в движке, `glFinish` перед
+  UI-проходом, разбор `--ui-controls`); `testStandControlsInput` (press/release H/V → Stop/Resume/
+  SetDirection/Step, dock → колбэк + SetUiDocked, press на кнопке не даёт Pick/Orbit, отпускание вне,
+  пресс вне панели, `viewResized` только при смене + пересчёт hover по последнему курсору + сброс
+  pressed, дедупликация hover → SetUiPointer, клавиши стрелки/Enter, 4 доступных ребёнка и
+  `doAccessibleAction(0)`, тултипы, `applyTheme`/`send` при `engine==null`); `testStandControlsDockHostFlat`
+  (панель — прямой ребёнок, нет `OverlayLayout`/`view`, preferred/min сохранены);
+  заменён `testStandControlsBarFitsMinimumView`.
+- **Проверки:** `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS
+  (154/154 tests)`; `--stand-poster` WB и `--theme dark` → `Color check: 48/48 OK`,
+  `White clip check: OK (0 clipped pixels)`. Пиксельная проверка G3 (`--ui-controls H` 800×840 и
+  `--ui-controls V` 800×760 против постера без UI, вне `uOuter`, скрипт python3/PIL): max diff 0 в
+  обоих случаях, внутри `uOuter` пиксели отличаются (≈14,3 тыс.); выполнена с `--no-bloom`
+  последовательно, т.к. постеры с bloom на Apple GL не побитово воспроизводимы между процессами
+  (даже база↔база: 243 px, ±6). PNG H/V визуально проверены (капсула с blur/кантом/тенью, круглые
+  кнопки с SDF-иконками play/←/→/dock). Найден и исправлен дефект BUG-GL-01 (`glFinish` перед
+  UI-проходом) — после фикса 6 прогонов подряд дают outside diff 0.
+- **Ручные проверки macOS (пользователь):** раздел «Liquid Glass панель кнопок 3D» в
+  `tools/mac_check.md`.
