@@ -116,6 +116,7 @@ public final class CliRunner {
         out.println("  java -jar color-picker.jar --theme=<id>    то же в форме --theme=id");
         out.println("  java -jar color-picker.jar --stand-poster <png> [--size ШxВ] [--colors colors.json] [--yaw град]");
         out.println("      [--pitch град] [--roll град] [--zoom множитель] [--no-bloom] [--transparent] [--report файл]");
+        out.println("      [--ui-controls H|V]                нарисовать GL-панель кнопок (форс ориентации H или V)");
         out.println("                                             кадр рендера подставки без GUI (по умолчанию --size 1210x250, pitch 15, zoom 1;");
         out.println("                                             --transparent — ARGB с прозрачным фоном и без стола для иконок)");
         out.println("  java -jar color-picker.jar --spacemouse-probe [секунды]  перечислить HID и живые оси SpaceMouse без GUI");

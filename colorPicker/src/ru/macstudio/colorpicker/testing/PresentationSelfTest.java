@@ -39,6 +39,10 @@ import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.Properties;
 
+import javax.accessibility.Accessible;
+import javax.accessibility.AccessibleAction;
+import javax.accessibility.AccessibleContext;
+
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -90,6 +94,9 @@ import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.presentation.controller.WindowBoundsController;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
+import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState;
+import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState.Layout;
+import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState.Orientation;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
@@ -98,8 +105,11 @@ import ru.macstudio.colorpicker.presentation.render.StandOverlayMesh;
 import ru.macstudio.colorpicker.presentation.render.StandRenderEngine;
 import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
 import ru.macstudio.colorpicker.presentation.render.StandShaders;
+import ru.macstudio.colorpicker.presentation.render.StandTargets;
+import ru.macstudio.colorpicker.presentation.render.StandUiControlsRenderer;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
+import ru.macstudio.colorpicker.presentation.controller.StandUiControlsState;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
@@ -304,7 +314,16 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testHeaderBrandMarkSideViewThemes);
         test("fresh defaults match icon scheme: roles/cycle, palette, icon pixels and default scheme render",
                 this::testFreshDefaultsMatchIconScheme);
-        test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
+        test("stand controls layout: constants, H/V rects/centers, hysteresis thresholds, sweep, hit-test, texts",
+                this::testStandControlsLayoutState);
+        test("stand ui commands: records instanceof StandCommand, SetUiStyle.fromUiTheme tokens/shadow, state immutable",
+                this::testStandUiCommandsAndStyle);
+        test("stand ui shader contract: UI_CONTROLS_FS uniforms/sdRoundedBox/fwidth/.bgr/early exit, renderer/targets/engine APIs",
+                this::testStandUiShaderContract);
+        test("stand controls input: mouse press/release H/V commands, pointer hover/dedupe, resize hover, keys, accessibility, tooltips, send/applyTheme headless",
+                this::testStandControlsInput);
+        test("StandDockHost flat: panel direct child, no OverlayLayout/view, preferred and renderPanel preserved",
+                this::testStandControlsDockHostFlat);
         test("WindowLayoutOrchestrator: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
@@ -2685,30 +2704,358 @@ public final class PresentationSelfTest extends TestSuite {
         return total == 0 ? 0 : dark / (double) total;
     }
 
-    private void testStandControlsBarFitsMinimumView() {
-        int viewWidth = StandRenderPanel.MIN_WIDTH;
-        StandRenderPanel dummy = new StandRenderPanel(null, "нет модели", null);
-        StandControlsBar bar = new StandControlsBar(dummy, () -> {
+    private void testStandControlsInput() throws Exception {
+        StandRenderPanel panel = new StandRenderPanel(null, "нет модели", null);
+        List<StandCommand> commands = new ArrayList<>();
+        panel.addCommandListener(commands::add);
+        int[] dockCalls = {0};
+        StandControlsBar[] barRef = new StandControlsBar[1];
+        barRef[0] = new StandControlsBar(panel, () -> {
+            dockCalls[0]++;
+            barRef[0].setDocked(!barRef[0].isDocked());
         });
-        check(bar.getPreferredSize().width <= viewWidth,
-                "stand controls bar fits minimum view width 490: " + bar.getPreferredSize().width);
-        bar.setDocked(false);
-        check(bar.getPreferredSize().width <= viewWidth,
-                "stand controls bar with docked=false label fits 490: " + bar.getPreferredSize().width);
-        bar.setDocked(true);
-        bar.setSize(viewWidth, bar.getPreferredSize().height);
-        bar.doLayout();
-        int buttons = 0;
-        for (Component child : bar.getComponents()) {
-            if (child instanceof JButton button) {
-                buttons++;
-                check(button.getX() >= 0 && button.getX() + button.getWidth() <= viewWidth,
-                        "button " + button.getText() + " fits inside 490: " + button.getBounds());
-                check(button.getToolTipText() != null && !button.getToolTipText().isBlank(),
-                        "button " + button.getText() + " keeps tooltip");
+        StandControlsBar bar = barRef[0];
+        check(panel.isFocusable(), "panel is focusable for GL controls keyboard");
+        check(!panel.getFocusTraversalKeys(java.awt.KeyboardFocusManager.FORWARD_TRAVERSAL_KEYS).isEmpty()
+                        && !panel.getFocusTraversalKeys(java.awt.KeyboardFocusManager.BACKWARD_TRAVERSAL_KEYS).isEmpty(),
+                "Tab focus traversal keys stay enabled (no focus trap)");
+
+        bar.viewResized(800, 840);
+        Layout hLayout = bar.layout();
+        check(hLayout != null && hLayout.orientation() == Orientation.HORIZONTAL, "viewResized 800x840 gives H layout");
+        eq(1, countCommands(commands, StandCommand.SetUiControlsLayout.class), "layout command sent once");
+        StandCommand.SetUiControlsLayout sentLayout = lastCommand(commands, StandCommand.SetUiControlsLayout.class);
+        eq(291, sentLayout.layout().capsuleX(), "layout sent to engine matches policy H x");
+
+        int before = commands.size();
+        bar.viewResized(800, 840);
+        eq(before, commands.size(), "repeated same size sends no layout command");
+        bar.viewResized(490, 466);
+        Layout vLayout = bar.layout();
+        eq(Orientation.VERTICAL, vLayout.orientation(), "viewResized 490x466 switches to V");
+        eq(2, countCommands(commands, StandCommand.SetUiControlsLayout.class), "second layout command on orientation change");
+        eq(426, lastCommand(commands, StandCommand.SetUiControlsLayout.class).layout().capsuleX(),
+                "layout sent to engine matches policy V x");
+
+        bar.viewResized(800, 840);
+        eq(Orientation.HORIZONTAL, bar.layout().orientation(), "800x840 returns to H layout");
+        commands.clear();
+        dispatchPressRelease(panel, hLayout.buttonX()[0], hLayout.buttonY()[0],
+                hLayout.buttonX()[0], hLayout.buttonY()[0]);
+        check(lastCommand(commands, StandCommand.Stop.class) != null, "toggle press/release while rotating sends Stop");
+        check(lastCommand(commands, StandCommand.Pick.class) == null
+                        && lastCommand(commands, StandCommand.Orbit.class) == null,
+                "press on button does not start Pick/Orbit");
+        boolean pressPointerFound = false;
+        for (StandCommand c : commands) {
+            if (c instanceof StandCommand.SetUiPointer p && p.hover() == 0 && p.pressed() == 0 && p.focus() == 0) {
+                pressPointerFound = true;
             }
         }
-        eq(4, buttons, "four controls buttons remain visible");
+        check(pressPointerFound, "press sets hover/pressed/focus to hit button");
+
+        commands.clear();
+        setRotationState(panel, new StandRotationState(false, true, 0f, 15f));
+        dispatchPressRelease(panel, hLayout.buttonX()[0], hLayout.buttonY()[0],
+                hLayout.buttonX()[0], hLayout.buttonY()[0]);
+        check(lastCommand(commands, StandCommand.Resume.class) != null, "toggle in stopped state sends Resume");
+
+        commands.clear();
+        setRotationState(panel, new StandRotationState(true, true, 0f, 15f));
+        dispatchPressRelease(panel, hLayout.buttonX()[1], hLayout.buttonY()[1],
+                hLayout.buttonX()[1], hLayout.buttonY()[1]);
+        StandCommand.SetDirection leftDir = lastCommand(commands, StandCommand.SetDirection.class);
+        check(leftDir != null && !leftDir.clockwise(), "left button while rotating sets direction left");
+        commands.clear();
+        dispatchPressRelease(panel, hLayout.buttonX()[2], hLayout.buttonY()[2],
+                hLayout.buttonX()[2], hLayout.buttonY()[2]);
+        StandCommand.SetDirection rightDir = lastCommand(commands, StandCommand.SetDirection.class);
+        check(rightDir != null && rightDir.clockwise(), "right button while rotating sets direction right");
+
+        commands.clear();
+        setRotationState(panel, new StandRotationState(false, true, 0f, 15f));
+        dispatchPressRelease(panel, hLayout.buttonX()[1], hLayout.buttonY()[1],
+                hLayout.buttonX()[1], hLayout.buttonY()[1]);
+        StandCommand.Step leftStep = lastCommand(commands, StandCommand.Step.class);
+        check(leftStep != null && !leftStep.clockwise(), "left button in stop steps left");
+        commands.clear();
+        dispatchPressRelease(panel, hLayout.buttonX()[2], hLayout.buttonY()[2],
+                hLayout.buttonX()[2], hLayout.buttonY()[2]);
+        StandCommand.Step rightStep = lastCommand(commands, StandCommand.Step.class);
+        check(rightStep != null && rightStep.clockwise(), "right button in stop steps right");
+
+        commands.clear();
+        dispatchPressRelease(panel, hLayout.buttonX()[3], hLayout.buttonY()[3],
+                hLayout.buttonX()[3], hLayout.buttonY()[3]);
+        eq(1, dockCalls[0], "dock button runs onDockToggle callback");
+        StandCommand.SetUiDocked dockedCmd = lastCommand(commands, StandCommand.SetUiDocked.class);
+        check(dockedCmd != null && !dockedCmd.docked(), "dock callback updates docked state with SetUiDocked(false)");
+        eq(StandControlsLayoutState.tooltip(3, false), bar.toolTipAt(hLayout.buttonX()[3], hLayout.buttonY()[3]),
+                "dock tooltip follows undocked state");
+        eq(StandControlsLayoutState.name(3, false, false),
+                panel.getAccessibleContext().getAccessibleChild(3).getAccessibleContext().getAccessibleName(),
+                "dock accessible name follows undocked state");
+
+        commands.clear();
+        dispatchPressRelease(panel, hLayout.buttonX()[0], hLayout.buttonY()[0],
+                hLayout.buttonX()[0] + 20, hLayout.buttonY()[0] - 60);
+        check(lastCommand(commands, StandCommand.Stop.class) == null
+                        && lastCommand(commands, StandCommand.Resume.class) == null,
+                "press on button released outside does not activate");
+        StandCommand.SetUiPointer releasedPointer = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(releasedPointer != null && releasedPointer.pressed() == -1 && releasedPointer.hover() == -1,
+                "release outside clears pressed and hover");
+
+        commands.clear();
+        int gapX = (hLayout.buttonX()[0] + hLayout.buttonX()[1]) / 2;
+        dispatchPressRelease(panel, gapX, hLayout.buttonY()[0], gapX, hLayout.buttonY()[0]);
+        eq(0, commands.size(), "press outside buttons leaves panel commands untouched");
+
+        commands.clear();
+        setRotationState(panel, new StandRotationState(true, true, 0f, 15f));
+        bar.viewResized(490, 466);
+        commands.clear();
+        dispatchPressRelease(panel, vLayout.buttonX()[0], vLayout.buttonY()[0],
+                vLayout.buttonX()[0], vLayout.buttonY()[0]);
+        check(lastCommand(commands, StandCommand.Stop.class) != null, "V layout toggle center sends Stop");
+
+        bar.viewResized(800, 840);
+        commands.clear();
+        panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_MOVED, hLayout.buttonX()[1],
+                hLayout.buttonY()[1], MouseEvent.NOBUTTON, 0));
+        StandCommand.SetUiPointer hover1 = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(hover1 != null && hover1.hover() == 1 && hover1.pressed() == -1,
+                "mouseMoved over button sets hover 1");
+        eq(Cursor.HAND_CURSOR, panel.getCursor().getType(), "cursor HAND over button");
+        int countAfterHover = countCommands(commands, StandCommand.SetUiPointer.class);
+        panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_MOVED, hLayout.buttonX()[1] + 3,
+                hLayout.buttonY()[1] - 2, MouseEvent.NOBUTTON, 0));
+        eq(countAfterHover, countCommands(commands, StandCommand.SetUiPointer.class),
+                "hover unchanged sends no duplicate SetUiPointer");
+        panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_MOVED, hLayout.buttonX()[2],
+                hLayout.buttonY()[2], MouseEvent.NOBUTTON, 0));
+        StandCommand.SetUiPointer hover2 = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(hover2 != null && hover2.hover() == 2, "hover changed to button 2 sends pointer");
+        panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_MOVED, 20, hLayout.capsuleY() - 40,
+                MouseEvent.NOBUTTON, 0));
+        eq(Cursor.DEFAULT_CURSOR, panel.getCursor().getType(), "cursor DEFAULT outside buttons");
+        StandCommand.SetUiPointer noHover = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(noHover != null && noHover.hover() == -1, "mouseMoved away clears hover");
+        panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_EXITED, 20, 20, MouseEvent.NOBUTTON, 0));
+        StandCommand.SetUiPointer exited = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(exited != null && exited.hover() == -1, "mouseExited keeps hover on panel cleared");
+        eq(Cursor.DEFAULT_CURSOR, panel.getCursor().getType(), "mouseExited resets cursor to default");
+
+        commands.clear();
+        panel.dispatchEvent(mouseEvent(panel, MouseEvent.MOUSE_MOVED, 764, 206, MouseEvent.NOBUTTON, 0));
+        commands.clear();
+        bar.viewResized(800, 466);
+        eq(Orientation.VERTICAL, bar.layout().orientation(), "800x466 switches to V");
+        StandCommand.SetUiPointer resizedPointer = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(resizedPointer != null && resizedPointer.hover() == 1 && resizedPointer.pressed() == -1,
+                "viewResized recomputes hover from last cursor position (button 1 in new V layout): "
+                        + (resizedPointer == null ? "null" : resizedPointer.hover()));
+
+        commands.clear();
+        dispatchPress(panel, bar.layout().buttonX()[0], bar.layout().buttonY()[0]);
+        commands.clear();
+        bar.viewResized(800, 700);
+        eq(Orientation.VERTICAL, bar.layout().orientation(), "height 700 from V stays V");
+        StandCommand.SetUiPointer afterPressResize = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(afterPressResize != null && afterPressResize.pressed() == -1,
+                "viewResized resets pressed while pointer was down");
+        dispatchPressRelease(panel, bar.layout().buttonX()[0], bar.layout().buttonY()[0],
+                bar.layout().buttonX()[0], bar.layout().buttonY()[0]);
+
+        commands.clear();
+        setRotationState(panel, new StandRotationState(true, true, 0f, 15f));
+        java.lang.reflect.Field focusField = StandControlsBar.class.getDeclaredField("focusButton");
+        focusField.setAccessible(true);
+        focusField.setInt(bar, -1);
+        for (String pointerField : List.of("lastPointerHover", "lastPointerPressed", "lastPointerFocus")) {
+            java.lang.reflect.Field field = StandControlsBar.class.getDeclaredField(pointerField);
+            field.setAccessible(true);
+            field.setInt(bar, -2);
+        }
+        check(panel.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0)) != null,
+                "VK_LEFT bound in WHEN_FOCUSED");
+        check(panel.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0)) != null,
+                "VK_RIGHT bound in WHEN_FOCUSED");
+        check(panel.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0)) != null,
+                "VK_UP bound in WHEN_FOCUSED");
+        check(panel.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0)) != null,
+                "VK_DOWN bound in WHEN_FOCUSED");
+        check(panel.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_TAB, 0)) == null,
+                "Tab is not captured by controls");
+        String nextKey = (String) panel.getInputMap(JComponent.WHEN_FOCUSED)
+                .get(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0));
+        String activateKey = (String) panel.getInputMap(JComponent.WHEN_FOCUSED)
+                .get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+        fireAction(panel, nextKey);
+        StandCommand.SetUiPointer focus0 = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(focus0 != null && focus0.focus() == 0, "right arrow focuses first button cyclically");
+        fireAction(panel, nextKey);
+        StandCommand.SetUiPointer focus1 = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(focus1 != null && focus1.focus() == 1, "second right arrow focuses next button");
+        String prevKey = (String) panel.getInputMap(JComponent.WHEN_FOCUSED)
+                .get(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0));
+        fireAction(panel, prevKey);
+        StandCommand.SetUiPointer focusBack = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(focusBack != null && focusBack.focus() == 0, "left arrow returns focus to previous button");
+        fireAction(panel, prevKey);
+        StandCommand.SetUiPointer focusWrap = lastCommand(commands, StandCommand.SetUiPointer.class);
+        check(focusWrap != null && focusWrap.focus() == 3, "left arrow wraps focus cyclically to dock");
+        fireAction(panel, activateKey);
+        check(lastCommand(commands, StandCommand.Pick.class) == null, "activate focus command is not a Pick");
+        bar.setDocked(false);
+
+        commands.clear();
+        setRotationState(panel, new StandRotationState(true, true, 0f, 15f));
+        fireAction(panel, nextKey);
+        fireAction(panel, activateKey);
+        check(lastCommand(commands, StandCommand.Stop.class) != null, "Enter activates focused toggle (Stop)");
+        setRotationState(panel, new StandRotationState(false, true, 0f, 15f));
+        commands.clear();
+        fireAction(panel, activateKey);
+        check(lastCommand(commands, StandCommand.Resume.class) != null, "Space/Enter resumes focused toggle in stop");
+
+        commands.clear();
+        AccessibleContext accessible = panel.getAccessibleContext();
+        eq(4, accessible.getAccessibleChildrenCount(), "accessible context exposes four GL buttons");
+        setRotationState(panel, new StandRotationState(true, true, 0f, 15f));
+        for (int i = 0; i < 4; i++) {
+            Accessible child = accessible.getAccessibleChild(i);
+            check(child != null, "accessible child " + i + " exists");
+            check(child instanceof AccessibleAction, "accessible child " + i + " supports AccessibleAction");
+            AccessibleContext childCtx = child.getAccessibleContext();
+            eq(javax.accessibility.AccessibleRole.PUSH_BUTTON, childCtx.getAccessibleRole(),
+                    "accessible child " + i + " role PUSH_BUTTON");
+            eq(StandControlsLayoutState.name(i, false, true), childCtx.getAccessibleName(),
+                    "accessible child " + i + " name follows docked/rotating");
+            eq(1, ((AccessibleAction) child).getAccessibleActionCount(), "accessible child " + i + " one action");
+            check(((AccessibleAction) child).getAccessibleActionDescription(0) != null,
+                    "accessible child " + i + " action description present");
+        }
+        Accessible toggleChild = accessible.getAccessibleChild(0);
+        commands.clear();
+        SwingUtilities.invokeAndWait(() -> ((AccessibleAction) toggleChild).doAccessibleAction(0));
+        check(lastCommand(commands, StandCommand.Stop.class) != null,
+                "doAccessibleAction(0) on toggle sends Stop (in EDT)");
+        check(!((AccessibleAction) toggleChild).doAccessibleAction(1), "unknown accessible action rejected");
+
+        eq(null, bar.toolTipAt(5, 5), "toolTipAt outside buttons is null");
+        eq(null, bar.toolTipAt(0, 0), "toolTipAt corner is null");
+        Layout finalLayout = bar.layout();
+        eq(StandControlsLayoutState.tooltip(1, false), bar.toolTipAt(finalLayout.buttonX()[1], finalLayout.buttonY()[1]),
+                "toolTipAt button center returns button tooltip");
+        MouseEvent tipEvent = mouseEvent(panel, MouseEvent.MOUSE_MOVED, finalLayout.buttonX()[1],
+                finalLayout.buttonY()[1], MouseEvent.NOBUTTON, 0);
+        eq(StandControlsLayoutState.tooltip(1, false), panel.getToolTipText(tipEvent),
+                "panel getToolTipText delegates to controls.toolTipAt");
+        eq(null, panel.getToolTipText(mouseEvent(panel, MouseEvent.MOUSE_MOVED, 5, 5, MouseEvent.NOBUTTON, 0)),
+                "panel tooltip null outside buttons");
+
+        commands.clear();
+        SceneTheme dark = SceneTheme.defaults();
+        panel.applyTheme(dark);
+        StandCommand.SetTheme sentTheme = lastCommand(commands, StandCommand.SetTheme.class);
+        check(sentTheme != null && sentTheme.theme() == dark, "applyTheme with engine==null still sends SetTheme via send");
+        StandCommand.SetUiStyle sentStyle = lastCommand(commands, StandCommand.SetUiStyle.class);
+        check(sentStyle != null, "applyTheme with engine==null sends SetUiStyle via send");
+        eq(StandCommand.SetUiStyle.fromUiTheme(), sentStyle, "applyTheme UI style equals fromUiTheme tokens");
+        commands.clear();
+        panel.send(new StandCommand.SetUiDocked(true));
+        check(lastCommand(commands, StandCommand.SetUiDocked.class) != null,
+                "public send notifies command listeners without engine");
+        bar.setDocked(true);
+        eq(true, bar.isDocked(), "setDocked restores docked flag");
+        commands.clear();
+        panel.update((ColorPickerViewModel) null);
+        eq(0, commands.size(), "update(null) sends nothing");
+
+        String panelSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
+                "colorpicker", "presentation", "view", "StandRenderPanel.java"), StandardCharsets.UTF_8);
+        int addNotifyAt = panelSource.indexOf("public void addNotify()");
+        int addNotifyEnd = panelSource.indexOf("public String getToolTipText", addNotifyAt);
+        check(addNotifyAt > 0 && addNotifyEnd > addNotifyAt, "addNotify hook found in panel source");
+        String addNotifyBlock = panelSource.substring(addNotifyAt, addNotifyEnd);
+        check(addNotifyBlock.contains("SetUiStyle.fromUiTheme()")
+                        && addNotifyBlock.contains("requestResize()")
+                        && addNotifyBlock.contains("SetUiDocked"),
+                "addNotify sends initial UI style, layout via requestResize and docked state");
+        int styleSendAt = addNotifyBlock.indexOf("SetUiStyle.fromUiTheme()");
+        int engineStartAt = addNotifyBlock.indexOf("engine.start()");
+        check(styleSendAt >= 0 && engineStartAt > styleSendAt,
+                "startup UI commands queued before GL thread start so first frame already has panel/theme");
+        check(panelSource.contains("controls.viewResized(getWidth(), getHeight())"),
+                "requestResize delegates size changes to controls.viewResized");
+        int applyThemeAt = panelSource.indexOf("public void applyTheme(SceneTheme theme)");
+        int applyThemeEnd = panelSource.indexOf("public StandRenderEngine engine()", applyThemeAt);
+        String applyThemeBlock = panelSource.substring(applyThemeAt, applyThemeEnd);
+        check(applyThemeBlock.contains("SetTheme") && applyThemeBlock.contains("SetUiStyle.fromUiTheme()"),
+                "applyTheme sends SetTheme and SetUiStyle through send()");
+    }
+
+    private static <T extends StandCommand> int countCommands(List<StandCommand> commands, Class<T> type) {
+        int count = 0;
+        for (StandCommand c : commands) {
+            if (type.isInstance(c)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static <T extends StandCommand> T lastCommand(List<StandCommand> commands, Class<T> type) {
+        T last = null;
+        for (StandCommand c : commands) {
+            if (type.isInstance(c)) {
+                last = type.cast(c);
+            }
+        }
+        return last;
+    }
+
+    private static void setRotationState(StandRenderPanel panel, StandRotationState state) throws Exception {
+        java.lang.reflect.Field field = StandRenderPanel.class.getDeclaredField("rotationState");
+        field.setAccessible(true);
+        field.set(panel, state);
+    }
+
+    private void testStandControlsDockHostFlat() throws Exception {
+        StandDockHost host = new StandDockHost(null, null, null, null, null);
+        check(host.getLayout() instanceof BorderLayout, "host uses BorderLayout without OverlayLayout wrapper");
+        eq(1, host.getComponentCount(), "host has exactly one direct child");
+        check(host.getComponent(0) == host.renderPanel(), "render panel is a direct child of the host");
+        check(host.renderPanel().getParent() == host, "render panel parent is host");
+        eq(new Dimension(480, 420), host.renderPanel().getPreferredSize(), "render panel preferred stays 480x420");
+        eq(host.renderPanel().getPreferredSize(), host.getPreferredSize(), "host preferred equals direct render panel");
+        eq(new Dimension(490, 466), host.renderPanel().getMinimumSize(), "render panel minimum stays 490x466");
+        boolean overlayFound = false;
+        for (Component child : host.getComponents()) {
+            if (child instanceof Container container && container.getLayout() instanceof javax.swing.OverlayLayout) {
+                overlayFound = true;
+            }
+        }
+        check(!overlayFound, "no OverlayLayout in host");
+        boolean viewField = true;
+        try {
+            StandDockHost.class.getDeclaredField("view");
+        } catch (NoSuchFieldException ex) {
+            viewField = false;
+        }
+        check(!viewField, "StandDockHost no longer holds view wrapper field");
+        String hostSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
+                "colorpicker", "presentation", "view", "StandDockHost.java"), StandardCharsets.UTF_8);
+        check(!hostSource.contains("OverlayLayout"), "StandDockHost source has no OverlayLayout");
+        check(!hostSource.contains("view.add") && !hostSource.contains("add(view"),
+                "StandDockHost source has no view wrapper usage");
+        StandRenderPanel panel = host.renderPanel();
+        panel.setSize(600, 500);
+        host.setSize(600, 500);
+        host.doLayout();
+        eq(600, panel.getWidth(), "direct panel fills host width");
+        eq(500, panel.getHeight(), "direct panel fills host height");
     }
 
     private static int le16(byte[] b, int off) {
@@ -2747,6 +3094,330 @@ public final class PresentationSelfTest extends TestSuite {
         eq(new Point(384, 238), StandDockHost.centerOnScreen(first, window), "window centered on first screen");
         eq(new Point(100, 50), StandDockHost.centerOnScreen(new Rectangle(100, 50, 400, 300), window),
                 "window larger than screen pins to screen origin");
+    }
+
+    private void testStandControlsLayoutState() {
+        eq(4, StandControlsLayoutState.BUTTON_COUNT, "four buttons");
+        eq(44, StandControlsLayoutState.BUTTON_DIAMETER, "button diameter 44");
+        eq(22, StandControlsLayoutState.BUTTON_RADIUS, "button radius 22");
+        eq(10, StandControlsLayoutState.BUTTON_GAP, "button gap 10");
+        eq(6, StandControlsLayoutState.PANEL_PADDING, "panel padding 6");
+        eq(8, StandControlsLayoutState.SHADOW_MARGIN, "shadow margin 8");
+        eq(8, StandControlsLayoutState.EDGE_MARGIN, "edge margin 8");
+        eq(218, StandControlsLayoutState.CAPSULE_LONG, "capsule long 4*44+3*10+2*6=218");
+        eq(56, StandControlsLayoutState.CAPSULE_SHORT, "capsule short 44+2*6=56");
+        eq(8, StandControlsLayoutState.PANEL_MODEL_OVERLAP_ALLOWANCE, "overlap allowance 8");
+        eq(4, StandControlsLayoutState.HYSTERESIS_GAP, "hysteresis gap 4");
+
+        Layout h840 = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        eq(Orientation.HORIZONTAL, h840.orientation(), "forced H orientation");
+        eq(291, h840.capsuleX(), "H 800x840 capsule x=(800-218)/2=291");
+        eq(776, h840.capsuleY(), "H 800x840 capsule y=840-8-56=776");
+        eq(218, h840.capsuleWidth(), "H capsule width 218");
+        eq(56, h840.capsuleHeight(), "H capsule height 56");
+        eq(319, h840.buttonX()[0], "H button 0 x 319");
+        eq(373, h840.buttonX()[1], "H button 1 x 373");
+        eq(427, h840.buttonX()[2], "H button 2 x 427");
+        eq(481, h840.buttonX()[3], "H button 3 x 481");
+        for (int i = 0; i < 4; i++) {
+            eq(804, h840.buttonY()[i], "H button y 804 at index " + i);
+        }
+        eq(283, h840.outerX(), "outer x = capsule - 8");
+        eq(768, h840.outerY(), "outer y = capsule - 8");
+        eq(234, h840.outerWidth(), "outer width = capsule + 16");
+        eq(72, h840.outerHeight(), "outer height = capsule + 16");
+
+        Layout h760 = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 760);
+        eq(291, h760.capsuleX(), "H 800x760 capsule x 291");
+        eq(696, h760.capsuleY(), "H 800x760 capsule y=760-64=696");
+        eq(319, h760.buttonX()[0], "H 800x760 button 0 x 319");
+        eq(481, h760.buttonX()[3], "H 800x760 button 3 x 481");
+        for (int i = 0; i < 4; i++) {
+            eq(724, h760.buttonY()[i], "H 800x760 button y 724 at index " + i);
+        }
+
+        Layout v760 = StandControlsLayoutState.layoutFor(Orientation.VERTICAL, 800, 760);
+        eq(Orientation.VERTICAL, v760.orientation(), "forced V orientation");
+        eq(736, v760.capsuleX(), "V 800x760 capsule x=800-8-56=736");
+        eq(271, v760.capsuleY(), "V 800x760 capsule y=(760-218)/2=271");
+        eq(56, v760.capsuleWidth(), "V capsule width 56");
+        eq(218, v760.capsuleHeight(), "V capsule height 218");
+        for (int i = 0; i < 4; i++) {
+            eq(764, v760.buttonX()[i], "V button x 764 at index " + i);
+        }
+        eq(299, v760.buttonY()[0], "V button 0 y 299");
+        eq(353, v760.buttonY()[1], "V button 1 y 353");
+        eq(407, v760.buttonY()[2], "V button 2 y 407");
+        eq(461, v760.buttonY()[3], "V button 3 y 461");
+
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 840, Orientation.HORIZONTAL),
+                "policy 800x840 -> H");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 760, Orientation.HORIZONTAL),
+                "policy 800x760 -> H (gap 60.8-64=-3.2 >= -4)");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 760, Orientation.VERTICAL),
+                "policy 800x760 from V -> H (gap -3.2 >= -4)");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(583, 754, null),
+                "screen start 583x754 -> H (gap ~-3.7)");
+
+        Layout screenStart = StandControlsLayoutState.layoutFor(
+                StandControlsLayoutState.orientation(583, 754, null), 583, 754);
+        eq(Orientation.HORIZONTAL, screenStart.orientation(), "screen start layout is H");
+        eq(182, screenStart.capsuleX(), "583 width H capsule x=(583-218)/2=182");
+        eq(690, screenStart.capsuleY(), "583x754 H capsule y=754-64=690");
+
+        Orientation minOrient = StandControlsLayoutState.orientation(490, 466, Orientation.HORIZONTAL);
+        eq(Orientation.VERTICAL, minOrient, "minimum 490x466 -> V");
+        Layout min = StandControlsLayoutState.layoutFor(minOrient, 490, 466);
+        eq(426, min.capsuleX(), "490x466 V capsule x=490-8-56=426");
+        eq(124, min.capsuleY(), "490x466 V capsule y=(466-218)/2=124");
+        check(min.capsuleX() >= 8 && min.capsuleY() >= 8
+                        && min.capsuleX() + min.capsuleWidth() <= 490 - 8
+                        && min.capsuleY() + min.capsuleHeight() <= 466 - 8,
+                "minimum capsule stays inside view with margin >= 8");
+        for (int i = 0; i < 4; i++) {
+            int cx = min.buttonX()[i];
+            int cy = min.buttonY()[i];
+            check(cx - StandControlsLayoutState.BUTTON_RADIUS >= 8
+                            && cx + StandControlsLayoutState.BUTTON_RADIUS <= 490 - 8
+                            && cy - StandControlsLayoutState.BUTTON_RADIUS >= 8
+                            && cy + StandControlsLayoutState.BUTTON_RADIUS <= 466 - 8,
+                    "minimum V button " + i + " inside view with margin >= 8");
+        }
+
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 700, Orientation.HORIZONTAL),
+                "threshold H at 700 -> H (gap -8 not < -8)");
+        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(800, 699, Orientation.HORIZONTAL),
+                "threshold 699 from H -> V (gap 55.92-64=-8.08)");
+        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(800, 749, Orientation.VERTICAL),
+                "threshold 749 from V -> V (gap -4.08 < -4)");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 750, Orientation.VERTICAL),
+                "threshold 750 from V -> H (gap -4 >= -4)");
+
+        Orientation current = Orientation.HORIZONTAL;
+        int switches = 0;
+        for (int hgt = 847; hgt >= 466; hgt--) {
+            Orientation next = StandControlsLayoutState.orientation(792, hgt, current);
+            if (next != current) {
+                switches++;
+                current = next;
+            }
+        }
+        eq(Orientation.VERTICAL, current, "sweep down ends in V");
+        for (int hgt = 466; hgt <= 847; hgt++) {
+            Orientation next = StandControlsLayoutState.orientation(792, hgt, current);
+            if (next != current) {
+                switches++;
+                current = next;
+            }
+        }
+        eq(Orientation.HORIZONTAL, current, "sweep up ends in H");
+        eq(2, switches, "height sweep 847->466->847 switches exactly twice without oscillation");
+
+        for (int w = 792; w >= 490; w -= 7) {
+            eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(w, 847, Orientation.HORIZONTAL),
+                    "width sweep " + w + " at height 847 stays H");
+        }
+
+        Layout hit = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        for (int i = 0; i < 4; i++) {
+            eq(i, hit.hitButton(hit.buttonX()[i], hit.buttonY()[i]), "hit center of button " + i);
+            eq(i, hit.hitButton(hit.buttonX()[i] + 22, hit.buttonY()[i]), "edge 22 px right hits button " + i);
+            eq(i, hit.hitButton(hit.buttonX()[i], hit.buttonY()[i] - 22), "edge 22 px up hits button " + i);
+            eq(-1, hit.hitButton(hit.buttonX()[i] + 23, hit.buttonY()[i]),
+                    "23 px right misses button " + i);
+        }
+        eq(-1, hit.hitButton((hit.buttonX()[0] + hit.buttonX()[1]) / 2, hit.buttonY()[0]),
+                "midpoint between buttons is outside both circles");
+        eq(-1, hit.hitButton(0, 0), "far corner misses panel");
+        eq(-1, hit.hitButton(400, 500), "center of view misses panel");
+
+        eq("Остановить или продолжить автоматическое вращение",
+                StandControlsLayoutState.tooltip(0, true), "toggle tooltip");
+        eq("Во время вращения — направление влево; в остановке — повернуть на 5° влево",
+                StandControlsLayoutState.tooltip(1, true), "left tooltip");
+        eq("Во время вращения — направление вправо; в остановке — повернуть на 5° вправо",
+                StandControlsLayoutState.tooltip(2, true), "right tooltip");
+        eq("Показывать визуализацию в отдельном окне",
+                StandControlsLayoutState.tooltip(3, true), "dock tooltip docked");
+        eq("Вернуть визуализацию в главное окно",
+                StandControlsLayoutState.tooltip(3, false), "dock tooltip undocked");
+        eq(null, StandControlsLayoutState.tooltip(4, true), "unknown button tooltip null");
+
+        eq("Остановить", StandControlsLayoutState.name(0, true, true), "toggle name rotating");
+        eq("Продолжить", StandControlsLayoutState.name(0, true, false), "toggle name stopped");
+        eq("Влево", StandControlsLayoutState.name(1, true, true), "left name");
+        eq("Вправо", StandControlsLayoutState.name(2, true, false), "right name");
+        eq("Отстыковать", StandControlsLayoutState.name(3, true, true), "dock name docked");
+        eq("Пристыковать", StandControlsLayoutState.name(3, false, true), "dock name undocked");
+
+        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(233, 840, Orientation.HORIZONTAL),
+                "forced V when width < 234 (capsule 218 + 2*8 > 233)");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(234, 840, Orientation.HORIZONTAL),
+                "width 234 fits capsule with margins");
+        Layout forcedNarrow = StandControlsLayoutState.layoutFor(Orientation.VERTICAL, 233, 840);
+        eq(169, forcedNarrow.capsuleX(), "narrow V capsule x=233-64=169");
+    }
+
+    private void testStandUiCommandsAndStyle() {
+        Layout layout = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        StandCommand.SetUiControlsLayout setLayout = new StandCommand.SetUiControlsLayout(layout);
+        check(setLayout instanceof StandCommand, "SetUiControlsLayout is a StandCommand");
+        eq(layout, setLayout.layout(), "SetUiControlsLayout carries layout");
+        StandCommand.SetUiPointer pointer = new StandCommand.SetUiPointer(1, 2, 3);
+        check(pointer instanceof StandCommand, "SetUiPointer is a StandCommand");
+        eq(1, pointer.hover(), "pointer hover");
+        eq(2, pointer.pressed(), "pointer pressed");
+        eq(3, pointer.focus(), "pointer focus");
+        StandCommand.SetUiDocked docked = new StandCommand.SetUiDocked(false);
+        check(docked instanceof StandCommand, "SetUiDocked is a StandCommand");
+        eq(false, docked.docked(), "SetUiDocked carries flag");
+        StandCommand.SetUiStyle style = StandCommand.SetUiStyle.fromUiTheme();
+        check(style instanceof StandCommand, "SetUiStyle is a StandCommand");
+        eq(UiTheme.alpha(UiTheme.surfaceRaised(), 150).getRGB(), style.tintArgb(),
+                "tint ARGB = surfaceRaised alpha 150");
+        eq(UiTheme.coral().getRGB(), style.accentArgb(), "accent ARGB = coral");
+        eq(UiTheme.alpha(UiTheme.borderLight(), 215).getRGB(), style.borderArgb(),
+                "border ARGB = borderLight alpha 215");
+        eq(UiTheme.alpha(UiTheme.text(), 240).getRGB(), style.iconArgb(), "icon ARGB = text alpha 240");
+        eq(0x73000000, style.shadowArgb(), "shadow ARGB = black alpha 115");
+        eq(150, (style.tintArgb() >>> 24) & 0xFF, "tint alpha byte 150");
+        eq(215, (style.borderArgb() >>> 24) & 0xFF, "border alpha byte 215");
+        eq(240, (style.iconArgb() >>> 24) & 0xFF, "icon alpha byte 240");
+        check(StandCommand.SetUiStyle.class.isRecord(), "SetUiStyle is a record");
+
+        int[] bx = {10, 20, 30, 40};
+        int[] by = {11, 21, 31, 41};
+        Layout defensive = new Layout(Orientation.HORIZONTAL, 100, 100, 1, 2, 3, 4, bx, by);
+        bx[0] = 999;
+        by[0] = 999;
+        eq(10, defensive.buttonX()[0], "layout copies buttonX array on construction");
+        eq(11, defensive.buttonY()[0], "layout copies buttonY array on construction");
+        int[] returned = defensive.buttonX();
+        returned[1] = 777;
+        eq(20, defensive.buttonX()[1], "layout buttonX accessor returns defensive copy");
+
+        StandUiControlsState state = new StandUiControlsState(layout, 1, 2, 3, true, true, false,
+                style.tintArgb(), style.accentArgb(), style.borderArgb(), style.iconArgb(), style.shadowArgb());
+        check(StandUiControlsState.class.isRecord(), "StandUiControlsState is a record");
+        eq(layout, state.layout(), "state keeps layout");
+        eq(1, state.hover(), "state hover");
+        eq(2, state.pressed(), "state pressed");
+        eq(3, state.focus(), "state focus");
+        eq(true, state.docked(), "state docked");
+        eq(true, state.rotating(), "state rotating");
+        eq(false, state.clockwise(), "state clockwise");
+        eq(style.tintArgb(), state.tintArgb(), "state tint");
+        eq(style.accentArgb(), state.accentArgb(), "state accent");
+        eq(style.borderArgb(), state.borderArgb(), "state border");
+        eq(style.iconArgb(), state.iconArgb(), "state icon");
+        eq(style.shadowArgb(), state.shadowArgb(), "state shadow");
+        boolean allFinal = true;
+        for (java.lang.reflect.Field field : StandUiControlsState.class.getDeclaredFields()) {
+            allFinal &= java.lang.reflect.Modifier.isFinal(field.getModifiers());
+        }
+        check(allFinal, "StandUiControlsState fields are final");
+        standProgramSetVec4();
+    }
+
+    private static void standProgramSetVec4() {
+        try {
+            java.lang.reflect.Method m = ru.macstudio.colorpicker.presentation.render.StandProgram.class
+                    .getMethod("setVec4Array", String.class, float[].class);
+            eq(void.class, m.getReturnType(), "StandProgram.setVec4Array returns void");
+        } catch (NoSuchMethodException ex) {
+            throw new AssertionError("StandProgram.setVec4Array missing");
+        }
+    }
+
+    private void testStandUiShaderContract() throws Exception {
+        String fs = StandShaders.UI_CONTROLS_FS;
+        check(fs.startsWith("#version 330 core"), "UI_CONTROLS_FS starts with GLSL 330 core");
+        List<String> declarations = List.of(
+                "uniform sampler2D uPost;", "uniform vec2 uFrameSize;", "uniform vec4 uOuter;",
+                "uniform vec4 uCapsule;", "uniform vec4 uButtons[4];", "uniform vec4 uTint;",
+                "uniform vec4 uAccent;", "uniform vec4 uBorder;", "uniform vec4 uIcon;", "uniform vec4 uShadow;",
+                "uniform float uScale;", "uniform float uBlurRadius;", "uniform float uShadowRange;",
+                "uniform float uShadowOffset;", "uniform int uHover;", "uniform int uPressed;", "uniform int uFocus;",
+                "uniform int uRotating;", "uniform int uClockwise;", "uniform int uDocked;");
+        for (String decl : declarations) {
+            check(fs.contains(decl), "UI_CONTROLS_FS declares " + decl);
+            String name = decl.substring(decl.indexOf(' ') + 1, decl.length() - 1);
+            name = name.replace("sampler2D ", "").replace("vec2 ", "").replace("vec4 ", "").replace("float ", "");
+            if (decl.contains("uniform int ")) {
+                name = name.replace("int ", "");
+            }
+            if (name.contains("[")) {
+                name = name.substring(0, name.indexOf('['));
+            }
+            check(fs.indexOf(name) != fs.lastIndexOf(name), "UI_CONTROLS_FS uses uniform " + name);
+        }
+        check(fs.contains("float sdRoundedBox("), "UI_CONTROLS_FS defines sdRoundedBox");
+        check(fs.indexOf("sdRoundedBox(") != fs.lastIndexOf("sdRoundedBox("), "UI_CONTROLS_FS uses sdRoundedBox");
+        int fwidthAt = fs.indexOf("fwidth");
+        int outerAt = fs.indexOf("if (p.x < uOuter.x");
+        check(fwidthAt > 0 && outerAt > 0 && fwidthAt < outerAt,
+                "fwidth computed before early exit branch (uniform control flow): " + fwidthAt + " < " + outerAt);
+        check(fs.contains("if (p.x < uOuter.x") && fs.contains("fragColor = texture(uPost, uv);")
+                        && fs.contains("return;"),
+                "early exit outside uOuter outputs raw post texture");
+        check(fs.contains(".bgr"), "UI_CONTROLS_FS reads/writes BGR via .bgr");
+        check(fs.contains("vec4(col.b, col.g, col.r, 1.0)"), "UI_CONTROLS_FS writes BGR back and alpha 1");
+        check(!fs.contains("const vec3"), "UI_CONTROLS_FS has no const vec3 palette literals");
+        for (String constant : List.of("LENS_WIDTH", "LENS_SHIFT", "CHROMA_SHIFT", "BORDER_WIDTH",
+                "ICON_STROKE", "ACTIVE_RING_INSET", "FOCUS_RING_OFFSET")) {
+            check(fs.contains(constant), "UI_CONTROLS_FS keeps constant " + constant);
+        }
+
+        java.lang.reflect.Field postTex = StandTargets.class.getDeclaredField("postTex");
+        java.lang.reflect.Field postFbo = StandTargets.class.getDeclaredField("postFbo");
+        eq(int.class, postTex.getType(), "StandTargets.postTex is int GL name");
+        eq(int.class, postFbo.getType(), "StandTargets.postFbo is int GL name");
+        StandUiControlsRenderer.class.getConstructor();
+        StandUiControlsRenderer.class.getMethod("render", int.class, int.class, int.class, int.class,
+                StandUiControlsState.class);
+        StandUiControlsRenderer.class.getMethod("dispose");
+        StandSceneRenderer.class.getMethod("render", StandOrbitPose.class, int[].class,
+                StandUiControlsState.class);
+        StandSceneRenderer.class.getMethod("render", StandOrbitPose.class, int[].class);
+        ru.macstudio.colorpicker.presentation.render.StandProgram.class.getMethod("setVec4Array", String.class,
+                float[].class);
+        check(StandUiControlsRenderer.BLUR_RADIUS_LOGICAL == 14, "blur radius logical 14");
+        check(StandUiControlsRenderer.SHADOW_OFFSET_LOGICAL == 2, "shadow offset logical 2");
+        check(StandUiControlsRenderer.SHADOW_BLUR_LOGICAL == 6, "shadow blur logical 6 = margin 8 - 2");
+
+        String sceneSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
+                "colorpicker", "presentation", "render", "StandSceneRenderer.java"), StandardCharsets.UTF_8);
+        int finishAt = sceneSource.indexOf("GL11.glFinish()");
+        int uiRenderAt = sceneSource.indexOf("uiControls.render(");
+        check(finishAt > 0 && uiRenderAt > finishAt,
+                "scene visibility barrier glFinish precedes UI pass sampling postTex (exact copy outside uOuter)");
+        String engineSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
+                "colorpicker", "presentation", "render", "StandRenderEngine.java"), StandardCharsets.UTF_8);
+        check(engineSource.contains("rotating = false;\n            dirty = true;\n            publishState();"),
+                "engine Stop sets dirty");
+        check(engineSource.contains("rotating = true;\n            dirty = true;\n            publishState();"),
+                "engine Resume sets dirty");
+        check(engineSource.contains("clockwise = direction.clockwise();\n            dirty = true;"),
+                "engine SetDirection sets dirty");
+        check(engineSource.contains("instanceof StandCommand.SetUiControlsLayout")
+                        && engineSource.contains("instanceof StandCommand.SetUiPointer")
+                        && engineSource.contains("instanceof StandCommand.SetUiDocked")
+                        && engineSource.contains("instanceof StandCommand.SetUiStyle"),
+                "engine handles all UI commands");
+
+        CliOptions uiH = CliOptions.parse(new String[] {"--stand-poster", "p.png", "--ui-controls", "H"});
+        eq("H", uiH.uiControls(), "--ui-controls H parsed");
+        check(!uiH.hasErrors(), "no errors for --ui-controls H");
+        CliOptions uiV = CliOptions.parse(new String[] {"--stand-poster", "p.png", "--ui-controls=V"});
+        eq("V", uiV.uiControls(), "--ui-controls=V parsed");
+        check(!uiV.hasErrors(), "no errors for --ui-controls=V");
+        CliOptions uiBad = CliOptions.parse(new String[] {"--ui-controls", "X"});
+        check(uiBad.hasErrors(), "--ui-controls X rejected");
+        eq(null, uiBad.uiControls(), "invalid --ui-controls leaves value null");
+        CliOptions uiMissing = CliOptions.parse(new String[] {"--ui-controls"});
+        check(uiMissing.hasErrors(), "missing --ui-controls value rejected");
+        eq(null, CliOptions.parse(new String[] {"--stand-poster", "p.png"}).uiControls(),
+                "poster without --ui-controls has no UI layout");
     }
 
     private void testStandGrabStopsRotation() {
