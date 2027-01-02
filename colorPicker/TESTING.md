@@ -745,3 +745,17 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
 - `testAssignmentWidthFallbackInlineCompression`: 778 — подписи углов скрыты/колонка сжата,
   плитки ещё полные; 330 — плитки ~27×27 и малый правый отступ; 879 — подписи и плитки восстановлены.
 - `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (149/149 tests)`.
+
+## Доработка 02.01.2027: мусорка вместо текстовой кнопки и плавный съезд кнопки очистки (150/150)
+
+Ветка `agent/2027-01-02-selected-trash-button-slide` от `main`.
+- `testSelectedClearButtonTrashAndSlide`: `TrashButton` 28×28, без текста, tooltip и accessible name
+  содержат «Очистить список», фон полупрозрачный (alpha угла 40..239), штрихи иконки плотнее фона
+  (alpha > alpha фона +20); на полной ширине кнопка справа в шапке; при вертикальных ступенях
+  0→5 кнопка остаётся видимой (`isVisibleInTree`), на уровне 5 заголовок скрыт, кнопка ушла вниз
+  (>15 px) в нижний правый угол тела (нижний зазор ≤6 px, правый край у края контента), клик
+  очищает все выбранные цвета; `reset` возвращает заголовок и кнопку в шапку. Обновлены тесты
+  `testSelectedColorsHeaderLayout` (поиск `TrashButton`, высота шапки по прямоугольникам) и
+  `testCompactSpacing` (видимость `TrashButton`). `SelectedColorsCard` использует MigLayout-констрейнты
+  с абсолютной позицией кнопки и Swing Timer-анимацию съезда вниз (180 мс, ease-out cubic).
+- `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
