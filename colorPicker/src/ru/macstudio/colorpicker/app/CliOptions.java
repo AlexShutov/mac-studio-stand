@@ -3,12 +3,13 @@ package ru.macstudio.colorpicker.app;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Разбор аргументов: --test/--selftest, --example, --out, --theme, --stand-poster, --stand-spike, --test-geometry, --spacemouse-probe, --help. */
+/** Разбор аргументов: --test/--selftest, --example, --out, --theme, --stand-poster, --ui-controls, --stand-spike, --test-geometry, --spacemouse-probe, --help. */
 public record CliOptions(boolean test, boolean example, boolean help, boolean standSpike, boolean testGeometry,
                          boolean posterNoBloom, boolean posterTransparent, boolean spaceMouseProbe, String spaceMouseSeconds,
                          String outArg, String posterPath, String posterSize,
                          String posterColors, String posterYaw, String posterPitch, String posterRoll,
-                         String posterZoom, String posterReport, String themeArg, List<String> errors) {
+                         String posterZoom, String posterReport, String themeArg, String uiControls,
+                         List<String> errors) {
 
     public CliOptions {
         spaceMouseSeconds = orNull(spaceMouseSeconds);
@@ -22,6 +23,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         posterZoom = orNull(posterZoom);
         posterReport = orNull(posterReport);
         themeArg = orNull(themeArg);
+        uiControls = orNull(uiControls);
         errors = errors == null ? List.of() : List.copyOf(errors);
     }
 
@@ -49,6 +51,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         String posterZoom = null;
         String posterReport = null;
         String themeArg = null;
+        String uiControls = null;
         List<String> errors = new ArrayList<>();
         if (args != null) {
             for (int i = 0; i < args.length; i++) {
@@ -69,6 +72,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                     case "--zoom" -> posterZoom = value(args, ++i, "--zoom", errors);
                     case "--report" -> posterReport = value(args, ++i, "--report", errors);
                     case "--theme" -> themeArg = themeValue(args, ++i, errors);
+                    case "--ui-controls" -> uiControls = uiControlsValue(args, ++i, errors);
                     case "--no-bloom" -> posterNoBloom = true;
                     case "--transparent" -> posterTransparent = true;
                     case "--spacemouse-probe" -> {
@@ -97,6 +101,8 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                             } else {
                                 themeArg = id.trim();
                             }
+                        } else if (a.startsWith("--ui-controls=")) {
+                            uiControls = normalizeUiControls(a.substring("--ui-controls=".length()), errors);
                         } else if (a.startsWith("--spacemouse-probe=")) {
                             spaceMouseProbe = true;
                             spaceMouseSeconds = a.substring("--spacemouse-probe=".length());
@@ -109,7 +115,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
         }
         return new CliOptions(test, example, help, standSpike, testGeometry, posterNoBloom, posterTransparent,
                 spaceMouseProbe, spaceMouseSeconds, outArg, posterPath, posterSize, posterColors, posterYaw, posterPitch,
-                posterRoll, posterZoom, posterReport, themeArg, errors);
+                posterRoll, posterZoom, posterReport, themeArg, uiControls, errors);
     }
 
     private static boolean isNumberToken(String token) {
@@ -129,6 +135,27 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
             }
         }
         return digit;
+    }
+
+    private static String uiControlsValue(String[] args, int index, List<String> errors) {
+        if (index >= args.length) {
+            errors.add("Аргумент --ui-controls требует значение H или V");
+            return null;
+        }
+        return normalizeUiControls(args[index], errors);
+    }
+
+    private static String normalizeUiControls(String raw, List<String> errors) {
+        if (raw == null || raw.isBlank() || raw.startsWith("--")) {
+            errors.add("Аргумент --ui-controls требует значение H или V");
+            return null;
+        }
+        String value = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("H".equals(value) || "V".equals(value)) {
+            return value;
+        }
+        errors.add("Аргумент --ui-controls принимает H или V: " + raw);
+        return null;
     }
 
     private static String themeValue(String[] args, int index, List<String> errors) {

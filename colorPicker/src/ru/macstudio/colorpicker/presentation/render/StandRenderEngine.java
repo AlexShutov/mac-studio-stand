@@ -17,9 +17,11 @@ import com.sun.jna.Function;
 
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
+import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
+import ru.macstudio.colorpicker.presentation.controller.StandUiControlsState;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 
 /**
@@ -57,6 +59,16 @@ public final class StandRenderEngine {
     private volatile long macAwtDelegate;
     private SceneTheme theme;
     private final boolean fixedViewScale;
+    private StandControlsLayoutState.Layout uiLayout;
+    private int uiHover = -1;
+    private int uiPressed = -1;
+    private int uiFocus = -1;
+    private boolean uiDocked = true;
+    private int uiTintArgb;
+    private int uiAccentArgb;
+    private int uiBorderArgb;
+    private int uiIconArgb;
+    private int uiShadowArgb;
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener) {
         this(geometry, listener, SceneTheme.defaults(), false);
@@ -269,7 +281,7 @@ public final class StandRenderEngine {
             float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.1f);
             pose = pose.yawWorld((clockwise ? -AUTO_SPEED_DEG : AUTO_SPEED_DEG) * dt);
         }
-        renderer.render(pose, palette);
+        renderer.render(pose, palette, uiState());
         int count = viewWidth * viewHeight;
         int[] target = flip ? frameA : frameB;
         flip = !flip;
@@ -281,12 +293,15 @@ public final class StandRenderEngine {
     private void apply(StandCommand command) {
         if (command instanceof StandCommand.Stop) {
             rotating = false;
+            dirty = true;
             publishState();
         } else if (command instanceof StandCommand.Resume) {
             rotating = true;
+            dirty = true;
             publishState();
         } else if (command instanceof StandCommand.SetDirection direction) {
             clockwise = direction.clockwise();
+            dirty = true;
             publishState();
         } else if (command instanceof StandCommand.Step step) {
             pose = pose.yawWorld(step.clockwise() ? -STEP_DEG : STEP_DEG);
@@ -328,12 +343,41 @@ public final class StandRenderEngine {
             }
             dirty = true;
             listener.onPick(id, pick.x(), pick.y());
+        } else if (command instanceof StandCommand.SetUiControlsLayout setLayout) {
+            uiLayout = setLayout.layout();
+            uiHover = -1;
+            uiPressed = -1;
+            uiFocus = -1;
+            dirty = true;
+        } else if (command instanceof StandCommand.SetUiPointer pointer) {
+            if (pointer.hover() != uiHover || pointer.pressed() != uiPressed || pointer.focus() != uiFocus) {
+                uiHover = pointer.hover();
+                uiPressed = pointer.pressed();
+                uiFocus = pointer.focus();
+                dirty = true;
+            }
+        } else if (command instanceof StandCommand.SetUiDocked setDocked) {
+            if (uiDocked != setDocked.docked()) {
+                uiDocked = setDocked.docked();
+                dirty = true;
+            }
+        } else if (command instanceof StandCommand.SetUiStyle setStyle) {
+            if (setStyle.tintArgb() != uiTintArgb || setStyle.accentArgb() != uiAccentArgb
+                    || setStyle.borderArgb() != uiBorderArgb || setStyle.iconArgb() != uiIconArgb
+                    || setStyle.shadowArgb() != uiShadowArgb) {
+                uiTintArgb = setStyle.tintArgb();
+                uiAccentArgb = setStyle.accentArgb();
+                uiBorderArgb = setStyle.borderArgb();
+                uiIconArgb = setStyle.iconArgb();
+                uiShadowArgb = setStyle.shadowArgb();
+                dirty = true;
+            }
         } else if (command instanceof StandCommand.Snapshot snapshot) {
             pose = snapshot.pose() == null ? StandOrbitPose.canonical() : snapshot.pose();
             rotating = false;
             publishState();
             if (renderer != null && viewWidth > 0 && viewHeight > 0) {
-                renderer.render(pose, palette);
+                renderer.render(pose, palette, uiState());
                 int count = viewWidth * viewHeight;
                 int[] argb = new int[count];
                 int[] ids = new int[count];
@@ -364,6 +408,15 @@ public final class StandRenderEngine {
             renderer.resize(renderWidth, renderHeight, samples);
         }
         dirty = true;
+    }
+
+    /** Снимок UI для кадра; null — панель не рисуется (нет раскладки или кадра). */
+    private StandUiControlsState uiState() {
+        if (uiLayout == null || viewWidth <= 0 || viewHeight <= 0) {
+            return null;
+        }
+        return new StandUiControlsState(uiLayout, uiHover, uiPressed, uiFocus, uiDocked, rotating, clockwise,
+                uiTintArgb, uiAccentArgb, uiBorderArgb, uiIconArgb, uiShadowArgb);
     }
 
     private void publishState() {

@@ -16,6 +16,7 @@ import ru.macstudio.colorpicker.presentation.controller.StandCamera;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
+import ru.macstudio.colorpicker.presentation.controller.StandUiControlsState;
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 
 /** Один кадр: тень → HDR-сцена → bloom → композит; ID-проход для кликов. Все методы — только в потоке GL. */
@@ -35,6 +36,7 @@ public final class StandSceneRenderer {
     private final StandProgram compositeProgram =
             new StandProgram(StandShaders.FULLSCREEN_VS, StandShaders.COMPOSITE_FS);
     private final StandTargets targets = new StandTargets();
+    private final StandUiControlsRenderer uiControls = new StandUiControlsRenderer();
     private final StandGpuMesh mesh;
     private final StandOverlayMesh overlay;
     private final StandLighting lighting;
@@ -196,6 +198,10 @@ public final class StandSceneRenderer {
     }
 
     public void render(StandOrbitPose pose, int[] paletteArgb) {
+        render(pose, paletteArgb, null);
+    }
+
+    public void render(StandOrbitPose pose, int[] paletteArgb, StandUiControlsState ui) {
         int w = targets.width;
         int h = targets.height;
         updateEmissive(paletteArgb);
@@ -319,9 +325,14 @@ public final class StandSceneRenderer {
         setVec3(compositeProgram, "uBgInner", scene.bgInner());
         setVec3(compositeProgram, "uBgOuter", scene.bgOuter());
         setVec3(compositeProgram, "uBgGlow", scene.bgGlow());
-        renderTo(targets.finalFbo, w, h);
-
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        renderTo(ui == null ? targets.finalFbo : targets.postFbo, w, h);
+        if (ui != null) {
+            // Барьер видимости для чтения postTex из UI-прохода (Apple GL без него изредка даёт ±1–6).
+            GL11.glFinish();
+            uiControls.render(targets.postTex, targets.finalFbo, w, h, ui);
+        } else {
+            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        }
         GL11.glEnable(GL11.GL_DEPTH_TEST);
     }
 
@@ -369,6 +380,7 @@ public final class StandSceneRenderer {
 
     public void dispose() {
         targets.dispose();
+        uiControls.dispose();
         sceneProgram.dispose();
         shadowProgram.dispose();
         idProgram.dispose();
