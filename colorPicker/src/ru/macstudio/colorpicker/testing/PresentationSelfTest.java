@@ -90,6 +90,9 @@ import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
 import ru.macstudio.colorpicker.presentation.controller.WindowBoundsController;
 import ru.macstudio.colorpicker.presentation.controller.StandControlButton;
+import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState;
+import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState.Layout;
+import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState.Orientation;
 import ru.macstudio.colorpicker.presentation.controller.StandOrbitPose;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState;
 import ru.macstudio.colorpicker.presentation.controller.StandRenderViewState.ClickTarget;
@@ -304,6 +307,8 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testHeaderBrandMarkSideViewThemes);
         test("fresh defaults match icon scheme: roles/cycle, palette, icon pixels and default scheme render",
                 this::testFreshDefaultsMatchIconScheme);
+        test("stand controls layout: constants, H/V rects/centers, hysteresis thresholds, sweep, hit-test, texts",
+                this::testStandControlsLayoutState);
         test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
         test("WindowLayoutOrchestrator: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
@@ -2747,6 +2752,168 @@ public final class PresentationSelfTest extends TestSuite {
         eq(new Point(384, 238), StandDockHost.centerOnScreen(first, window), "window centered on first screen");
         eq(new Point(100, 50), StandDockHost.centerOnScreen(new Rectangle(100, 50, 400, 300), window),
                 "window larger than screen pins to screen origin");
+    }
+
+    private void testStandControlsLayoutState() {
+        eq(4, StandControlsLayoutState.BUTTON_COUNT, "four buttons");
+        eq(44, StandControlsLayoutState.BUTTON_DIAMETER, "button diameter 44");
+        eq(22, StandControlsLayoutState.BUTTON_RADIUS, "button radius 22");
+        eq(10, StandControlsLayoutState.BUTTON_GAP, "button gap 10");
+        eq(6, StandControlsLayoutState.PANEL_PADDING, "panel padding 6");
+        eq(8, StandControlsLayoutState.SHADOW_MARGIN, "shadow margin 8");
+        eq(8, StandControlsLayoutState.EDGE_MARGIN, "edge margin 8");
+        eq(218, StandControlsLayoutState.CAPSULE_LONG, "capsule long 4*44+3*10+2*6=218");
+        eq(56, StandControlsLayoutState.CAPSULE_SHORT, "capsule short 44+2*6=56");
+        eq(8, StandControlsLayoutState.PANEL_MODEL_OVERLAP_ALLOWANCE, "overlap allowance 8");
+        eq(4, StandControlsLayoutState.HYSTERESIS_GAP, "hysteresis gap 4");
+
+        Layout h840 = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        eq(Orientation.HORIZONTAL, h840.orientation(), "forced H orientation");
+        eq(291, h840.capsuleX(), "H 800x840 capsule x=(800-218)/2=291");
+        eq(776, h840.capsuleY(), "H 800x840 capsule y=840-8-56=776");
+        eq(218, h840.capsuleWidth(), "H capsule width 218");
+        eq(56, h840.capsuleHeight(), "H capsule height 56");
+        eq(319, h840.buttonX()[0], "H button 0 x 319");
+        eq(373, h840.buttonX()[1], "H button 1 x 373");
+        eq(427, h840.buttonX()[2], "H button 2 x 427");
+        eq(481, h840.buttonX()[3], "H button 3 x 481");
+        for (int i = 0; i < 4; i++) {
+            eq(804, h840.buttonY()[i], "H button y 804 at index " + i);
+        }
+        eq(283, h840.outerX(), "outer x = capsule - 8");
+        eq(768, h840.outerY(), "outer y = capsule - 8");
+        eq(234, h840.outerWidth(), "outer width = capsule + 16");
+        eq(72, h840.outerHeight(), "outer height = capsule + 16");
+
+        Layout h760 = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 760);
+        eq(291, h760.capsuleX(), "H 800x760 capsule x 291");
+        eq(696, h760.capsuleY(), "H 800x760 capsule y=760-64=696");
+        eq(319, h760.buttonX()[0], "H 800x760 button 0 x 319");
+        eq(481, h760.buttonX()[3], "H 800x760 button 3 x 481");
+        for (int i = 0; i < 4; i++) {
+            eq(724, h760.buttonY()[i], "H 800x760 button y 724 at index " + i);
+        }
+
+        Layout v760 = StandControlsLayoutState.layoutFor(Orientation.VERTICAL, 800, 760);
+        eq(Orientation.VERTICAL, v760.orientation(), "forced V orientation");
+        eq(736, v760.capsuleX(), "V 800x760 capsule x=800-8-56=736");
+        eq(271, v760.capsuleY(), "V 800x760 capsule y=(760-218)/2=271");
+        eq(56, v760.capsuleWidth(), "V capsule width 56");
+        eq(218, v760.capsuleHeight(), "V capsule height 218");
+        for (int i = 0; i < 4; i++) {
+            eq(764, v760.buttonX()[i], "V button x 764 at index " + i);
+        }
+        eq(299, v760.buttonY()[0], "V button 0 y 299");
+        eq(353, v760.buttonY()[1], "V button 1 y 353");
+        eq(407, v760.buttonY()[2], "V button 2 y 407");
+        eq(461, v760.buttonY()[3], "V button 3 y 461");
+
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 840, Orientation.HORIZONTAL),
+                "policy 800x840 -> H");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 760, Orientation.HORIZONTAL),
+                "policy 800x760 -> H (gap 60.8-64=-3.2 >= -4)");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 760, Orientation.VERTICAL),
+                "policy 800x760 from V -> H (gap -3.2 >= -4)");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(583, 754, null),
+                "screen start 583x754 -> H (gap ~-3.7)");
+
+        Layout screenStart = StandControlsLayoutState.layoutFor(
+                StandControlsLayoutState.orientation(583, 754, null), 583, 754);
+        eq(Orientation.HORIZONTAL, screenStart.orientation(), "screen start layout is H");
+        eq(182, screenStart.capsuleX(), "583 width H capsule x=(583-218)/2=182");
+        eq(690, screenStart.capsuleY(), "583x754 H capsule y=754-64=690");
+
+        Orientation minOrient = StandControlsLayoutState.orientation(490, 466, Orientation.HORIZONTAL);
+        eq(Orientation.VERTICAL, minOrient, "minimum 490x466 -> V");
+        Layout min = StandControlsLayoutState.layoutFor(minOrient, 490, 466);
+        eq(426, min.capsuleX(), "490x466 V capsule x=490-8-56=426");
+        eq(124, min.capsuleY(), "490x466 V capsule y=(466-218)/2=124");
+        check(min.capsuleX() >= 8 && min.capsuleY() >= 8
+                        && min.capsuleX() + min.capsuleWidth() <= 490 - 8
+                        && min.capsuleY() + min.capsuleHeight() <= 466 - 8,
+                "minimum capsule stays inside view with margin >= 8");
+        for (int i = 0; i < 4; i++) {
+            int cx = min.buttonX()[i];
+            int cy = min.buttonY()[i];
+            check(cx - StandControlsLayoutState.BUTTON_RADIUS >= 8
+                            && cx + StandControlsLayoutState.BUTTON_RADIUS <= 490 - 8
+                            && cy - StandControlsLayoutState.BUTTON_RADIUS >= 8
+                            && cy + StandControlsLayoutState.BUTTON_RADIUS <= 466 - 8,
+                    "minimum V button " + i + " inside view with margin >= 8");
+        }
+
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 700, Orientation.HORIZONTAL),
+                "threshold H at 700 -> H (gap -8 not < -8)");
+        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(800, 699, Orientation.HORIZONTAL),
+                "threshold 699 from H -> V (gap 55.92-64=-8.08)");
+        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(800, 749, Orientation.VERTICAL),
+                "threshold 749 from V -> V (gap -4.08 < -4)");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 750, Orientation.VERTICAL),
+                "threshold 750 from V -> H (gap -4 >= -4)");
+
+        Orientation current = Orientation.HORIZONTAL;
+        int switches = 0;
+        for (int hgt = 847; hgt >= 466; hgt--) {
+            Orientation next = StandControlsLayoutState.orientation(792, hgt, current);
+            if (next != current) {
+                switches++;
+                current = next;
+            }
+        }
+        eq(Orientation.VERTICAL, current, "sweep down ends in V");
+        for (int hgt = 466; hgt <= 847; hgt++) {
+            Orientation next = StandControlsLayoutState.orientation(792, hgt, current);
+            if (next != current) {
+                switches++;
+                current = next;
+            }
+        }
+        eq(Orientation.HORIZONTAL, current, "sweep up ends in H");
+        eq(2, switches, "height sweep 847->466->847 switches exactly twice without oscillation");
+
+        for (int w = 792; w >= 490; w -= 7) {
+            eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(w, 847, Orientation.HORIZONTAL),
+                    "width sweep " + w + " at height 847 stays H");
+        }
+
+        Layout hit = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        for (int i = 0; i < 4; i++) {
+            eq(i, hit.hitButton(hit.buttonX()[i], hit.buttonY()[i]), "hit center of button " + i);
+            eq(i, hit.hitButton(hit.buttonX()[i] + 22, hit.buttonY()[i]), "edge 22 px right hits button " + i);
+            eq(i, hit.hitButton(hit.buttonX()[i], hit.buttonY()[i] - 22), "edge 22 px up hits button " + i);
+            eq(-1, hit.hitButton(hit.buttonX()[i] + 23, hit.buttonY()[i]),
+                    "23 px right misses button " + i);
+        }
+        eq(-1, hit.hitButton((hit.buttonX()[0] + hit.buttonX()[1]) / 2, hit.buttonY()[0]),
+                "midpoint between buttons is outside both circles");
+        eq(-1, hit.hitButton(0, 0), "far corner misses panel");
+        eq(-1, hit.hitButton(400, 500), "center of view misses panel");
+
+        eq("Остановить или продолжить автоматическое вращение",
+                StandControlsLayoutState.tooltip(0, true), "toggle tooltip");
+        eq("Во время вращения — направление влево; в остановке — повернуть на 5° влево",
+                StandControlsLayoutState.tooltip(1, true), "left tooltip");
+        eq("Во время вращения — направление вправо; в остановке — повернуть на 5° вправо",
+                StandControlsLayoutState.tooltip(2, true), "right tooltip");
+        eq("Показывать визуализацию в отдельном окне",
+                StandControlsLayoutState.tooltip(3, true), "dock tooltip docked");
+        eq("Вернуть визуализацию в главное окно",
+                StandControlsLayoutState.tooltip(3, false), "dock tooltip undocked");
+        eq(null, StandControlsLayoutState.tooltip(4, true), "unknown button tooltip null");
+
+        eq("Остановить", StandControlsLayoutState.name(0, true, true), "toggle name rotating");
+        eq("Продолжить", StandControlsLayoutState.name(0, true, false), "toggle name stopped");
+        eq("Влево", StandControlsLayoutState.name(1, true, true), "left name");
+        eq("Вправо", StandControlsLayoutState.name(2, true, false), "right name");
+        eq("Отстыковать", StandControlsLayoutState.name(3, true, true), "dock name docked");
+        eq("Пристыковать", StandControlsLayoutState.name(3, false, true), "dock name undocked");
+
+        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(233, 840, Orientation.HORIZONTAL),
+                "forced V when width < 234 (capsule 218 + 2*8 > 233)");
+        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(234, 840, Orientation.HORIZONTAL),
+                "width 234 fits capsule with margins");
+        Layout forcedNarrow = StandControlsLayoutState.layoutFor(Orientation.VERTICAL, 233, 840);
+        eq(169, forcedNarrow.capsuleX(), "narrow V capsule x=233-64=169");
     }
 
     private void testStandGrabStopsRotation() {
