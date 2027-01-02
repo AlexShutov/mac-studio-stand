@@ -773,3 +773,12 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
   заголовок целиком помещается, высота шапки равна широкой (второй строки больше нет). Анимация
   съезда вниз и константы `BUTTON_SLIDE_*`/`NARROW_TITLE_GAP` удалены.
 - `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
+
+## Уточнение 02.01.2027: равные малые отступы кнопки-мусорки (150/150)
+
+Ветка `agent/2027-01-02-trash-button-corner-padding` от `main`.
+- `BUTTON_CORNER_PADDING = SIDE_PADDING / 2` (7 px): кнопка очистки в правом верхнем углу корня имеет
+  одинаковые отступы сверху и справа 7 px вместо прежних 2–6 сверху и 14 справа.
+- `testSelectedClearButtonTrashPinnedTopRight`: проверяет `|topPadding - rightPadding| <= 1`,
+  `rightPadding` в 5..8 px и `hiddenButtonY == headerButtonY` при скрытии заголовка.
+- `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (150/150 tests)`.
