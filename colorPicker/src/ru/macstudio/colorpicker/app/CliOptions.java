@@ -10,6 +10,16 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                          String posterColors, String posterYaw, String posterPitch, String posterRoll,
                          String posterZoom, String posterReport, String themeArg, String uiControls,
                          List<String> errors) {
+    /** Флаг --ui-controls и его значения ориентации GL-панели кнопок. */
+    public static final String UI_CONTROLS_OPTION = "--ui-controls";
+    public static final String UI_CONTROLS_OPTION_PREFIX = UI_CONTROLS_OPTION + "=";
+    public static final String UI_CONTROLS_HORIZONTAL = "H";
+    public static final String UI_CONTROLS_VERTICAL = "V";
+    private static final String OPTION_PREFIX = "--";
+    private static final String ERROR_UI_CONTROLS_REQUIRED =
+            "Аргумент " + UI_CONTROLS_OPTION + " требует значение H или V";
+    private static final String ERROR_UI_CONTROLS_CHOICE =
+            "Аргумент " + UI_CONTROLS_OPTION + " принимает H или V: ";
 
     public CliOptions {
         spaceMouseSeconds = orNull(spaceMouseSeconds);
@@ -72,7 +82,7 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                     case "--zoom" -> posterZoom = value(args, ++i, "--zoom", errors);
                     case "--report" -> posterReport = value(args, ++i, "--report", errors);
                     case "--theme" -> themeArg = themeValue(args, ++i, errors);
-                    case "--ui-controls" -> uiControls = uiControlsValue(args, ++i, errors);
+                    case UI_CONTROLS_OPTION -> uiControls = uiControlsValue(args, ++i, errors);
                     case "--no-bloom" -> posterNoBloom = true;
                     case "--transparent" -> posterTransparent = true;
                     case "--spacemouse-probe" -> {
@@ -101,8 +111,8 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
                             } else {
                                 themeArg = id.trim();
                             }
-                        } else if (a.startsWith("--ui-controls=")) {
-                            uiControls = normalizeUiControls(a.substring("--ui-controls=".length()), errors);
+                        } else if (a.startsWith(UI_CONTROLS_OPTION_PREFIX)) {
+                            uiControls = normalizeUiControls(a.substring(UI_CONTROLS_OPTION_PREFIX.length()), errors);
                         } else if (a.startsWith("--spacemouse-probe=")) {
                             spaceMouseProbe = true;
                             spaceMouseSeconds = a.substring("--spacemouse-probe=".length());
@@ -139,22 +149,22 @@ public record CliOptions(boolean test, boolean example, boolean help, boolean st
 
     private static String uiControlsValue(String[] args, int index, List<String> errors) {
         if (index >= args.length) {
-            errors.add("Аргумент --ui-controls требует значение H или V");
+            errors.add(ERROR_UI_CONTROLS_REQUIRED);
             return null;
         }
         return normalizeUiControls(args[index], errors);
     }
 
     private static String normalizeUiControls(String raw, List<String> errors) {
-        if (raw == null || raw.isBlank() || raw.startsWith("--")) {
-            errors.add("Аргумент --ui-controls требует значение H или V");
+        if (raw == null || raw.isBlank() || raw.startsWith(OPTION_PREFIX)) {
+            errors.add(ERROR_UI_CONTROLS_REQUIRED);
             return null;
         }
         String value = raw.trim().toUpperCase(java.util.Locale.ROOT);
-        if ("H".equals(value) || "V".equals(value)) {
+        if (UI_CONTROLS_HORIZONTAL.equals(value) || UI_CONTROLS_VERTICAL.equals(value)) {
             return value;
         }
-        errors.add("Аргумент --ui-controls принимает H или V: " + raw);
+        errors.add(ERROR_UI_CONTROLS_CHOICE + raw);
         return null;
     }
 

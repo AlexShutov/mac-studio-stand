@@ -25,6 +25,7 @@ import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.DefaultColorScheme;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.port.ColorStateRepository;
 import ru.macstudio.colorpicker.domain.service.AssignmentService;
@@ -44,14 +45,21 @@ import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 public final class StandPosterRunner {
     private final PaletteService paletteService;
     private final SceneTheme sceneTheme;
+    private final StandControlsMetrics controlsMetrics;
 
     public StandPosterRunner(PaletteService paletteService) {
-        this(paletteService, SceneTheme.defaults());
+        this(paletteService, SceneTheme.defaults(), StandControlsMetrics.defaults());
     }
 
     public StandPosterRunner(PaletteService paletteService, SceneTheme sceneTheme) {
+        this(paletteService, sceneTheme, StandControlsMetrics.defaults());
+    }
+
+    public StandPosterRunner(PaletteService paletteService, SceneTheme sceneTheme,
+                             StandControlsMetrics controlsMetrics) {
         this.paletteService = paletteService;
         this.sceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
+        this.controlsMetrics = controlsMetrics == null ? StandControlsMetrics.defaults() : controlsMetrics;
     }
 
     public int run(CliOptions options, PrintStream out, PrintStream err) {
@@ -60,7 +68,7 @@ public final class StandPosterRunner {
             int[] size = parseSize(options.posterSize());
             int[] palette = loadPalette(options);
             StandGeometry geometry = loadGeometry(options);
-            StandRenderEngine engine = new StandRenderEngine(geometry, listener, sceneTheme);
+            StandRenderEngine engine = new StandRenderEngine(geometry, listener, sceneTheme, false, controlsMetrics);
             engine.setBloomEnabled(!options.posterNoBloom());
             if (!GraphicsEnvironment.isHeadless()) {
                 SwingUtilities.invokeAndWait(() -> Toolkit.getDefaultToolkit());
@@ -70,12 +78,14 @@ public final class StandPosterRunner {
             engine.send(new StandCommand.SetPalette(palette));
             engine.send(new StandCommand.Resize(size[0], size[1]));
             if (options.uiControls() != null) {
-                StandControlsLayoutState.Orientation orientation = "V".equals(options.uiControls())
-                        ? StandControlsLayoutState.Orientation.VERTICAL
-                        : StandControlsLayoutState.Orientation.HORIZONTAL;
+                StandControlsLayoutState.Orientation orientation =
+                        CliOptions.UI_CONTROLS_VERTICAL.equals(options.uiControls())
+                                ? StandControlsLayoutState.Orientation.VERTICAL
+                                : StandControlsLayoutState.Orientation.HORIZONTAL;
+                StandControlsLayoutState layoutState = new StandControlsLayoutState(controlsMetrics);
                 engine.send(new StandCommand.SetUiControlsLayout(
-                        StandControlsLayoutState.layoutFor(orientation, size[0], size[1])));
-                engine.send(StandCommand.SetUiStyle.fromUiTheme());
+                        layoutState.layoutFor(orientation, size[0], size[1])));
+                engine.send(StandCommand.SetUiStyle.fromUiTheme(controlsMetrics));
             }
             float[] yaws = options.posterYaw() == null
                     ? new float[] {0f, 90f, 180f, 270f}

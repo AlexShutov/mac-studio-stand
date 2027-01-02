@@ -30,6 +30,7 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerLayoutState;
 import ru.macstudio.colorpicker.presentation.controller.ColorPickerViewModel;
@@ -59,10 +60,32 @@ public final class StandRenderPanel extends JPanel implements Compressible {
     private static final String HINT =
             "Клик по окну/знаку — выбрать цвет · мышь в остановке: вращение, Shift — панорама, колесо — зум";
     private static final String SPACE_MOUSE_HINT = " · SpaceMouse: 6 осей";
+    private static final String MESSAGE_NO_GEOMETRY = "Визуализация недоступна";
+    private static final String MESSAGE_HEADLESS = "Визуализация недоступна без экрана";
+    private static final String MESSAGE_LOADING = "Загрузка визуализации…";
+    private static final String MESSAGE_EMPTY = "";
+    private static final String HUD_FORMAT = "кадр %.1f мс";
+    private static final String HUD_UNAVAILABLE = "кадр — мс";
+    private static final int MESSAGE_FONT_SIZE = 13;
+    private static final int MESSAGE_MARGIN_X = 12;
+    private static final int MESSAGE_MIN_BASELINE_Y = 16;
+    private static final int HINT_FONT_SIZE = 11;
+    private static final int HINT_MIN_MARGIN_LEFT = 6;
+    private static final int HINT_MARGIN_RIGHT = 10;
+    private static final int HINT_BASELINE_Y = 16;
+    private static final float NO_FRAME_MS = 0f;
+    private static final float NO_AXIS = 0f;
+    private static final float INITIAL_YAW_DEG = 0f;
+    private static final float INITIAL_PITCH_DEG = 15f;
+    private static final int MESSAGE_VERTICAL_CENTER_DIVISOR = 2;
+    private static final double DEFAULT_DEVICE_SCALE = 1.0;
+    private static final int DRAG_THRESHOLD_PX = 4;
+    private static final int DOUBLE_CLICK_COUNT = 2;
     private boolean spaceMouseHint;
     private BooleanSupplier spaceMouseWheelFilter;
 
     private final Consumer<Pick> onPick;
+    private final StandControlsMetrics metrics;
     private final StandRenderEngine engine;
     private final List<Consumer<StandRotationState>> stateListeners = new ArrayList<>();
     private final List<Consumer<StandCommand>> commandListeners = new ArrayList<>();
@@ -76,7 +99,7 @@ public final class StandRenderPanel extends JPanel implements Compressible {
     private volatile int frameWidth;
     private volatile int frameHeight;
     private volatile String message;
-    private volatile StandRotationState rotationState = new StandRotationState(true, true, 0f, 15f);
+    private volatile StandRotationState rotationState = new StandRotationState(true, true, INITIAL_YAW_DEG, INITIAL_PITCH_DEG);
     private volatile ColorPickerViewModel viewModel;
     private SceneTheme sceneTheme;
     private final float[] boundsMin;
@@ -96,29 +119,40 @@ public final class StandRenderPanel extends JPanel implements Compressible {
     private long pressTime;
 
     public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick) {
-        this(geometry, unavailableReason, onPick, SceneTheme.defaults());
+        this(geometry, unavailableReason, onPick, SceneTheme.defaults(), StandControlsMetrics.defaults());
     }
 
     public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick,
                             SceneTheme sceneTheme) {
+        this(geometry, unavailableReason, onPick, sceneTheme, StandControlsMetrics.defaults());
+    }
+
+    public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick,
+                            StandControlsMetrics metrics) {
+        this(geometry, unavailableReason, onPick, SceneTheme.defaults(), metrics);
+    }
+
+    public StandRenderPanel(StandGeometry geometry, String unavailableReason, Consumer<Pick> onPick,
+                            SceneTheme sceneTheme, StandControlsMetrics metrics) {
         this.onPick = onPick;
+        this.metrics = metrics == null ? StandControlsMetrics.defaults() : metrics;
         this.sceneTheme = sceneTheme == null ? SceneTheme.defaults() : sceneTheme;
         boundsMin = geometry == null ? null : geometry.boundsMin;
         boundsMax = geometry == null ? null : geometry.boundsMax;
         setOpaque(false);
         setFocusable(true);
-        setPreferredSize(new Dimension(480, 420));
-        setMinimumSize(new Dimension(MIN_WIDTH, MIN_HEIGHT));
+        setPreferredSize(new Dimension(this.metrics.panelPreferredWidth(), this.metrics.panelPreferredHeight()));
+        setMinimumSize(new Dimension(this.metrics.panelMinWidth(), this.metrics.panelMinHeight()));
         ToolTipManager.sharedInstance().registerComponent(this);
         if (geometry == null) {
             engine = null;
-            message = unavailableReason == null ? "Визуализация недоступна" : unavailableReason;
+            message = unavailableReason == null ? MESSAGE_NO_GEOMETRY : unavailableReason;
         } else if (GraphicsEnvironment.isHeadless()) {
             engine = null;
-            message = "Визуализация недоступна без экрана";
+            message = MESSAGE_HEADLESS;
         } else {
-            engine = new StandRenderEngine(geometry, new EdtListener(), this.sceneTheme, true);
-            message = "Загрузка визуализации…";
+            engine = new StandRenderEngine(geometry, new EdtListener(), this.sceneTheme, true, this.metrics);
+            message = MESSAGE_LOADING;
         }
         addComponentListener(new ComponentAdapter() {
             @Override
@@ -158,7 +192,7 @@ public final class StandRenderPanel extends JPanel implements Compressible {
                         System.currentTimeMillis() - pressTime);
                 if (click) {
                     engine.send(new StandCommand.Pick(bufferX(e.getX()), bufferY(e.getY())));
-                    if (e.getClickCount() == 2 && !rotationState.rotating()) {
+                    if (e.getClickCount() == DOUBLE_CLICK_COUNT && !rotationState.rotating()) {
                         engine.send(new StandCommand.ResetView());
                     }
                 }
@@ -183,7 +217,8 @@ public final class StandRenderPanel extends JPanel implements Compressible {
                 }
                 int dx = e.getX() - lastX;
                 int dy = e.getY() - lastY;
-                if (!dragged && Math.abs(e.getX() - pressX) <= 4 && Math.abs(e.getY() - pressY) <= 4) {
+                if (!dragged && Math.abs(e.getX() - pressX) <= DRAG_THRESHOLD_PX
+                        && Math.abs(e.getY() - pressY) <= DRAG_THRESHOLD_PX) {
                     return;
                 }
                 dragged = true;
@@ -192,7 +227,7 @@ public final class StandRenderPanel extends JPanel implements Compressible {
                     engine.send(new StandCommand.Stop());
                 }
                 if (e.isShiftDown()) {
-                    engine.send(new StandCommand.Manipulate(0f, 0f, 0f, -dx, dy, 0f));
+                    engine.send(new StandCommand.Manipulate(NO_AXIS, NO_AXIS, NO_AXIS, -dx, dy, NO_AXIS));
                 } else {
                     engine.send(StandRenderViewState.dragOrbit(dx, dy));
                 }
@@ -277,8 +312,13 @@ public final class StandRenderPanel extends JPanel implements Compressible {
     public void applyTheme(SceneTheme theme) {
         sceneTheme = theme == null ? SceneTheme.defaults() : theme;
         send(new StandCommand.SetTheme(sceneTheme));
-        send(StandCommand.SetUiStyle.fromUiTheme());
+        send(StandCommand.SetUiStyle.fromUiTheme(metrics));
         repaint();
+    }
+
+    /** Параметры панели/кнопок/стиля, полученные из ресурса через конструктор. */
+    public StandControlsMetrics metrics() {
+        return metrics;
     }
 
     public StandRenderEngine engine() {
@@ -314,7 +354,7 @@ public final class StandRenderPanel extends JPanel implements Compressible {
             }
             return thresholdHeight;
         }
-        return (int) Math.ceil(width * (double) MIN_HEIGHT / MIN_WIDTH);
+        return (int) Math.ceil(width * (double) metrics.panelMinHeight() / metrics.panelMinWidth());
     }
 
     /** Нормированный масштаб модели кадра по той же формуле, что применяет рендер. */
@@ -341,7 +381,7 @@ public final class StandRenderPanel extends JPanel implements Compressible {
         if (axis != Axis.VERTICAL || modelScalingDegraded || getWidth() <= 0) {
             return 0;
         }
-        return Math.max(0, unscaledHeightForWidth(getWidth()) - MIN_HEIGHT);
+        return Math.max(0, unscaledHeightForWidth(getWidth()) - metrics.panelMinHeight());
     }
 
     @Override
@@ -360,7 +400,7 @@ public final class StandRenderPanel extends JPanel implements Compressible {
             return 0;
         }
         modelScalingDegraded = false;
-        return getWidth() <= 0 ? 0 : Math.max(0, unscaledHeightForWidth(getWidth()) - MIN_HEIGHT);
+        return getWidth() <= 0 ? 0 : Math.max(0, unscaledHeightForWidth(getWidth()) - metrics.panelMinHeight());
     }
 
     @Override
@@ -391,7 +431,7 @@ public final class StandRenderPanel extends JPanel implements Compressible {
         if (engine != null && !started) {
             started = true;
             // Стартовые команды ставятся в очередь до запуска потока GL: первый кадр уже с панелью и темой.
-            send(StandCommand.SetUiStyle.fromUiTheme());
+            send(StandCommand.SetUiStyle.fromUiTheme(metrics));
             requestResize();
             send(new StandCommand.SetUiDocked(controls == null || controls.isDocked()));
             engine.start();
@@ -419,8 +459,9 @@ public final class StandRenderPanel extends JPanel implements Compressible {
         BufferedImage current = image;
         if (current == null) {
             g.setColor(UiTheme.textMuted());
-            g.setFont(UiTheme.font(Font.PLAIN, 13));
-            g.drawString(message == null ? "" : message, 12, Math.max(16, getHeight() / 2));
+            g.setFont(UiTheme.font(Font.PLAIN, MESSAGE_FONT_SIZE));
+            g.drawString(message == null ? MESSAGE_EMPTY : message, MESSAGE_MARGIN_X,
+                    Math.max(MESSAGE_MIN_BASELINE_Y, getHeight() / MESSAGE_VERTICAL_CENTER_DIVISOR));
             return;
         }
         Graphics2D g2 = (Graphics2D) g;
@@ -430,21 +471,22 @@ public final class StandRenderPanel extends JPanel implements Compressible {
         if (hints != null) {
             g2.setRenderingHints(hints);
         }
-        g.setFont(UiTheme.font(Font.PLAIN, 11));
+        g.setFont(UiTheme.font(Font.PLAIN, HINT_FONT_SIZE));
         g.setColor(UiTheme.textSoft());
         String hint = spaceMouseHint ? HINT + SPACE_MOUSE_HINT : HINT;
-        g.drawString(hint, Math.max(6, getWidth() - g.getFontMetrics().stringWidth(hint) - 10), 16);
-        float frameMs = engine == null ? 0f : engine.frameTimeMs();
-        String hud = frameMs <= 0.1f ? "кадр — мс"
-                : String.format(Locale.ROOT, "кадр %.1f мс", frameMs);
-        g.drawString(hud, 10, getHeight() - 10);
+        g.drawString(hint, Math.max(HINT_MIN_MARGIN_LEFT,
+                getWidth() - g.getFontMetrics().stringWidth(hint) - HINT_MARGIN_RIGHT), HINT_BASELINE_Y);
+        float frameMs = engine == null ? NO_FRAME_MS : engine.frameTimeMs();
+        String hud = frameMs <= metrics.hudMinFrameMs() ? HUD_UNAVAILABLE
+                : String.format(Locale.ROOT, HUD_FORMAT, frameMs);
+        g.drawString(hud, metrics.hudMarginX(), getHeight() - metrics.hudMarginBottom());
     }
 
     /** Буфер кадра строится в физических пикселях экрана (HiDPI): логический размер × масштаб устройства. */
     private void requestResize() {
         if (engine != null && getWidth() > 0 && getHeight() > 0) {
-            double sx = 1.0;
-            double sy = 1.0;
+            double sx = DEFAULT_DEVICE_SCALE;
+            double sy = DEFAULT_DEVICE_SCALE;
             GraphicsConfiguration gc = getGraphicsConfiguration();
             if (gc != null) {
                 AffineTransform transform = gc.getDefaultTransform();

@@ -57,6 +57,7 @@ import javax.swing.UIManager;
 import ru.macstudio.colorpicker.app.CliOptions;
 import ru.macstudio.colorpicker.app.StandTestGeometry;
 import ru.macstudio.colorpicker.data.json.Json;
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.exception.ThemeException;
 import ru.macstudio.colorpicker.domain.model.ThemeCatalogModel;
@@ -324,6 +325,10 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testStandControlsInput);
         test("StandDockHost flat: panel direct child, no OverlayLayout/view, preferred and renderPanel preserved",
                 this::testStandControlsDockHostFlat);
+        test("stand controls custom metrics: geometry, panel sizes, HUD/style injection change behavior without code edits",
+                this::testStandControlsCustomMetrics);
+        test("stand controls no magic numbers: new GL classes and UI_CONTROLS_FS use named constants/uniforms",
+                this::testStandControlsNoMagicNumbers);
         test("WindowLayoutOrchestrator: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
         test("StandDockHost: undocked window centers on the screen with the main window", this::testDockCenterOnScreen);
@@ -2962,7 +2967,8 @@ public final class PresentationSelfTest extends TestSuite {
         check(sentTheme != null && sentTheme.theme() == dark, "applyTheme with engine==null still sends SetTheme via send");
         StandCommand.SetUiStyle sentStyle = lastCommand(commands, StandCommand.SetUiStyle.class);
         check(sentStyle != null, "applyTheme with engine==null sends SetUiStyle via send");
-        eq(StandCommand.SetUiStyle.fromUiTheme(), sentStyle, "applyTheme UI style equals fromUiTheme tokens");
+        eq(StandCommand.SetUiStyle.fromUiTheme(panel.metrics()), sentStyle,
+                "applyTheme UI style equals fromUiTheme tokens for panel metrics");
         commands.clear();
         panel.send(new StandCommand.SetUiDocked(true));
         check(lastCommand(commands, StandCommand.SetUiDocked.class) != null,
@@ -2979,11 +2985,11 @@ public final class PresentationSelfTest extends TestSuite {
         int addNotifyEnd = panelSource.indexOf("public String getToolTipText", addNotifyAt);
         check(addNotifyAt > 0 && addNotifyEnd > addNotifyAt, "addNotify hook found in panel source");
         String addNotifyBlock = panelSource.substring(addNotifyAt, addNotifyEnd);
-        check(addNotifyBlock.contains("SetUiStyle.fromUiTheme()")
+        check(addNotifyBlock.contains("SetUiStyle.fromUiTheme(metrics)")
                         && addNotifyBlock.contains("requestResize()")
                         && addNotifyBlock.contains("SetUiDocked"),
                 "addNotify sends initial UI style, layout via requestResize and docked state");
-        int styleSendAt = addNotifyBlock.indexOf("SetUiStyle.fromUiTheme()");
+        int styleSendAt = addNotifyBlock.indexOf("SetUiStyle.fromUiTheme(metrics)");
         int engineStartAt = addNotifyBlock.indexOf("engine.start()");
         check(styleSendAt >= 0 && engineStartAt > styleSendAt,
                 "startup UI commands queued before GL thread start so first frame already has panel/theme");
@@ -2992,7 +2998,7 @@ public final class PresentationSelfTest extends TestSuite {
         int applyThemeAt = panelSource.indexOf("public void applyTheme(SceneTheme theme)");
         int applyThemeEnd = panelSource.indexOf("public StandRenderEngine engine()", applyThemeAt);
         String applyThemeBlock = panelSource.substring(applyThemeAt, applyThemeEnd);
-        check(applyThemeBlock.contains("SetTheme") && applyThemeBlock.contains("SetUiStyle.fromUiTheme()"),
+        check(applyThemeBlock.contains("SetTheme") && applyThemeBlock.contains("SetUiStyle.fromUiTheme(metrics)"),
                 "applyTheme sends SetTheme and SetUiStyle through send()");
     }
 
@@ -3097,29 +3103,36 @@ public final class PresentationSelfTest extends TestSuite {
     }
 
     private void testStandControlsLayoutState() {
+        StandControlsMetrics defaults = StandControlsMetrics.defaults();
         eq(4, StandControlsLayoutState.BUTTON_COUNT, "four buttons");
-        eq(44, StandControlsLayoutState.BUTTON_DIAMETER, "button diameter 44");
-        eq(22, StandControlsLayoutState.BUTTON_RADIUS, "button radius 22");
-        eq(10, StandControlsLayoutState.BUTTON_GAP, "button gap 10");
-        eq(6, StandControlsLayoutState.PANEL_PADDING, "panel padding 6");
-        eq(8, StandControlsLayoutState.SHADOW_MARGIN, "shadow margin 8");
-        eq(8, StandControlsLayoutState.EDGE_MARGIN, "edge margin 8");
-        eq(218, StandControlsLayoutState.CAPSULE_LONG, "capsule long 4*44+3*10+2*6=218");
-        eq(56, StandControlsLayoutState.CAPSULE_SHORT, "capsule short 44+2*6=56");
-        eq(8, StandControlsLayoutState.PANEL_MODEL_OVERLAP_ALLOWANCE, "overlap allowance 8");
-        eq(4, StandControlsLayoutState.HYSTERESIS_GAP, "hysteresis gap 4");
+        eq(0, StandControlsLayoutState.BUTTON_TOGGLE, "toggle button index 0");
+        eq(1, StandControlsLayoutState.BUTTON_LEFT, "left button index 1");
+        eq(2, StandControlsLayoutState.BUTTON_RIGHT, "right button index 2");
+        eq(3, StandControlsLayoutState.BUTTON_DOCK, "dock button index 3");
+        eq(-1, StandControlsLayoutState.NO_BUTTON, "no button sentinel -1");
+        eq(44, defaults.buttonDiameter(), "button diameter 44");
+        eq(22, defaults.buttonRadius(), "button radius 22");
+        eq(10, defaults.buttonGap(), "button gap 10");
+        eq(6, defaults.panelPadding(), "panel padding 6");
+        eq(8, defaults.shadowMargin(), "shadow margin 8");
+        eq(8, defaults.edgeMargin(), "edge margin 8");
+        eq(8, defaults.modelOverlapAllowance(), "overlap allowance 8");
+        eq(4, defaults.hysteresisGap(), "hysteresis gap 4");
+        StandControlsLayoutState state = new StandControlsLayoutState(defaults);
 
-        Layout h840 = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        Layout h840 = state.layoutFor(Orientation.HORIZONTAL, 800, 840);
         eq(Orientation.HORIZONTAL, h840.orientation(), "forced H orientation");
         eq(291, h840.capsuleX(), "H 800x840 capsule x=(800-218)/2=291");
         eq(776, h840.capsuleY(), "H 800x840 capsule y=840-8-56=776");
         eq(218, h840.capsuleWidth(), "H capsule width 218");
         eq(56, h840.capsuleHeight(), "H capsule height 56");
+        eq(22, h840.buttonRadius(), "H layout stores button radius 22");
+        eq(8, h840.shadowMargin(), "H layout stores shadow margin 8");
         eq(319, h840.buttonX()[0], "H button 0 x 319");
         eq(373, h840.buttonX()[1], "H button 1 x 373");
         eq(427, h840.buttonX()[2], "H button 2 x 427");
         eq(481, h840.buttonX()[3], "H button 3 x 481");
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
             eq(804, h840.buttonY()[i], "H button y 804 at index " + i);
         }
         eq(283, h840.outerX(), "outer x = capsule - 8");
@@ -3127,22 +3140,22 @@ public final class PresentationSelfTest extends TestSuite {
         eq(234, h840.outerWidth(), "outer width = capsule + 16");
         eq(72, h840.outerHeight(), "outer height = capsule + 16");
 
-        Layout h760 = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 760);
+        Layout h760 = state.layoutFor(Orientation.HORIZONTAL, 800, 760);
         eq(291, h760.capsuleX(), "H 800x760 capsule x 291");
         eq(696, h760.capsuleY(), "H 800x760 capsule y=760-64=696");
         eq(319, h760.buttonX()[0], "H 800x760 button 0 x 319");
         eq(481, h760.buttonX()[3], "H 800x760 button 3 x 481");
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
             eq(724, h760.buttonY()[i], "H 800x760 button y 724 at index " + i);
         }
 
-        Layout v760 = StandControlsLayoutState.layoutFor(Orientation.VERTICAL, 800, 760);
+        Layout v760 = state.layoutFor(Orientation.VERTICAL, 800, 760);
         eq(Orientation.VERTICAL, v760.orientation(), "forced V orientation");
         eq(736, v760.capsuleX(), "V 800x760 capsule x=800-8-56=736");
         eq(271, v760.capsuleY(), "V 800x760 capsule y=(760-218)/2=271");
         eq(56, v760.capsuleWidth(), "V capsule width 56");
         eq(218, v760.capsuleHeight(), "V capsule height 218");
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
             eq(764, v760.buttonX()[i], "V button x 764 at index " + i);
         }
         eq(299, v760.buttonY()[0], "V button 0 y 299");
@@ -3150,53 +3163,57 @@ public final class PresentationSelfTest extends TestSuite {
         eq(407, v760.buttonY()[2], "V button 2 y 407");
         eq(461, v760.buttonY()[3], "V button 3 y 461");
 
-        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 840, Orientation.HORIZONTAL),
+        eq(Orientation.HORIZONTAL, state.orientation(800, 840, Orientation.HORIZONTAL),
                 "policy 800x840 -> H");
-        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 760, Orientation.HORIZONTAL),
+        eq(Orientation.HORIZONTAL, state.orientation(800, 760, Orientation.HORIZONTAL),
                 "policy 800x760 -> H (gap 60.8-64=-3.2 >= -4)");
-        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 760, Orientation.VERTICAL),
+        eq(Orientation.HORIZONTAL, state.orientation(800, 760, Orientation.VERTICAL),
                 "policy 800x760 from V -> H (gap -3.2 >= -4)");
-        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(583, 754, null),
+        eq(Orientation.HORIZONTAL, state.orientation(583, 754, null),
                 "screen start 583x754 -> H (gap ~-3.7)");
 
-        Layout screenStart = StandControlsLayoutState.layoutFor(
-                StandControlsLayoutState.orientation(583, 754, null), 583, 754);
+        Layout screenStart = state.layoutFor(
+                state.orientation(583, 754, null), 583, 754);
         eq(Orientation.HORIZONTAL, screenStart.orientation(), "screen start layout is H");
         eq(182, screenStart.capsuleX(), "583 width H capsule x=(583-218)/2=182");
         eq(690, screenStart.capsuleY(), "583x754 H capsule y=754-64=690");
 
-        Orientation minOrient = StandControlsLayoutState.orientation(490, 466, Orientation.HORIZONTAL);
+        Orientation minOrient = state.orientation(490, 466, Orientation.HORIZONTAL);
         eq(Orientation.VERTICAL, minOrient, "minimum 490x466 -> V");
-        Layout min = StandControlsLayoutState.layoutFor(minOrient, 490, 466);
+        Layout min = state.layoutFor(minOrient, 490, 466);
         eq(426, min.capsuleX(), "490x466 V capsule x=490-8-56=426");
         eq(124, min.capsuleY(), "490x466 V capsule y=(466-218)/2=124");
-        check(min.capsuleX() >= 8 && min.capsuleY() >= 8
-                        && min.capsuleX() + min.capsuleWidth() <= 490 - 8
-                        && min.capsuleY() + min.capsuleHeight() <= 466 - 8,
-                "minimum capsule stays inside view with margin >= 8");
-        for (int i = 0; i < 4; i++) {
+        int minRadius = min.buttonRadius();
+        int minMargin = min.shadowMargin();
+        eq(22, minRadius, "minimum layout button radius 22");
+        eq(8, minMargin, "minimum layout shadow margin 8");
+        check(min.capsuleX() >= minMargin && min.capsuleY() >= minMargin
+                        && min.capsuleX() + min.capsuleWidth() <= 490 - minMargin
+                        && min.capsuleY() + min.capsuleHeight() <= 466 - minMargin,
+                "minimum capsule stays inside view with margin >= " + minMargin);
+        for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
             int cx = min.buttonX()[i];
             int cy = min.buttonY()[i];
-            check(cx - StandControlsLayoutState.BUTTON_RADIUS >= 8
-                            && cx + StandControlsLayoutState.BUTTON_RADIUS <= 490 - 8
-                            && cy - StandControlsLayoutState.BUTTON_RADIUS >= 8
-                            && cy + StandControlsLayoutState.BUTTON_RADIUS <= 466 - 8,
-                    "minimum V button " + i + " inside view with margin >= 8");
+            check(cx - minRadius >= minMargin
+                            && cx + minRadius <= 490 - minMargin
+                            && cy - minRadius >= minMargin
+                            && cy + minRadius <= 466 - minMargin,
+                    "minimum V button " + i + " inside view with margin >= " + minMargin);
         }
 
-        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 700, Orientation.HORIZONTAL),
+        eq(Orientation.HORIZONTAL, state.orientation(800, 700, Orientation.HORIZONTAL),
                 "threshold H at 700 -> H (gap -8 not < -8)");
-        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(800, 699, Orientation.HORIZONTAL),
+        eq(Orientation.VERTICAL, state.orientation(800, 699, Orientation.HORIZONTAL),
                 "threshold 699 from H -> V (gap 55.92-64=-8.08)");
-        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(800, 749, Orientation.VERTICAL),
+        eq(Orientation.VERTICAL, state.orientation(800, 749, Orientation.VERTICAL),
                 "threshold 749 from V -> V (gap -4.08 < -4)");
-        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(800, 750, Orientation.VERTICAL),
+        eq(Orientation.HORIZONTAL, state.orientation(800, 750, Orientation.VERTICAL),
                 "threshold 750 from V -> H (gap -4 >= -4)");
 
         Orientation current = Orientation.HORIZONTAL;
         int switches = 0;
         for (int hgt = 847; hgt >= 466; hgt--) {
-            Orientation next = StandControlsLayoutState.orientation(792, hgt, current);
+            Orientation next = state.orientation(792, hgt, current);
             if (next != current) {
                 switches++;
                 current = next;
@@ -3204,7 +3221,7 @@ public final class PresentationSelfTest extends TestSuite {
         }
         eq(Orientation.VERTICAL, current, "sweep down ends in V");
         for (int hgt = 466; hgt <= 847; hgt++) {
-            Orientation next = StandControlsLayoutState.orientation(792, hgt, current);
+            Orientation next = state.orientation(792, hgt, current);
             if (next != current) {
                 switches++;
                 current = next;
@@ -3214,22 +3231,28 @@ public final class PresentationSelfTest extends TestSuite {
         eq(2, switches, "height sweep 847->466->847 switches exactly twice without oscillation");
 
         for (int w = 792; w >= 490; w -= 7) {
-            eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(w, 847, Orientation.HORIZONTAL),
+            eq(Orientation.HORIZONTAL, state.orientation(w, 847, Orientation.HORIZONTAL),
                     "width sweep " + w + " at height 847 stays H");
         }
 
-        Layout hit = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
-        for (int i = 0; i < 4; i++) {
+        Layout hit = state.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        int hitRadius = hit.buttonRadius();
+        eq(22, hitRadius, "hit-test radius from metrics");
+        for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
             eq(i, hit.hitButton(hit.buttonX()[i], hit.buttonY()[i]), "hit center of button " + i);
-            eq(i, hit.hitButton(hit.buttonX()[i] + 22, hit.buttonY()[i]), "edge 22 px right hits button " + i);
-            eq(i, hit.hitButton(hit.buttonX()[i], hit.buttonY()[i] - 22), "edge 22 px up hits button " + i);
-            eq(-1, hit.hitButton(hit.buttonX()[i] + 23, hit.buttonY()[i]),
-                    "23 px right misses button " + i);
+            eq(i, hit.hitButton(hit.buttonX()[i] + hitRadius, hit.buttonY()[i]),
+                    "edge radius right hits button " + i);
+            eq(i, hit.hitButton(hit.buttonX()[i], hit.buttonY()[i] - hitRadius),
+                    "edge radius up hits button " + i);
+            eq(StandControlsLayoutState.NO_BUTTON,
+                    hit.hitButton(hit.buttonX()[i] + hitRadius + 1, hit.buttonY()[i]),
+                    "radius+1 right misses button " + i);
         }
-        eq(-1, hit.hitButton((hit.buttonX()[0] + hit.buttonX()[1]) / 2, hit.buttonY()[0]),
+        eq(StandControlsLayoutState.NO_BUTTON,
+                hit.hitButton((hit.buttonX()[0] + hit.buttonX()[1]) / 2, hit.buttonY()[0]),
                 "midpoint between buttons is outside both circles");
-        eq(-1, hit.hitButton(0, 0), "far corner misses panel");
-        eq(-1, hit.hitButton(400, 500), "center of view misses panel");
+        eq(StandControlsLayoutState.NO_BUTTON, hit.hitButton(0, 0), "far corner misses panel");
+        eq(StandControlsLayoutState.NO_BUTTON, hit.hitButton(400, 500), "center of view misses panel");
 
         eq("Остановить или продолжить автоматическое вращение",
                 StandControlsLayoutState.tooltip(0, true), "toggle tooltip");
@@ -3250,16 +3273,21 @@ public final class PresentationSelfTest extends TestSuite {
         eq("Отстыковать", StandControlsLayoutState.name(3, true, true), "dock name docked");
         eq("Пристыковать", StandControlsLayoutState.name(3, false, true), "dock name undocked");
 
-        eq(Orientation.VERTICAL, StandControlsLayoutState.orientation(233, 840, Orientation.HORIZONTAL),
+        eq(Orientation.VERTICAL, state.orientation(233, 840, Orientation.HORIZONTAL),
                 "forced V when width < 234 (capsule 218 + 2*8 > 233)");
-        eq(Orientation.HORIZONTAL, StandControlsLayoutState.orientation(234, 840, Orientation.HORIZONTAL),
+        eq(Orientation.HORIZONTAL, state.orientation(234, 840, Orientation.HORIZONTAL),
                 "width 234 fits capsule with margins");
-        Layout forcedNarrow = StandControlsLayoutState.layoutFor(Orientation.VERTICAL, 233, 840);
+        Layout forcedNarrow = state.layoutFor(Orientation.VERTICAL, 233, 840);
         eq(169, forcedNarrow.capsuleX(), "narrow V capsule x=233-64=169");
+
+        StandControlsLayoutState nullFallback = new StandControlsLayoutState(null);
+        eq(291, nullFallback.layoutFor(Orientation.HORIZONTAL, 800, 840).capsuleX(),
+                "null metrics fall back to defaults");
     }
 
     private void testStandUiCommandsAndStyle() {
-        Layout layout = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        StandControlsMetrics defaults = StandControlsMetrics.defaults();
+        Layout layout = new StandControlsLayoutState(defaults).layoutFor(Orientation.HORIZONTAL, 800, 840);
         StandCommand.SetUiControlsLayout setLayout = new StandCommand.SetUiControlsLayout(layout);
         check(setLayout instanceof StandCommand, "SetUiControlsLayout is a StandCommand");
         eq(layout, setLayout.layout(), "SetUiControlsLayout carries layout");
@@ -3271,27 +3299,31 @@ public final class PresentationSelfTest extends TestSuite {
         StandCommand.SetUiDocked docked = new StandCommand.SetUiDocked(false);
         check(docked instanceof StandCommand, "SetUiDocked is a StandCommand");
         eq(false, docked.docked(), "SetUiDocked carries flag");
-        StandCommand.SetUiStyle style = StandCommand.SetUiStyle.fromUiTheme();
+        StandCommand.SetUiStyle style = StandCommand.SetUiStyle.fromUiTheme(defaults);
         check(style instanceof StandCommand, "SetUiStyle is a StandCommand");
-        eq(UiTheme.alpha(UiTheme.surfaceRaised(), 150).getRGB(), style.tintArgb(),
-                "tint ARGB = surfaceRaised alpha 150");
+        eq(UiTheme.alpha(UiTheme.surfaceRaised(), defaults.tintAlpha()).getRGB(), style.tintArgb(),
+                "tint ARGB = surfaceRaised alpha from metrics");
         eq(UiTheme.coral().getRGB(), style.accentArgb(), "accent ARGB = coral");
-        eq(UiTheme.alpha(UiTheme.borderLight(), 215).getRGB(), style.borderArgb(),
-                "border ARGB = borderLight alpha 215");
-        eq(UiTheme.alpha(UiTheme.text(), 240).getRGB(), style.iconArgb(), "icon ARGB = text alpha 240");
-        eq(0x73000000, style.shadowArgb(), "shadow ARGB = black alpha 115");
-        eq(150, (style.tintArgb() >>> 24) & 0xFF, "tint alpha byte 150");
-        eq(215, (style.borderArgb() >>> 24) & 0xFF, "border alpha byte 215");
-        eq(240, (style.iconArgb() >>> 24) & 0xFF, "icon alpha byte 240");
+        eq(UiTheme.alpha(UiTheme.borderLight(), defaults.borderAlpha()).getRGB(), style.borderArgb(),
+                "border ARGB = borderLight alpha from metrics");
+        eq(UiTheme.alpha(UiTheme.text(), defaults.iconAlpha()).getRGB(), style.iconArgb(),
+                "icon ARGB = text alpha from metrics");
+        eq(defaults.shadowArgb(), style.shadowArgb(), "shadow ARGB from metrics");
+        eq(defaults.tintAlpha(), (style.tintArgb() >>> 24) & 0xFF, "tint alpha byte from metrics");
+        eq(defaults.borderAlpha(), (style.borderArgb() >>> 24) & 0xFF, "border alpha byte from metrics");
+        eq(defaults.iconAlpha(), (style.iconArgb() >>> 24) & 0xFF, "icon alpha byte from metrics");
+        eq(StandCommand.SetUiStyle.fromUiTheme(), style, "no-arg fromUiTheme equals defaults metrics");
         check(StandCommand.SetUiStyle.class.isRecord(), "SetUiStyle is a record");
 
         int[] bx = {10, 20, 30, 40};
         int[] by = {11, 21, 31, 41};
-        Layout defensive = new Layout(Orientation.HORIZONTAL, 100, 100, 1, 2, 3, 4, bx, by);
+        Layout defensive = new Layout(Orientation.HORIZONTAL, 100, 100, 1, 2, 3, 4, 22, 8, bx, by);
         bx[0] = 999;
         by[0] = 999;
         eq(10, defensive.buttonX()[0], "layout copies buttonX array on construction");
         eq(11, defensive.buttonY()[0], "layout copies buttonY array on construction");
+        eq(22, defensive.buttonRadius(), "layout stores button radius for hit-test");
+        eq(8, defensive.shadowMargin(), "layout stores shadow margin for outer rect");
         int[] returned = defensive.buttonX();
         returned[1] = 777;
         eq(20, defensive.buttonX()[1], "layout buttonX accessor returns defensive copy");
@@ -3319,6 +3351,199 @@ public final class PresentationSelfTest extends TestSuite {
         standProgramSetVec4();
     }
 
+    private void testStandControlsCustomMetrics() throws Exception {
+        StandControlsMetrics defaults = StandControlsMetrics.defaults();
+        StandControlsMetrics custom = new StandControlsMetrics(
+                60, 12, 8, 10, 10, 10, 6,
+                520, 460, 500, 480,
+                14, 12, 0.2f,
+                18, 3, 8,
+                30f, 16f, 3.1f, 0.9f, 0.6f, 1.3f, 0.7f, 0.09f, 2.9f, 2.7f,
+                160, 220, 245, 0x80000000);
+        StandControlsLayoutState state = new StandControlsLayoutState(custom);
+        Layout h = state.layoutFor(Orientation.HORIZONTAL, 900, 800);
+        eq(292, h.capsuleWidth(), "custom capsule long 4*60+3*12+2*8=292");
+        eq(76, h.capsuleHeight(), "custom capsule short 60+2*8=76");
+        eq(304, h.capsuleX(), "custom H capsule x=(900-292)/2=304");
+        eq(714, h.capsuleY(), "custom H capsule y=800-10-76=714");
+        eq(30, h.buttonRadius(), "custom button radius 30");
+        eq(10, h.shadowMargin(), "custom layout shadow margin 10");
+        eq(342, h.buttonX()[0], "custom H button 0 x=304+8+30");
+        eq(414, h.buttonX()[1], "custom H button 1 x");
+        eq(486, h.buttonX()[2], "custom H button 2 x");
+        eq(558, h.buttonX()[3], "custom H button 3 x");
+        for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
+            eq(752, h.buttonY()[i], "custom H button y 752 at index " + i);
+        }
+        eq(294, h.outerX(), "custom outer x = capsule - 10");
+        eq(704, h.outerY(), "custom outer y = capsule - 10");
+        eq(312, h.outerWidth(), "custom outer width = capsule + 20");
+        eq(96, h.outerHeight(), "custom outer height = capsule + 20");
+        for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
+            int cx = h.buttonX()[i];
+            int cy = h.buttonY()[i];
+            eq(i, h.hitButton(cx, cy), "custom hit center button " + i);
+            eq(i, h.hitButton(cx + 30, cy), "custom hit edge radius 30 button " + i);
+            eq(i, h.hitButton(cx, cy - 30), "custom hit edge up radius 30 button " + i);
+            eq(StandControlsLayoutState.NO_BUTTON, h.hitButton(cx + 31, cy),
+                    "custom miss radius+1 button " + i);
+        }
+        eq(StandControlsLayoutState.NO_BUTTON,
+                h.hitButton((h.buttonX()[0] + h.buttonX()[1]) / 2, h.buttonY()[0]),
+                "custom gap midpoint misses buttons (radius 30 < 36)");
+
+        eq(Orientation.HORIZONTAL, state.orientation(1000, 950, Orientation.HORIZONTAL),
+                "custom H threshold 950 stays H (gap -10 not < -10)");
+        eq(Orientation.VERTICAL, state.orientation(1000, 949, Orientation.HORIZONTAL),
+                "custom H threshold 949 -> V (gap -10.08)");
+        eq(Orientation.VERTICAL, state.orientation(1000, 1024, Orientation.VERTICAL),
+                "custom V threshold 1024 stays V (gap -4.08 < -4)");
+        eq(Orientation.HORIZONTAL, state.orientation(1000, 1025, Orientation.VERTICAL),
+                "custom V threshold 1025 -> H (gap -4 >= -4)");
+        eq(Orientation.VERTICAL, state.orientation(311, 1000, Orientation.HORIZONTAL),
+                "custom forced V width 311 < 292+20");
+        eq(Orientation.HORIZONTAL, state.orientation(312, 1000, Orientation.HORIZONTAL),
+                "custom width 312 fits capsule and margins");
+
+        Layout v = state.layoutFor(Orientation.VERTICAL, 900, 800);
+        eq(814, v.capsuleX(), "custom V capsule x=900-10-76=814");
+        eq(254, v.capsuleY(), "custom V capsule y=(800-292)/2=254");
+        eq(76, v.capsuleWidth(), "custom V capsule width 76");
+        eq(292, v.capsuleHeight(), "custom V capsule height 292");
+        for (int i = 0; i < StandControlsLayoutState.BUTTON_COUNT; i++) {
+            eq(852, v.buttonX()[i], "custom V button x 852 at index " + i);
+        }
+        eq(292, v.buttonY()[0], "custom V button 0 y");
+        eq(364, v.buttonY()[1], "custom V button 1 y step 72");
+        eq(436, v.buttonY()[2], "custom V button 2 y step 72");
+        eq(508, v.buttonY()[3], "custom V button 3 y step 72");
+
+        StandRenderPanel panel = new StandRenderPanel(null, "нет модели", null,
+                SceneTheme.defaults(), custom);
+        eq(custom, panel.metrics(), "panel exposes injected metrics");
+        eq(new Dimension(520, 460), panel.getPreferredSize(), "custom preferred size 520x460");
+        eq(new Dimension(500, 480), panel.getMinimumSize(), "custom minimum size 500x480");
+        StandCommand.SetUiStyle customStyle = StandCommand.SetUiStyle.fromUiTheme(custom);
+        eq(UiTheme.alpha(UiTheme.surfaceRaised(), 160).getRGB(), customStyle.tintArgb(),
+                "custom tint ARGB = surfaceRaised alpha 160");
+        eq(UiTheme.alpha(UiTheme.borderLight(), 220).getRGB(), customStyle.borderArgb(),
+                "custom border ARGB = borderLight alpha 220");
+        eq(UiTheme.alpha(UiTheme.text(), 245).getRGB(), customStyle.iconArgb(),
+                "custom icon ARGB = text alpha 245");
+        eq(0x80000000, customStyle.shadowArgb(), "custom shadow ARGB");
+        check(!customStyle.equals(StandCommand.SetUiStyle.fromUiTheme(defaults)),
+                "custom style differs from defaults");
+        List<StandCommand> panelCommands = new ArrayList<>();
+        panel.addCommandListener(panelCommands::add);
+        panel.applyTheme(SceneTheme.defaults());
+        eq(customStyle, lastCommand(panelCommands, StandCommand.SetUiStyle.class),
+                "panel applyTheme sends style from injected metrics");
+
+        List<StandCommand> barCommands = new ArrayList<>();
+        panel.addCommandListener(barCommands::add);
+        StandControlsBar bar = new StandControlsBar(panel, null, custom);
+        bar.viewResized(1000, 1100);
+        Layout barLayout = bar.layout();
+        eq(Orientation.HORIZONTAL, barLayout.orientation(), "custom bar 1000x1100 gives H");
+        eq(354, barLayout.capsuleX(), "custom bar capsule x=(1000-292)/2=354");
+        eq(1014, barLayout.capsuleY(), "custom bar capsule y=1100-10-76=1014");
+        eq(292, barLayout.capsuleWidth(), "custom bar capsule width 292");
+        eq(76, barLayout.capsuleHeight(), "custom bar capsule height 76");
+        eq(30, barLayout.buttonRadius(), "custom bar hit radius 30");
+        StandCommand.SetUiControlsLayout sentLayout =
+                lastCommand(barCommands, StandCommand.SetUiControlsLayout.class);
+        check(sentLayout != null && sentLayout.layout().capsuleWidth() == 292
+                        && sentLayout.layout().buttonRadius() == 30,
+                "bar sends layout built from injected metrics");
+        eq(StandControlsLayoutState.tooltip(0, true), bar.toolTipAt(392, 1052),
+                "custom bar tooltip hits button 0 with radius 30");
+        eq(null, bar.toolTipAt(423, 1052), "custom bar tooltip misses at radius+1");
+
+        StandDockHost host = new StandDockHost(null, null, null, null, null, null, null, custom);
+        eq(custom, host.renderPanel().metrics(), "dock host passes metrics to render panel");
+        eq(new Dimension(520, 460), host.renderPanel().getPreferredSize(),
+                "dock host panel preferred follows injected metrics");
+        eq(new Dimension(500, 480), host.renderPanel().getMinimumSize(),
+                "dock host panel minimum follows injected metrics");
+
+        StandRenderEngine.class.getConstructor(StandGeometry.class,
+                ru.macstudio.colorpicker.presentation.render.StandEngineListener.class, SceneTheme.class,
+                boolean.class, StandControlsMetrics.class);
+        StandSceneRenderer.class.getConstructor(StandGeometry.class, SceneTheme.class,
+                StandControlsMetrics.class);
+        StandUiControlsRenderer.class.getConstructor(StandControlsMetrics.class);
+        ru.macstudio.colorpicker.app.StandPosterRunner.class.getConstructor(PaletteService.class,
+                SceneTheme.class, StandControlsMetrics.class);
+        ru.macstudio.colorpicker.app.CliRunner.class.getConstructor(PaletteService.class,
+                ThemeController.class, StandControlsMetrics.class);
+        ColorPickerFrame.class.getConstructor(ColorPickerController.class, StandGeometry.class,
+                DockStateRepository.class, Runnable.class,
+                ru.macstudio.colorpicker.domain.port.SpaceMouseSource.class, ThemeController.class,
+                StandControlsMetrics.class);
+    }
+
+    private void testStandControlsNoMagicNumbers() throws IOException {
+        List<String> classes = List.of(
+                "domain/model/StandControlsMetrics.java",
+                "domain/port/StandControlsMetricsSource.java",
+                "domain/exception/StandControlsMetricsException.java",
+                "data/asset/PropertiesStandControlsMetricsSource.java",
+                "presentation/controller/StandControlsLayoutState.java",
+                "presentation/controller/StandCommand.java",
+                "presentation/render/StandUiControlsRenderer.java",
+                "presentation/view/StandControlsBar.java");
+        java.util.regex.Pattern numeric = java.util.regex.Pattern.compile(
+                "(?<![A-Za-z0-9_.])(?:0x[0-9A-Fa-f]+|\\d+(?:\\.\\d+)?[fFdDlL]?)(?![A-Za-z0-9_.])");
+        List<String> violations = new ArrayList<>();
+        Path root = Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio", "colorpicker");
+        for (String rel : classes) {
+            List<String> lines = Files.readAllLines(root.resolve(rel), StandardCharsets.UTF_8);
+            for (int i = 0; i < lines.size(); i++) {
+                String raw = lines.get(i);
+                String trimmed = raw.trim();
+                if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
+                    continue;
+                }
+                String code = raw.replaceAll("\"(\\\\.|[^\"\\\\])*\"", "\"\"");
+                int comment = code.indexOf("//");
+                if (comment >= 0) {
+                    code = code.substring(0, comment);
+                }
+                if (code.contains("static final")) {
+                    continue;
+                }
+                java.util.regex.Matcher m = numeric.matcher(code);
+                while (m.find()) {
+                    String token = m.group();
+                    if (!token.equals("0") && !token.equals("1")) {
+                        violations.add(rel + ":" + (i + 1) + " literal " + token);
+                    }
+                }
+            }
+        }
+        check(violations.isEmpty(), "new GL metrics classes have no magic numeric literals: " + violations);
+        List<String> shaderViolations = new ArrayList<>();
+        String fs = StandShaders.UI_CONTROLS_FS;
+        String[] shaderLines = fs.split("\n");
+        for (int i = 0; i < shaderLines.length; i++) {
+            String code = shaderLines[i];
+            int comment = code.indexOf("//");
+            if (comment >= 0) {
+                code = code.substring(0, comment);
+            }
+            String trimmed = code.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#version") || trimmed.startsWith("const float")
+                    || trimmed.startsWith("const int")) {
+                continue;
+            }
+            java.util.regex.Matcher m = numeric.matcher(code);
+            while (m.find()) {
+                shaderViolations.add("UI_CONTROLS_FS:" + (i + 1) + " literal " + m.group());
+            }
+        }
+        check(shaderViolations.isEmpty(), "UI_CONTROLS_FS formulas use named constants only: " + shaderViolations);
+    }
+
     private static void standProgramSetVec4() {
         try {
             java.lang.reflect.Method m = ru.macstudio.colorpicker.presentation.render.StandProgram.class
@@ -3334,10 +3559,14 @@ public final class PresentationSelfTest extends TestSuite {
         check(fs.startsWith("#version 330 core"), "UI_CONTROLS_FS starts with GLSL 330 core");
         List<String> declarations = List.of(
                 "uniform sampler2D uPost;", "uniform vec2 uFrameSize;", "uniform vec4 uOuter;",
-                "uniform vec4 uCapsule;", "uniform vec4 uButtons[4];", "uniform vec4 uTint;",
+                "uniform vec4 uCapsule;", "uniform vec4 uButtons[BUTTON_COUNT];", "uniform vec4 uTint;",
                 "uniform vec4 uAccent;", "uniform vec4 uBorder;", "uniform vec4 uIcon;", "uniform vec4 uShadow;",
                 "uniform float uScale;", "uniform float uBlurRadius;", "uniform float uShadowRange;",
-                "uniform float uShadowOffset;", "uniform int uHover;", "uniform int uPressed;", "uniform int uFocus;",
+                "uniform float uShadowOffset;", "uniform float uCapsuleRadius;", "uniform float uLensWidth;",
+                "uniform float uLensShift;", "uniform float uChromaShift;", "uniform float uEdgeFactor;",
+                "uniform float uBorderWidth;", "uniform float uBorderStrength;", "uniform float uIconStroke;",
+                "uniform float uActiveRingInset;", "uniform float uFocusRingOffset;",
+                "uniform int uHover;", "uniform int uPressed;", "uniform int uFocus;",
                 "uniform int uRotating;", "uniform int uClockwise;", "uniform int uDocked;");
         for (String decl : declarations) {
             check(fs.contains(decl), "UI_CONTROLS_FS declares " + decl);
@@ -3361,17 +3590,28 @@ public final class PresentationSelfTest extends TestSuite {
                         && fs.contains("return;"),
                 "early exit outside uOuter outputs raw post texture");
         check(fs.contains(".bgr"), "UI_CONTROLS_FS reads/writes BGR via .bgr");
-        check(fs.contains("vec4(col.b, col.g, col.r, 1.0)"), "UI_CONTROLS_FS writes BGR back and alpha 1");
+        check(fs.contains("vec4(col.b, col.g, col.r, ONE)"), "UI_CONTROLS_FS writes BGR back and alpha 1");
         check(!fs.contains("const vec3"), "UI_CONTROLS_FS has no const vec3 palette literals");
-        for (String constant : List.of("LENS_WIDTH", "LENS_SHIFT", "CHROMA_SHIFT", "BORDER_WIDTH",
-                "ICON_STROKE", "ACTIVE_RING_INSET", "FOCUS_RING_OFFSET")) {
-            check(fs.contains(constant), "UI_CONTROLS_FS keeps constant " + constant);
+        check(!fs.contains("BUTTON_DIAMETER"), "UI_CONTROLS_FS has no hardcoded BUTTON_DIAMETER");
+        check(fs.contains("DIAMETER_FROM_RADIUS") && fs.contains("uButtons[i].z"),
+                "UI_CONTROLS_FS derives button diameter from uButtons[i].z radius");
+        check(fs.contains("for (int i = INDEX_START; i < BUTTON_COUNT; i += INDEX_STEP)"),
+                "UI_CONTROLS_FS loops buttons via named BUTTON_COUNT/index constants");
+        for (String constant : List.of("ZERO", "ONE", "HALF", "BUTTON_COUNT", "BUTTON_TOGGLE", "BUTTON_LEFT",
+                "BUTTON_RIGHT", "BUTTON_DOCK", "BLUR_WEIGHT_CENTER", "BLUR_WEIGHT_AXIS", "BLUR_WEIGHT_DIAG",
+                "BLUR_WEIGHT_OUTER", "GLASS_BOTTOM_DARKEN", "GLASS_TOP_HIGHLIGHT", "GLASS_RIM_STRENGTH",
+                "GLASS_NOISE_STRENGTH", "HOVER_TINT_MIN", "HOVER_TINT_MAX", "PRESSED_DARKEN",
+                "RING_ALPHA_MIN", "RING_ALPHA_MAX", "ACTIVE_RING_STRENGTH", "FOCUS_RING_STRENGTH",
+                "ICON_PAUSE_BAR_OFFSET_X", "ICON_CHEVRON_TIP_X", "ICON_DOCK_FRAME_X", "HASH_MUL_X",
+                "HASH_MUL_Y", "HASH_SCALE")) {
+            check(fs.contains(constant), "UI_CONTROLS_FS keeps named constant " + constant);
         }
 
         java.lang.reflect.Field postTex = StandTargets.class.getDeclaredField("postTex");
         java.lang.reflect.Field postFbo = StandTargets.class.getDeclaredField("postFbo");
         eq(int.class, postTex.getType(), "StandTargets.postTex is int GL name");
         eq(int.class, postFbo.getType(), "StandTargets.postFbo is int GL name");
+        StandUiControlsRenderer.class.getConstructor(StandControlsMetrics.class);
         StandUiControlsRenderer.class.getConstructor();
         StandUiControlsRenderer.class.getMethod("render", int.class, int.class, int.class, int.class,
                 StandUiControlsState.class);
@@ -3379,11 +3619,17 @@ public final class PresentationSelfTest extends TestSuite {
         StandSceneRenderer.class.getMethod("render", StandOrbitPose.class, int[].class,
                 StandUiControlsState.class);
         StandSceneRenderer.class.getMethod("render", StandOrbitPose.class, int[].class);
+        StandSceneRenderer.class.getConstructor(StandGeometry.class, SceneTheme.class,
+                StandControlsMetrics.class);
+        StandRenderEngine.class.getConstructor(StandGeometry.class,
+                ru.macstudio.colorpicker.presentation.render.StandEngineListener.class, SceneTheme.class,
+                boolean.class, StandControlsMetrics.class);
         ru.macstudio.colorpicker.presentation.render.StandProgram.class.getMethod("setVec4Array", String.class,
                 float[].class);
-        check(StandUiControlsRenderer.BLUR_RADIUS_LOGICAL == 14, "blur radius logical 14");
-        check(StandUiControlsRenderer.SHADOW_OFFSET_LOGICAL == 2, "shadow offset logical 2");
-        check(StandUiControlsRenderer.SHADOW_BLUR_LOGICAL == 6, "shadow blur logical 6 = margin 8 - 2");
+        StandControlsMetrics defaults = StandControlsMetrics.defaults();
+        check(defaults.blurRadius() == 14, "default blur radius logical 14");
+        check(defaults.shadowOffset() == 2, "default shadow offset logical 2");
+        check(defaults.shadowBlur() == 6, "default shadow blur logical 6 from metrics (not margin-2)");
 
         String sceneSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
                 "colorpicker", "presentation", "render", "StandSceneRenderer.java"), StandardCharsets.UTF_8);
@@ -3405,6 +3651,10 @@ public final class PresentationSelfTest extends TestSuite {
                         && engineSource.contains("instanceof StandCommand.SetUiStyle"),
                 "engine handles all UI commands");
 
+        eq("--ui-controls", CliOptions.UI_CONTROLS_OPTION, "--ui-controls option constant");
+        eq("--ui-controls=", CliOptions.UI_CONTROLS_OPTION_PREFIX, "--ui-controls= prefix constant");
+        eq("H", CliOptions.UI_CONTROLS_HORIZONTAL, "H orientation constant");
+        eq("V", CliOptions.UI_CONTROLS_VERTICAL, "V orientation constant");
         CliOptions uiH = CliOptions.parse(new String[] {"--stand-poster", "p.png", "--ui-controls", "H"});
         eq("H", uiH.uiControls(), "--ui-controls H parsed");
         check(!uiH.hasErrors(), "no errors for --ui-controls H");

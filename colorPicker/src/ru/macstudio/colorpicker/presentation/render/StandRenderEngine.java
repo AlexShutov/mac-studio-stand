@@ -15,6 +15,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.sun.jna.Function;
 
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.StandControlsLayoutState;
@@ -31,6 +32,20 @@ import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
 public final class StandRenderEngine {
     private static final float AUTO_SPEED_DEG = 9f;
     private static final float STEP_DEG = 5f;
+    private static final float MAX_DELTA_SECONDS = 0.1f;
+    private static final float FRAME_MS_SMOOTHING = 8f;
+    private static final float FRAME_MS_PREVIOUS_WEIGHT = FRAME_MS_SMOOTHING - 1f;
+    private static final int HIDDEN_WINDOW_SIZE = 16;
+    private static final int FOREGROUND_FPS = 60;
+    private static final int GL_MAJOR_VERSION_MAC = 4;
+    private static final int GL_MINOR_VERSION_MAC = 1;
+    private static final int GL_MAJOR_VERSION_OTHER = 3;
+    private static final int GL_MINOR_VERSION_OTHER = 3;
+    private static final long CLOSE_TIMEOUT_MS = 2000L;
+    private static final int MIN_VIEW_SIZE = 1;
+    private static final int NO_BUTTON = StandControlsLayoutState.NO_BUTTON;
+    private static final String GL_THREAD_NAME = "stand-render";
+    private static final String WINDOW_TITLE = "stand-render";
     private static final Runnable WAKE = () -> {
     };
 
@@ -59,10 +74,11 @@ public final class StandRenderEngine {
     private volatile long macAwtDelegate;
     private SceneTheme theme;
     private final boolean fixedViewScale;
+    private final StandControlsMetrics metrics;
     private StandControlsLayoutState.Layout uiLayout;
-    private int uiHover = -1;
-    private int uiPressed = -1;
-    private int uiFocus = -1;
+    private int uiHover = NO_BUTTON;
+    private int uiPressed = NO_BUTTON;
+    private int uiFocus = NO_BUTTON;
     private boolean uiDocked = true;
     private int uiTintArgb;
     private int uiAccentArgb;
@@ -71,24 +87,30 @@ public final class StandRenderEngine {
     private int uiShadowArgb;
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener) {
-        this(geometry, listener, SceneTheme.defaults(), false);
+        this(geometry, listener, SceneTheme.defaults(), false, StandControlsMetrics.defaults());
     }
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener, SceneTheme theme) {
-        this(geometry, listener, theme, false);
+        this(geometry, listener, theme, false, StandControlsMetrics.defaults());
     }
 
     public StandRenderEngine(StandGeometry geometry, StandEngineListener listener, SceneTheme theme,
                              boolean fixedViewScale) {
+        this(geometry, listener, theme, fixedViewScale, StandControlsMetrics.defaults());
+    }
+
+    public StandRenderEngine(StandGeometry geometry, StandEngineListener listener, SceneTheme theme,
+                             boolean fixedViewScale, StandControlsMetrics metrics) {
         this.geometry = Objects.requireNonNull(geometry, "geometry");
         this.listener = Objects.requireNonNull(listener, "listener");
         this.theme = theme == null ? SceneTheme.defaults() : theme;
         this.fixedViewScale = fixedViewScale;
+        this.metrics = metrics == null ? StandControlsMetrics.defaults() : metrics;
     }
 
     /** Запускает поток GL (демон). */
     public void start() {
-        Thread created = new Thread(this::runLibgdx, "stand-render");
+        Thread created = new Thread(this::runLibgdx, GL_THREAD_NAME);
         created.setDaemon(true);
         thread = created;
         created.start();
@@ -116,7 +138,7 @@ public final class StandRenderEngine {
         Thread current = thread;
         if (current != null) {
             try {
-                current.join(2000);
+                current.join(CLOSE_TIMEOUT_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -144,15 +166,17 @@ public final class StandRenderEngine {
                 EventQueue.invokeAndWait(() -> macAwtDelegate = currentAppDelegate());
             }
             Lwjgl3ApplicationConfiguration config = new Lwjgl3ApplicationConfiguration();
-            config.setTitle("stand-render");
-            config.setWindowedMode(16, 16);
+            config.setTitle(WINDOW_TITLE);
+            config.setWindowedMode(HIDDEN_WINDOW_SIZE, HIDDEN_WINDOW_SIZE);
             config.setInitialVisible(false);
             config.disableAudio(true);
             config.useVsync(false);
-            config.setForegroundFPS(60);
+            config.setForegroundFPS(FOREGROUND_FPS);
             config.setPauseWhenMinimized(false);
             config.setPauseWhenLostFocus(false);
-            config.setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL32, isMac() ? 4 : 3, isMac() ? 1 : 3);
+            config.setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL32,
+                    isMac() ? GL_MAJOR_VERSION_MAC : GL_MAJOR_VERSION_OTHER,
+                    isMac() ? GL_MINOR_VERSION_MAC : GL_MINOR_VERSION_OTHER);
             new Lwjgl3Application(new GlListener(), config);
         } catch (Throwable ex) {
             listener.onError("Не удалось запустить OpenGL: " + ex);
@@ -201,7 +225,7 @@ public final class StandRenderEngine {
         public void create() {
             Gdx.app.setApplicationLogger(new StandEngineLogger(listener));
             GL11.glDisable(GL11.GL_CULL_FACE);
-            renderer = new StandSceneRenderer(geometry, theme);
+            renderer = new StandSceneRenderer(geometry, theme, metrics);
             if (fixedViewScale) {
                 renderer.setViewFillEnabled(true);
             }
@@ -266,7 +290,7 @@ public final class StandRenderEngine {
         if (pendingResize != null) {
             resize(pendingResize.width(), pendingResize.height());
         }
-        if (!active || renderer == null || viewWidth <= 0 || viewHeight <= 0) {
+        if (!active || renderer == null || viewWidth < MIN_VIEW_SIZE || viewHeight < MIN_VIEW_SIZE) {
             return;
         }
         // Поток GL не переводится в спящий цикл LibGDX (glfwWaitEvents): он всегда идёт с частотой
@@ -278,7 +302,7 @@ public final class StandRenderEngine {
         dirty = false;
         long started = System.nanoTime();
         if (rotating) {
-            float dt = Math.min(Gdx.graphics.getDeltaTime(), 0.1f);
+            float dt = Math.min(Gdx.graphics.getDeltaTime(), MAX_DELTA_SECONDS);
             pose = pose.yawWorld((clockwise ? -AUTO_SPEED_DEG : AUTO_SPEED_DEG) * dt);
         }
         renderer.render(pose, palette, uiState());
@@ -286,7 +310,8 @@ public final class StandRenderEngine {
         int[] target = flip ? frameA : frameB;
         flip = !flip;
         renderer.readFrame(target);
-        frameTimeMs = (frameTimeMs * 7f + (System.nanoTime() - started) / 1_000_000f) / 8f;
+        frameTimeMs = (frameTimeMs * FRAME_MS_PREVIOUS_WEIGHT
+                + (System.nanoTime() - started) / 1_000_000f) / FRAME_MS_SMOOTHING;
         listener.onFrame(target, viewWidth, viewHeight, null);
     }
 
@@ -345,9 +370,9 @@ public final class StandRenderEngine {
             listener.onPick(id, pick.x(), pick.y());
         } else if (command instanceof StandCommand.SetUiControlsLayout setLayout) {
             uiLayout = setLayout.layout();
-            uiHover = -1;
-            uiPressed = -1;
-            uiFocus = -1;
+            uiHover = NO_BUTTON;
+            uiPressed = NO_BUTTON;
+            uiFocus = NO_BUTTON;
             dirty = true;
         } else if (command instanceof StandCommand.SetUiPointer pointer) {
             if (pointer.hover() != uiHover || pointer.pressed() != uiPressed || pointer.focus() != uiFocus) {
@@ -376,7 +401,7 @@ public final class StandRenderEngine {
             pose = snapshot.pose() == null ? StandOrbitPose.canonical() : snapshot.pose();
             rotating = false;
             publishState();
-            if (renderer != null && viewWidth > 0 && viewHeight > 0) {
+            if (renderer != null && viewWidth >= MIN_VIEW_SIZE && viewHeight >= MIN_VIEW_SIZE) {
                 renderer.render(pose, palette, uiState());
                 int count = viewWidth * viewHeight;
                 int[] argb = new int[count];
@@ -412,7 +437,7 @@ public final class StandRenderEngine {
 
     /** Снимок UI для кадра; null — панель не рисуется (нет раскладки или кадра). */
     private StandUiControlsState uiState() {
-        if (uiLayout == null || viewWidth <= 0 || viewHeight <= 0) {
+        if (uiLayout == null || viewWidth < MIN_VIEW_SIZE || viewHeight < MIN_VIEW_SIZE) {
             return null;
         }
         return new StandUiControlsState(uiLayout, uiHover, uiPressed, uiFocus, uiDocked, rotating, clockwise,

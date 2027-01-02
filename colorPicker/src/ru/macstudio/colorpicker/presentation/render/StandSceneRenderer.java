@@ -10,6 +10,7 @@ import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL30;
 
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.StandLighting;
 import ru.macstudio.colorpicker.presentation.controller.StandCamera;
@@ -36,7 +37,7 @@ public final class StandSceneRenderer {
     private final StandProgram compositeProgram =
             new StandProgram(StandShaders.FULLSCREEN_VS, StandShaders.COMPOSITE_FS);
     private final StandTargets targets = new StandTargets();
-    private final StandUiControlsRenderer uiControls = new StandUiControlsRenderer();
+    private final StandUiControlsRenderer uiControls;
     private final StandGpuMesh mesh;
     private final StandOverlayMesh overlay;
     private final StandLighting lighting;
@@ -66,11 +67,17 @@ public final class StandSceneRenderer {
     private float fillDistanceCache;
 
     public StandSceneRenderer(StandGeometry geometry) {
-        this(geometry, SceneTheme.defaults());
+        this(geometry, SceneTheme.defaults(), StandControlsMetrics.defaults());
     }
 
     public StandSceneRenderer(StandGeometry geometry, SceneTheme theme) {
+        this(geometry, theme, StandControlsMetrics.defaults());
+    }
+
+    public StandSceneRenderer(StandGeometry geometry, SceneTheme theme, StandControlsMetrics metrics) {
         this.theme = theme == null ? SceneTheme.defaults() : theme;
+        this.uiControls = new StandUiControlsRenderer(
+                metrics == null ? StandControlsMetrics.defaults() : metrics);
         boundsMin = geometry.boundsMin;
         boundsMax = geometry.boundsMax;
         center = StandCamera.center(boundsMin, boundsMax);
