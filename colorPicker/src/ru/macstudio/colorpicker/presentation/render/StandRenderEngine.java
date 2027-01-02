@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 
 import org.lwjgl.opengl.GL11;
 
@@ -37,6 +38,8 @@ public final class StandRenderEngine {
     private static final float FRAME_MS_PREVIOUS_WEIGHT = FRAME_MS_SMOOTHING - 1f;
     private static final int HIDDEN_WINDOW_SIZE = 16;
     private static final int FOREGROUND_FPS = 60;
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
+    private static final long FRAME_INTERVAL_NANOS = NANOS_PER_SECOND / FOREGROUND_FPS;
     private static final int GL_MAJOR_VERSION_MAC = 4;
     private static final int GL_MINOR_VERSION_MAC = 1;
     private static final int GL_MAJOR_VERSION_OTHER = 3;
@@ -46,9 +49,6 @@ public final class StandRenderEngine {
     private static final int NO_BUTTON = StandControlsLayoutState.NO_BUTTON;
     private static final String GL_THREAD_NAME = "stand-render";
     private static final String WINDOW_TITLE = "stand-render";
-    private static final Runnable WAKE = () -> {
-    };
-
     private final StandGeometry geometry;
     private final StandEngineListener listener;
     private final Queue<StandCommand> commands = new ConcurrentLinkedQueue<>();
@@ -122,18 +122,12 @@ public final class StandRenderEngine {
             return;
         }
         commands.add(command);
-        if (glReady.get()) {
-            Gdx.app.postRunnable(WAKE);
-        }
     }
 
     /** Останавливает движок и ждёт поток GL не дольше 2 секунд. */
     public void close() {
         if (!closed.compareAndSet(false, true)) {
             return;
-        }
-        if (glReady.get()) {
-            Gdx.app.postRunnable(() -> Gdx.app.exit());
         }
         Thread current = thread;
         if (current != null) {
@@ -177,7 +171,13 @@ public final class StandRenderEngine {
             config.setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL32,
                     isMac() ? GL_MAJOR_VERSION_MAC : GL_MAJOR_VERSION_OTHER,
                     isMac() ? GL_MINOR_VERSION_MAC : GL_MINOR_VERSION_OTHER);
-            new Lwjgl3Application(new GlListener(), config);
+            final GlListener glListener = new GlListener();
+            new Lwjgl3Application(glListener, config) {
+                @Override
+                protected void loop() {
+                    glListener.runLoop();
+                }
+            };
         } catch (Throwable ex) {
             listener.onError("Не удалось запустить OpenGL: " + ex);
         }
@@ -243,13 +243,31 @@ public final class StandRenderEngine {
             // Размер скрытого окна 16×16 не используется: размер задаёт команда Resize.
         }
 
+        void runLoop() {
+            create();
+            long previousNanos = System.nanoTime();
+            while (!closed.get()) {
+                long frameStartNanos = System.nanoTime();
+                float deltaSeconds = (frameStartNanos - previousNanos) / (float) NANOS_PER_SECOND;
+                previousNanos = frameStartNanos;
+                render(deltaSeconds);
+                long remaining = FRAME_INTERVAL_NANOS - (System.nanoTime() - frameStartNanos);
+                if (remaining > 0L) {
+                    LockSupport.parkNanos(remaining);
+                }
+            }
+        }
+
         @Override
         public void render() {
+        }
+
+        void render(float deltaSeconds) {
             try {
-                frame();
+                frame(deltaSeconds);
             } catch (Throwable ex) {
                 listener.onError("Ошибка рендера: " + ex);
-                Gdx.app.exit();
+                closed.set(true);
             }
         }
 
@@ -271,7 +289,7 @@ public final class StandRenderEngine {
         }
     }
 
-    private void frame() {
+    private void frame(float deltaSeconds) {
         // Живое изменение размера окна шлёт поток Resize-команд: в одном кадре применяем только
         // последнюю из подряд идущих, чтобы не пересоздавать GL-таргеты на каждый пиксель.
         StandCommand command;
@@ -302,8 +320,8 @@ public final class StandRenderEngine {
         dirty = false;
         long started = System.nanoTime();
         if (rotating) {
-            float dt = Math.min(Gdx.graphics.getDeltaTime(), MAX_DELTA_SECONDS);
-            pose = pose.yawWorld((clockwise ? -AUTO_SPEED_DEG : AUTO_SPEED_DEG) * dt);
+            float dt = Math.min(deltaSeconds, MAX_DELTA_SECONDS);
+            pose = pose.yawWorld((clockwise ? AUTO_SPEED_DEG : -AUTO_SPEED_DEG) * dt);
         }
         renderer.render(pose, palette, uiState());
         int count = viewWidth * viewHeight;
@@ -329,7 +347,7 @@ public final class StandRenderEngine {
             dirty = true;
             publishState();
         } else if (command instanceof StandCommand.Step step) {
-            pose = pose.yawWorld(step.clockwise() ? -STEP_DEG : STEP_DEG);
+            pose = pose.yawWorld(step.clockwise() ? STEP_DEG : -STEP_DEG);
             dirty = true;
         } else if (command instanceof StandCommand.Orbit orbit) {
             pose = pose.orbitScreen(orbit.dYawDeg(), orbit.dPitchDeg());
