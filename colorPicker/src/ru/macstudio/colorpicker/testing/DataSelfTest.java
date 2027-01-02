@@ -3,6 +3,8 @@ package ru.macstudio.colorpicker.testing;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
+import ru.macstudio.colorpicker.data.asset.PropertiesStandControlsMetricsSource;
 import ru.macstudio.colorpicker.data.asset.StandBinParser;
 import ru.macstudio.colorpicker.data.defaults.JsonDefaultColorSchemeSource;
 import ru.macstudio.colorpicker.data.json.ColorJsonMapper;
@@ -24,6 +27,7 @@ import ru.macstudio.colorpicker.data.storage.OutputPathResolver;
 import ru.macstudio.colorpicker.data.storage.PreferencesDockStateRepository;
 import ru.macstudio.colorpicker.data.storage.PreferencesThemeRepository;
 import ru.macstudio.colorpicker.data.theme.PropertiesThemeSource;
+import ru.macstudio.colorpicker.domain.exception.StandControlsMetricsException;
 import ru.macstudio.colorpicker.domain.exception.StandGeometryException;
 import ru.macstudio.colorpicker.domain.exception.StorageException;
 import ru.macstudio.colorpicker.domain.exception.ThemeException;
@@ -32,6 +36,7 @@ import ru.macstudio.colorpicker.domain.model.Assignment;
 import ru.macstudio.colorpicker.domain.model.ColorState;
 import ru.macstudio.colorpicker.domain.model.DockState;
 import ru.macstudio.colorpicker.domain.model.MainColorRole;
+import ru.macstudio.colorpicker.domain.model.StandControlsMetrics;
 import ru.macstudio.colorpicker.domain.model.StandGeometry;
 import ru.macstudio.colorpicker.domain.model.StandLighting;
 import ru.macstudio.colorpicker.domain.model.ThemeCatalogModel;
@@ -71,6 +76,8 @@ public final class DataSelfTest extends TestSuite {
                 this::testThemeResourcesAndRepository);
         test("default color scheme resource: icon roles/cycle parsed, missing resource empty, palette resolves presets",
                 this::testDefaultColorSchemeSource);
+        test("stand controls metrics resource: classpath parsed equals defaults, validation, missing/broken errors",
+                this::testStandControlsMetricsResource);
     }
 
     private void testDefaultColorSchemeSource() {
@@ -1222,6 +1229,150 @@ public final class DataSelfTest extends TestSuite {
         check(SpaceMouseReportParser.supportedDevice(0x046D, 1, 8), "legacy Logitech supported");
         check(!SpaceMouseReportParser.supportedDevice(0x256F, 0xFFFFFF00, 0), "other receiver collection ignored");
         check(!SpaceMouseReportParser.supportedDevice(0x1234, 1, 8), "other vendor ignored");
+    }
+
+    private void testStandControlsMetricsResource() throws IOException {
+        String resourceText;
+        try (InputStream in = DataSelfTest.class.getResourceAsStream("/assets/stand_controls.properties")) {
+            check(in != null, "assets/stand_controls.properties present in classpath");
+            resourceText = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        StandControlsMetrics defaults = StandControlsMetrics.defaults();
+        StandControlsMetrics loaded = new PropertiesStandControlsMetricsSource().load();
+        eq(defaults, loaded, "resource values equal StandControlsMetrics.defaults()");
+        eq(44, loaded.buttonDiameter(), "buttonDiameter 44");
+        eq(10, loaded.buttonGap(), "buttonGap 10");
+        eq(6, loaded.panelPadding(), "panelPadding 6");
+        eq(8, loaded.shadowMargin(), "shadowMargin 8");
+        eq(8, loaded.edgeMargin(), "edgeMargin 8");
+        eq(8, loaded.modelOverlapAllowance(), "modelOverlapAllowance 8");
+        eq(4, loaded.hysteresisGap(), "hysteresisGap 4");
+        eq(480, loaded.panelPreferredWidth(), "panelPreferredWidth 480");
+        eq(420, loaded.panelPreferredHeight(), "panelPreferredHeight 420");
+        eq(490, loaded.panelMinWidth(), "panelMinWidth 490");
+        eq(466, loaded.panelMinHeight(), "panelMinHeight 466");
+        eq(10, loaded.hudMarginX(), "hudMarginX 10");
+        eq(10, loaded.hudMarginBottom(), "hudMarginBottom 10");
+        eq(0.1f, loaded.hudMinFrameMs(), "hudMinFrameMs 0.1");
+        eq(14, loaded.blurRadius(), "blurRadius 14");
+        eq(2, loaded.shadowOffset(), "shadowOffset 2");
+        eq(6, loaded.shadowBlur(), "shadowBlur 6");
+        eq(28f, loaded.capsuleRadius(), "capsuleRadius 28");
+        eq(12f, loaded.lensWidth(), "lensWidth 12");
+        eq(2.2f, loaded.lensShift(), "lensShift 2.2");
+        eq(0.8f, loaded.chromaShift(), "chromaShift 0.8");
+        eq(0.55f, loaded.edgeFactor(), "edgeFactor 0.55");
+        eq(1.1f, loaded.borderWidth(), "borderWidth 1.1");
+        eq(0.65f, loaded.borderStrength(), "borderStrength 0.65");
+        eq(0.08f, loaded.iconStroke(), "iconStroke 0.08");
+        eq(2.6f, loaded.activeRingInset(), "activeRingInset 2.6");
+        eq(2.4f, loaded.focusRingOffset(), "focusRingOffset 2.4");
+        eq(150, loaded.tintAlpha(), "tintAlpha 150");
+        eq(215, loaded.borderAlpha(), "borderAlpha 215");
+        eq(240, loaded.iconAlpha(), "iconAlpha 240");
+        eq(0x73000000, loaded.shadowArgb(), "shadowArgb 0x73000000");
+
+        Path missingDir = Files.createTempDirectory("cp-controls-missing-");
+        try (URLClassLoader isolated = new URLClassLoader(new URL[]{missingDir.toUri().toURL()}, null)) {
+            boolean missingThrown = false;
+            try {
+                new PropertiesStandControlsMetricsSource(isolated).load();
+            } catch (StandControlsMetricsException ex) {
+                missingThrown = ex.getMessage().contains("не найден")
+                        && ex.getMessage().contains("stand_controls.properties");
+            }
+            check(missingThrown, "missing resource gives clear StandControlsMetricsException");
+            StandControlsMetrics fallback = StandControlsMetrics.defaults();
+            eq(loaded, fallback, "fallback defaults after load error match resource");
+        } finally {
+            deleteControlsFixture(missingDir);
+        }
+
+        Path partialDir = Files.createTempDirectory("cp-controls-partial-");
+        try {
+            writeControlsResource(partialDir, "buttonDiameter=44\n");
+            try (URLClassLoader isolated = new URLClassLoader(new URL[]{partialDir.toUri().toURL()}, null)) {
+                boolean partialThrown = false;
+                try {
+                    new PropertiesStandControlsMetricsSource(isolated).load();
+                } catch (StandControlsMetricsException ex) {
+                    partialThrown = ex.getMessage().contains("отсутствует обязательный ключ")
+                            && ex.getMessage().contains("buttonGap");
+                }
+                check(partialThrown, "missing key in resource gives clear error");
+            }
+        } finally {
+            deleteControlsFixture(partialDir);
+        }
+
+        Path badIntDir = Files.createTempDirectory("cp-controls-badint-");
+        try {
+            writeControlsResource(badIntDir,
+                    resourceText.replace("buttonDiameter=44", "buttonDiameter=abc"));
+            try (URLClassLoader isolated = new URLClassLoader(new URL[]{badIntDir.toUri().toURL()}, null)) {
+                boolean badIntThrown = false;
+                try {
+                    new PropertiesStandControlsMetricsSource(isolated).load();
+                } catch (StandControlsMetricsException ex) {
+                    badIntThrown = ex.getMessage().contains("buttonDiameter")
+                            && ex.getMessage().contains("целым числом");
+                }
+                check(badIntThrown, "non-numeric key gives clear error");
+            }
+        } finally {
+            deleteControlsFixture(badIntDir);
+        }
+
+        Path badRangeDir = Files.createTempDirectory("cp-controls-range-");
+        try {
+            writeControlsResource(badRangeDir,
+                    resourceText.replace("buttonDiameter=44", "buttonDiameter=0"));
+            try (URLClassLoader isolated = new URLClassLoader(new URL[]{badRangeDir.toUri().toURL()}, null)) {
+                boolean rangeThrown = false;
+                try {
+                    new PropertiesStandControlsMetricsSource(isolated).load();
+                } catch (StandControlsMetricsException ex) {
+                    rangeThrown = ex.getMessage().contains("buttonDiameter")
+                            && ex.getMessage().contains("вне диапазона");
+                }
+                check(rangeThrown, "out-of-range model value rejected through adapter");
+            }
+        } finally {
+            deleteControlsFixture(badRangeDir);
+        }
+
+        Path badArgbDir = Files.createTempDirectory("cp-controls-argb-");
+        try {
+            writeControlsResource(badArgbDir,
+                    resourceText.replace("shadowArgb=0x73000000", "shadowArgb=zzz"));
+            try (URLClassLoader isolated = new URLClassLoader(new URL[]{badArgbDir.toUri().toURL()}, null)) {
+                boolean argbThrown = false;
+                try {
+                    new PropertiesStandControlsMetricsSource(isolated).load();
+                } catch (StandControlsMetricsException ex) {
+                    argbThrown = ex.getMessage().contains("shadowArgb")
+                            && ex.getMessage().contains("ARGB");
+                }
+                check(argbThrown, "broken ARGB key gives clear error");
+            }
+        } finally {
+            deleteControlsFixture(badArgbDir);
+        }
+    }
+
+    private static void writeControlsResource(Path dir, String content) throws IOException {
+        Path assets = Files.createDirectories(dir.resolve("assets"));
+        Files.writeString(assets.resolve("stand_controls.properties"), content, StandardCharsets.UTF_8);
+    }
+
+    private static void deleteControlsFixture(Path dir) {
+        try {
+            Path assets = dir.resolve("assets");
+            Files.deleteIfExists(assets.resolve("stand_controls.properties"));
+            Files.deleteIfExists(assets);
+            Files.deleteIfExists(dir);
+        } catch (IOException ignored) {
+        }
     }
 
     private static void putInt16(byte[] data, int offset, int value) {
