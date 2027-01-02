@@ -2972,6 +2972,28 @@ public final class PresentationSelfTest extends TestSuite {
         commands.clear();
         panel.update((ColorPickerViewModel) null);
         eq(0, commands.size(), "update(null) sends nothing");
+
+        String panelSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
+                "colorpicker", "presentation", "view", "StandRenderPanel.java"), StandardCharsets.UTF_8);
+        int addNotifyAt = panelSource.indexOf("public void addNotify()");
+        int addNotifyEnd = panelSource.indexOf("public String getToolTipText", addNotifyAt);
+        check(addNotifyAt > 0 && addNotifyEnd > addNotifyAt, "addNotify hook found in panel source");
+        String addNotifyBlock = panelSource.substring(addNotifyAt, addNotifyEnd);
+        check(addNotifyBlock.contains("SetUiStyle.fromUiTheme()")
+                        && addNotifyBlock.contains("requestResize()")
+                        && addNotifyBlock.contains("SetUiDocked"),
+                "addNotify sends initial UI style, layout via requestResize and docked state");
+        int styleSendAt = addNotifyBlock.indexOf("SetUiStyle.fromUiTheme()");
+        int engineStartAt = addNotifyBlock.indexOf("engine.start()");
+        check(styleSendAt >= 0 && engineStartAt > styleSendAt,
+                "startup UI commands queued before GL thread start so first frame already has panel/theme");
+        check(panelSource.contains("controls.viewResized(getWidth(), getHeight())"),
+                "requestResize delegates size changes to controls.viewResized");
+        int applyThemeAt = panelSource.indexOf("public void applyTheme(SceneTheme theme)");
+        int applyThemeEnd = panelSource.indexOf("public StandRenderEngine engine()", applyThemeAt);
+        String applyThemeBlock = panelSource.substring(applyThemeAt, applyThemeEnd);
+        check(applyThemeBlock.contains("SetTheme") && applyThemeBlock.contains("SetUiStyle.fromUiTheme()"),
+                "applyTheme sends SetTheme and SetUiStyle through send()");
     }
 
     private static <T extends StandCommand> int countCommands(List<StandCommand> commands, Class<T> type) {
@@ -3023,6 +3045,11 @@ public final class PresentationSelfTest extends TestSuite {
             viewField = false;
         }
         check(!viewField, "StandDockHost no longer holds view wrapper field");
+        String hostSource = Files.readString(Path.of(System.getProperty("user.dir"), "src", "ru", "macstudio",
+                "colorpicker", "presentation", "view", "StandDockHost.java"), StandardCharsets.UTF_8);
+        check(!hostSource.contains("OverlayLayout"), "StandDockHost source has no OverlayLayout");
+        check(!hostSource.contains("view.add") && !hostSource.contains("add(view"),
+                "StandDockHost source has no view wrapper usage");
         StandRenderPanel panel = host.renderPanel();
         panel.setSize(600, 500);
         host.setSize(600, 500);
