@@ -1231,3 +1231,52 @@ dispose, закрытие главного окна вызывает dispose в�
 ## Тестовый режим --test без вспышек окон карточек (02.01.2027)
 
 - **BUG-MAC-UI-13 (P1, во время `--test` поверх приложений на доли секунды вспыхивают настоящие окна карточек и переключают полноэкранное видео/IDE).** Видео-свидетельство пользователя: `/Users/alex/Desktop/Запись экрана 2027-01-02 в 06.24.57.mov` (77,8 с, покадровый разбор): ~29,5–29,8 с — «Палитра проекта», «Цвет», «Назначение цветов окнам 1–44»; ~31,4–31,9 с — «Цвет» (31,4) и «Назначение…» (31,8); ~70,5–71,0 с — «Цвет» (70,5) и «Назначение…» (70,8); ~72,7–73,2 с — «Палитра проекта» с цветами (72,7) и «Назначение…» (73,1). Причина: `java -jar color-picker.jar --test` заявляет «headless, no GUI» (`SelfTest`/`CliRunner`), но `java.awt.headless=true` нигде не выставлялся; `PresentationSelfTest` создаёт реальные `CardWindowsHost`/`CardWindowHost` с `owner=null` и вызывает `setOpen(true)`/`toggle...`, а `CardWindowHost.ensureWindow()` при `GraphicsEnvironment.isHeadless()==false` создаёт немодальный `JDialog(null, title, false)`, центрирует по экрану и делает `setVisible(true)` — окна реально показываются и забирают активацию у полноэкранного Chrome с видео. **Фикс:** `ColorPickerApp.main` разбирает `CliOptions` первым до любых apple-свойств/иконки/сервисов; при `options.test()` вызывает `SelfTest.enableHeadlessMode()` (`java.awt.headless=true`, `apple.awt.UIElement=true`) и пропускает `apple.eawt.quitStrategy`, `apple.awt.application.name` и `prepareMacDockIcon` (процесс не появляется в Dock/Space); `SelfTest.run()` и ветка `--test` в `CliRunner.run()` выставляют те же свойства до первого AWT/Swing-вызова; в остальных режимах (`GUI`, `--stand-poster`, `--spacemouse-probe`, `--example`, `--help`) поведение не изменено. `CardWindowHost` в headless возвращает `null` из `ensureWindow()`, сохраняя `windowInitialized=true`; в GUI окно по-прежнему создаётся лениво при первом открытии (`BUG-MAC-UI-08` не затронут). **Проверки:** `testCardWindowHost` и `testCardWindowsHostExtraction` проверяют `GraphicsEnvironment.isHeadless()==true`, `isWindowInitialized()==true` после первого открытия, события open/close и `Window.getWindows().length==0` после нескольких открытий/закрытий; новый тест `testHeadlessModeNoWindows` в конце `PresentationSelfTest` проверяет отсутствие окон после всех тестов и при открытии трёх окон карточек; `./build.sh` → Built; `./run_colorPicker.sh --test` → `SELF-TEST RESULT: PASS (158/158 tests)`, код 0; `--stand-poster` WB → `Color check: 48/48 OK`, `White clip check: OK`. Закрыт.
+
+
+## Правки GL-панели кнопок 3D и живого ресайза окна (02.01.2027)
+
+Видео пользователя `/Users/alex/Desktop/Запись экрана 2027-01-02 в 08.18.10.mov` (25,6 с, 60 к/с):
+на 10,2–10,8 с и 12,0 с сужение по ширине, 14,0–14,6 с расширение, 16,1–16,7 с сжатие по высоте,
+18–20 с серия ресайзов; кадры извлечены через ffmpeg в `/tmp/.../kilo/bugs` (анализ покадрово).
+
+- **BUG-GL-02 (P1, кнопки «Влево/Вправо» вращали модель в противоположные стороны).** Пользователь:
+  нажатие «Влево» вращает модель вправо, «Вправо» — влево. Причина: `StandRenderEngine` трактовал
+  `clockwise=true` как отрицательный `yawWorld` (`-AUTO_SPEED_DEG`/`-STEP_DEG`), а `StandOrbitPose`
+  и тест `testStandDragDirection` устанавливают, что положительный yaw двигает переднюю грань +X
+  вправо на экране; при этом UI (`StandRenderViewState.commandFor`, шейдер активной стрелки)
+  отправляет «Влево» `SetDirection(false)`, «Вправо» — `SetDirection(true)`. **Фикс:** знаки движка
+  инвертированы: `clockwise=true` → `+AUTO_SPEED_DEG`/`+STEP_DEG` (модель вправо, активна правая
+  стрелка), `false` → отрицательные (влево). Контрактные проверки формул добавлены в
+  `testStandUiShaderContract`. Закрыт.
+- **BUG-GL-03 (P1, живой ресайз окна на macOS не обновляет 3D-кадр и панель до отпускания угла;
+  панель и 3D-вьюшка визуально растягиваются/сжимаются, перенос панели не срабатывает).** По видео:
+  при перетаскивании правого нижнего угла окно меняет размер (CGWindowList: ширина 1327→1237 и т.п.),
+  `componentResized` приходит в Swing живьём (30 событий за 1,78 с), но движок не рисует новые кадры,
+  пока курсор движется: в дампах поток `stand-render` стоит в нативном `GLFW.glfwPollEvents`, а
+  heartbeat цикла отсутствует ~2 с; `SwingUtilities` рисует старый кадр, растянутый в новые границы
+  панели, а команды `SetUiControlsLayout` лежат в очереди до остановки/отпускания. Причина:
+  штатный цикл `Lwjgl3Application` вызывает `glfwPollEvents()` в потоке GL, и на macOS библиотека
+  `glfw_async` (нужна для GLFW вне главного потока) блокируется на время живого перетаскивания угла.
+  **Фикс:** `StandRenderEngine.runLibgdx` создаёт анонимное приложение `Lwjgl3Application` с
+  переопределённым `protected void loop()` → `GlListener.runLoop()`: ручной `create()`, собственный
+  цикл 60 fps (`LockSupport.parkNanos`, `deltaSeconds` из `nanoTime`), опрос очереди команд в каждом
+  кадре без `glfwPollEvents` и без `glfwSwapBuffers` (скрытое окно LibGDX нужно только для создания
+  GL-контекста; рендер идёт в FBO). `send()` не будит LibGDX через `Gdx.app.postRunnable`; `close()`
+  ставит `closed` и join; очистка окна/рендера штатная через `cleanupWindows` → `window.dispose`.
+  **Проверено:** инструментированный прогон на macOS — за 1,78 с перетаскивания угла отрисовано 99
+  кадров всех 30 промежуточных размеров, heartbeat не прерывался; постерный CLI (`--stand-poster`)
+  корректно завершает движок (`Color check: 48/48 OK`). Закрыт.
+- **BUG-GL-04 (P3, внизу экрана показывалась диагностическая формула `Цикл: N цветов · окно N →
+  цвет[(N−1) mod M]`, а в подписи карточки назначения стоял `mod`).** Пользователю техническая
+  формула казалась неестественной для красивой программы. **Фикс:** из `StatusBarPanel` полностью
+  убрана правая сводка цикла (`showCycle`, `statusCycleLabel`, `RussianPlural`), в
+  `ColorPickerFrame` удалён вызов; подпись карточки назначения заменена на понятную «Цвета окон
+  повторяются по кругу в порядке списка»; дружелюбная плашка «Цикл: N цветов · 44 окна» в карточке
+  сохранена. Закрыт.
+- **Изменение размера панели (по просьбе пользователя):** капсула кнопок уменьшена до ~0,75 по двум
+  плоскостям — кнопки 44→33 px, gap 10→8, padding 6→5, поля/зазоры 8→6, гистерезис 4→3 (капсула
+  218×56 → 166×43); пороги ориентации стали H→V при высоте ≤537 (зазор < −6) и V→H при ≥575
+  (зазор ≥ −3), форс V при ширине <178; визуальный стиль шейдера масштабирован (`blurRadius 11`,
+  `shadowBlur 5`, `capsuleRadius 21`, `lensWidth 9`, `lensShift 1.65`, `chromaShift 0.6`,
+  `borderWidth 0.825`, `activeRingInset 1.95`, `focusRingOffset 1.8`). Значения — в
+  `assets/stand_controls.properties` и `StandControlsMetrics.defaults()`.

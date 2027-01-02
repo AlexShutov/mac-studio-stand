@@ -460,7 +460,10 @@ SwingUtilities.invokeLater(() -> {
 ## 7. Визуализация подставки
 
 Левая половина главного окна показывает 3D-рендер подставки (вкладок нет: справа от визуализации —
-таблицы цветов в `ColorPickerFrame`): LibGDX 1.14.2 (окно, GL-контекст, цикл) + прямые вызовы OpenGL через
+таблицы цветов в `ColorPickerFrame`): LibGDX 1.14.2 создаёт скрытое окно и GL-контекст, а цикл кадров
+собственный (`StandRenderEngine` переопределяет `Lwjgl3Application.loop()` и крутит `GlListener.runLoop()`
+с 60 fps через `LockSupport.parkNanos` без `glfwPollEvents`/`glfwSwapBuffers`, чтобы `glfw_async` на macOS
+не блокировал рендер во время живого ресайза окна) + прямые вызовы OpenGL через
 LWJGL 3.3.3; геометрия читается из ассета `assets/stand.bin` (формат MCS1 v1 и v2; в v2 перед CRC — блок
 освещения StandLighting: 44 позиции LED окон, 4 группы из 96 LED знаков, 96 станций ленты с касательными и
 нормалями, 48×RGB-усиления и 48 значений контраста K; id 1 — стенки, 50 — металл, 52..55 — подложки 3 мм,
@@ -538,9 +541,9 @@ NORTH с удалением из старого родителя (`buildDockedTr
   возвращается в Swing-панель через `SwingUtilities.invokeLater`.
 - Панель кнопок 3D — плавающий Liquid Glass на GL-движке: `StandControlsLayoutState` — экземплярное
   состояние с внедрёнными `StandControlsMetrics` (ресурс `assets/stand_controls.properties`), считает чистую
-  раскладку H/V с гистерезисом по высоте (по умолчанию кнопки 44 px, gap 10, padding 6, капсула 218×56,
-  shadowMargin 8, edge 8, порог H→V при зазоре <−8/высоте ≤699, возврат V→H при ≥−4/высоте ≥750,
-  форс V при ширине <234; 800×760 по политике — H; все размеры/пороги меняются ресурсом без кода), hit-test
+  раскладку H/V с гистерезисом по высоте (по умолчанию кнопки 33 px, gap 8, padding 5, капсула 166×43,
+  shadowMargin 6, edge 6, порог H→V при зазоре <−6/высоте ≤537, возврат V→H при ≥−3/высоте ≥575,
+  форс V при ширине <178; 800×760 по политике — H; все размеры/пороги меняются ресурсом без кода), hit-test
   кнопок и тексты тултипов/имён; `Layout` хранит `buttonRadius` и `shadowMargin`, статических размерных
   констант нет (только `BUTTON_COUNT`, именованные индексы `BUTTON_TOGGLE/LEFT/RIGHT/DOCK`, `NO_BUTTON`);
   `StandUiControlsState` — неизменяемый снимок (раскладка, hover/pressed/focus, docked, rotating,
@@ -558,7 +561,9 @@ NORTH с удалением из старого родителя (`buildDockedTr
   через `StandRenderPanel.send` (слушатели извещаются и при `engine==null`); кнопки
   «Остановить/Продолжить», «Влево», «Вправо», «Отстыковать/Пристыковать» превращаются в команды
   чистой логикой `StandRenderViewState.commandFor(button, StandRotationState)`: во время вращения
-  «Влево/Вправо» задают направление (`SetDirection`), в остановке — шаг 5° (`Step`); `DOCK`
+  «Влево/Вправо» задают направление (`SetDirection`), в остановке — шаг 5° (`Step`); `clockwise=true`
+  в движке — положительный yaw (модель вращается вправо, передняя грань +X уходит вправо), `false` —
+  влево, поэтому кнопки совпадают с движением и активной стрелкой; `DOCK`
   обрабатывает `StandDockHost` (`SetUiDocked`). HUD «кадр N мс» рисуется в `paintComponent` панели
   слева снизу `(10, getHeight()−10)` без Timer (`StandRenderEngine.frameTimeMs` volatile).
 - Клик по вырезу: панель шлёт `StandCommand.Pick(x, y)` → в потоке GL `StandSceneRenderer.pick` читает регион
@@ -580,9 +585,11 @@ NORTH с удалением из старого родителя (`buildDockedTr
   выбирает `MAIN(BACKLIGHT)`. Клик при вращении останавливает вращение.
 - Состояния вращения: `AUTO` (авто-вращение 9°/с, `StandRotationState.rotating=true`, направление `clockwise`)
   и `STOPPED` (остановка, `rotating=false`: кадр рисуется только по флагу `dirty` — шаг кнопкой, правка цвета,
-  клик, resize, возврат активности). Поток GL всегда идёт с частотой `foregroundFPS` без перевода LibGDX в
-  спящий `glfwWaitEvents` (флаг `dirty` вместо `setContinuousRendering(false)`), поэтому сворачивание окна и
-  возврат фокуса не могут заморозить или закрыть движок. Состояние публикуется слушателям панели и отображается
+  клик, resize, возврат активности). Поток GL всегда идёт с частотой `foregroundFPS` в собственном цикле
+  (`GlListener.runLoop`, без `glfwPollEvents`/`glfwWaitEvents`/`glfwSwapBuffers`, флаг `dirty` вместо
+  `setContinuousRendering(false)`), поэтому сворачивание окна, возврат фокуса и живое перетаскивание угла
+  окна на macOS не могут заморозить или закрыть движок; готовый кадр и `SetUiControlsLayout` обновляются
+  в каждом кадре живого ресайза. Состояние публикуется слушателям панели и отображается
   подписью кнопки переключателя. При свёрнутом окне `StandCommand.SetActive(false)` останавливает кадры;
   после разворачивания кадры и вращение возобновляются.
 - Поза камеры — неизменяемый `StandOrbitPose` (ортонормированный базис `right`/`up`/`back`, цель с панорамой

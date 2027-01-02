@@ -1303,3 +1303,49 @@ BUG-MAC-UI-13). Причина: режим `--test` заявлял «headless, n
 - **Документы:** `TESTING.md` раздел 19, `docs/BUGS.md` (BUG-MAC-UI-13), `README.md` раздел 13,
   `ARCHITECTURE.md` раздел 16, `tools/mac_check.md` («Режим --test без всплывающих окон карточек»), корневые
   `AGENTS.md`/`ПАМЯТЬ_СЕССИИ.md`. Ветка `agent/2027-01-02-test-headless-no-card-windows`.
+
+
+## 28. Доработка 02.01.2027: направление вращения, свой цикл GL-кадров при живом ресайзе, панель 0.75 и чистый статусбар
+
+Ветка `agent/2027-01-02-stand-controls-fixes` от `main`; разбор видео пользователя
+`/Users/alex/Desktop/Запись экрана 2027-01-02 в 08.18.10.mov` (25,6 с, 60 к/с; кадры извлечены ffmpeg).
+Актуальные значения ресурса ниже заменяют исторические из §25–26 (44/10/6/8/8/8/4, 218×56).
+- **BUG-GL-02 — стрелки вращения противоположны.** Движок трактовал `clockwise=true` как отрицательный
+  `yawWorld`; при этом `StandOrbitPose`/`testStandDragDirection` задают положительный yaw = передняя
+  грань +X вправо, а UI шлёт «Влево» `SetDirection(false)`, «Вправо» `SetDirection(true)`. Фикс в
+  `StandRenderEngine`: авто-вращение `yawWorld((clockwise ? AUTO_SPEED_DEG : -AUTO_SPEED_DEG) * dt)`,
+  шаг `yawWorld(step.clockwise() ? STEP_DEG : -STEP_DEG)` (`true` — вправо/положительный yaw, `false` —
+  влево). Активная стрелка шейдера и направление совпадают; контрактные проверки формул добавлены в
+  `testStandUiShaderContract`.
+- **BUG-GL-03 — живой ресайз окна на macOS замораживал 3D-кадр и панель до отпускания угла.** Причина:
+  штатный цикл `Lwjgl3Application` вызывает `glfwPollEvents()` в потоке GL, а `glfw_async` (нужна для
+  GLFW вне главного потока) блокируется на время перетаскивания угла: `componentResized` приходит
+  в Swing живьём (30 событий за 1,78 с), но команды `Resize`/`SetUiControlsLayout` копятся в очереди,
+  старый кадр растягивается в новых границах панели, панель не переезжает/не меняет ориентацию до
+  отпускания. Фикс: в `StandRenderEngine.runLibgdx` анонимное приложение `Lwjgl3Application` с
+  переопределённым `protected void loop()` → `GlListener.runLoop()`: ручной `create()`, свой цикл 60 fps
+  (`LockSupport.parkNanos`, `deltaSeconds` из `nanoTime`), опрос очереди в каждом кадре без
+  `glfwPollEvents`/`glfwSwapBuffers` (скрытое окно LibGDX — только для GL-контекста; рендер в FBO).
+  `send()` без `Gdx.app.postRunnable`; `close()` ставит `closed` и join; очистка окна/рендера штатная
+  через `cleanupWindows` → `window.dispose`. Проверено инструментированным прогоном: за 1,78 с
+  перетаскивания угла отрисовано 99 кадров всех 30 промежуточных размеров, heartbeat непрерывен; до
+  фикса поток GL стоял в `glfwPollEvents` и обработал очередь только после остановки/отпускания.
+- **Масштаб панели ~0.75 по обеим плоскостям.** `assets/stand_controls.properties` и
+  `StandControlsMetrics.defaults()`: `buttonDiameter=33`, `buttonGap=8`, `panelPadding=5`,
+  `shadowMargin=6`, `edgeMargin=6`, `modelOverlapAllowance=6`, `hysteresisGap=3` (капсула 166×43 вместо
+  218×56: 0,76×0,77); порог H→V при высоте ≤537 (зазор < −6), V→H при ≥575 (зазор ≥ −3), форс V при
+  ширине <178. Стиль шейдера: `blurRadius=11`, `shadowBlur=5`, `capsuleRadius=21`, `lensWidth=9`,
+  `lensShift=1.65`, `chromaShift=0.6`, `borderWidth=0.825`, `activeRingInset=1.95`,
+  `focusRingOffset=1.8` (`shadowOffset=2`, `edgeFactor/borderStrength/iconStroke` — прежние доли).
+  Обновлены `DataSelfTest.testStandControlsMetricsResource`, геометрия/пороги/радиус hit-test в
+  `PresentationSelfTest.testStandControlsLayoutState` и порог в `testStandControlsInput`.
+- **BUG-GL-04 — диагностическая формула цикла внизу экрана.** Из `StatusBarPanel` удалены
+  `showCycle`/`statusCycleLabel`/`RussianPlural` (справа внизу нет `окно N → цвет[(N−1) mod M]`),
+  вызов убран из `ColorPickerFrame`; подпись карточки назначения заменена на «Цвета окон повторяются
+  по кругу в порядке списка»; дружелюбная плашка «Цикл: N цветов · 44 окна» в карточке сохранена.
+  В тестах темы убраны вызовы `showCycle` и проверка второго компонента статусной строки.
+- **Проверки:** `./build.sh` → Built; `./run_colorPicker.sh --test` (или `java -Djava.awt.headless=true
+  -jar color-picker.jar --test`) → `SELF-TEST RESULT: PASS (158/158 tests)` (число проверок не менялось,
+  расширен `testStandUiShaderContract`); `--stand-poster ... --ui-controls H --theme wildberries` →
+  `Color check: 48/48 OK`. Документы: `TESTING.md` §20, `docs/BUGS.md` (BUG-GL-02..04), `README.md`
+  раздел 14 и §12, `ARCHITECTURE.md` §7, `tools/mac_check.md`, корневые `AGENTS.md`/`ПАМЯТЬ_СЕССИИ.md`.

@@ -894,3 +894,41 @@ GUI-смоук Windows после фикса (реальный `color-picker.jar
   (24 Domain, 17 Data, 111 Presentation, 6 ArchitectureGuard), код 0; `--stand-poster` WB →
   `Color check: 48/48 OK`, `White clip check: OK`. Ручной пункт macOS — `tools/mac_check.md` раздел
   «Режим --test без всплывающих окон карточек».
+
+
+## 20. Правки GL-панели кнопок и живого ресайза (02.01.2027)
+
+- **Направление вращения (BUG-GL-02):** в `StandRenderEngine` знак `clockwise` приведён к смыслу UI:
+  авто-вращение `yawWorld((clockwise ? AUTO_SPEED_DEG : -AUTO_SPEED_DEG) * dt)` и шаг
+  `yawWorld(step.clockwise() ? STEP_DEG : -STEP_DEG)`; кнопка «Влево» шлёт `clockwise=false`
+  (отрицательный yaw → передняя грань +X уходит влево), «Вправо» — `true` (вправо). В
+  `testStandUiShaderContract` добавлены контрактные проверки обеих формул (совместно с
+  `testStandDragDirection`: положительный yaw двигает +X вправо, и `testStandControlsInput`: кнопки
+  шлют `SetDirection(false/true)`).
+- **Живой ресайз на macOS (BUG-GL-03):** `StandRenderEngine.runLibgdx` создаёт анонимное приложение
+  `Lwjgl3Application` с переопределённым `loop()` → `GlListener.runLoop()`: ручной `create()`, цикл
+  60 fps (`LockSupport.parkNanos`, `deltaSeconds` из `nanoTime`), опрос команд в каждом кадре без
+  `glfwPollEvents`/`glfwSwapBuffers`. `send()` больше не будит LibGDX через `Gdx.app.postRunnable`,
+  `close()` ставит `closed` и join; очистка окна/рендерера остаётся штатной (`cleanupWindows` →
+  `window.dispose`). Проверка контракта в `testStandUiShaderContract`: наличие `protected void loop()`,
+  `glListener.runLoop()`, `LockSupport.parkNanos` и отсутствие `glfwPollEvents` в исходнике движка.
+  Эмпирическая проверка на macOS (инструментированный прогон с отдельными Preferences/`--out`):
+  во время перетаскивания угла окна 1,78 с пришло 30 `componentResized`, движок отрисовал 99 кадров
+  всех 30 промежуточных размеров и heartbeat цикла шёл непрерывно; до фикса поток GL был заблокирован
+  в `glfwPollEvents` 1,78 с и обработал очередь 99 команд только после остановки/отпускания.
+- **Масштаб панели 0,75 (метрики):** значения `assets/stand_controls.properties` и
+  `StandControlsMetrics.defaults()`: `buttonDiameter=33`, `buttonGap=8`, `panelPadding=5`,
+  `shadowMargin=6`, `edgeMargin=6`, `modelOverlapAllowance=6`, `hysteresisGap=3` (капсула 166×43,
+  порог H→V при высоте ≤537, V→H при ≥575, форс V при ширине <178); стиль `blurRadius=11`,
+  `shadowBlur=5`, `capsuleRadius=21`, `lensWidth=9`, `lensShift=1.65`, `chromaShift=0.6`,
+  `borderWidth=0.825`, `activeRingInset=1.95`, `focusRingOffset=1.8` (`shadowOffset=2`, альфы и
+  `edgeFactor/borderStrength/iconStroke` — прежние доли). Обновлены ожидания
+  `DataSelfTest.testStandControlsMetricsResource` и геометрия/пороги/hit-радиус в
+  `PresentationSelfTest.testStandControlsLayoutState`.
+- **Статусная строка (BUG-GL-04):** `StatusBarPanel.showCycle`/поля цикла удалены (справа внизу
+  больше нет формулы `(N−1) mod M`); `ColorPickerFrame` не вызывает `showCycle`; подпись карточки
+  назначения — «Цвета окон повторяются по кругу в порядке списка»; плашка цикла в карточке осталась.
+  В тестах темы убраны вызовы `showCycle` и проверки второго компонента статусной строки.
+- **Итог:** `./build.sh` → Built; `java -Djava.awt.headless=true -jar color-picker.jar --test` →
+  `SELF-TEST RESULT: PASS (158/158 tests)`; `--stand-poster ... --ui-controls H --theme wildberries`
+  → `Color check: 48/48 OK`; ветка `agent/2027-01-02-stand-controls-fixes`.
