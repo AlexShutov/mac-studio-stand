@@ -1,12 +1,14 @@
 package ru.macstudio.colorpicker.presentation.controller;
 
 import ru.macstudio.colorpicker.presentation.theme.SceneTheme;
+import ru.macstudio.colorpicker.presentation.theme.UiTheme;
 
 /** Команда движку визуализации (потокобезопасно передаётся через StandRenderEngine.send). */
 public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Resume, StandCommand.SetDirection,
         StandCommand.Step, StandCommand.Orbit, StandCommand.Manipulate, StandCommand.ResetView, StandCommand.Resize,
         StandCommand.SetActive, StandCommand.SetPalette, StandCommand.SetTheme, StandCommand.Pick,
-        StandCommand.Snapshot {
+        StandCommand.Snapshot, StandCommand.SetUiControlsLayout, StandCommand.SetUiPointer,
+        StandCommand.SetUiDocked, StandCommand.SetUiStyle {
 
     record Stop() implements StandCommand {
     }
@@ -57,5 +59,31 @@ public sealed interface StandCommand permits StandCommand.Stop, StandCommand.Res
 
     /** Остановить, поставить позу и выдать кадр вместе с буфером id (для --stand-poster). */
     record Snapshot(StandOrbitPose pose) implements StandCommand {
+    }
+
+    /** Раскладка GL-панели кнопок в логических координатах вьюшки. */
+    record SetUiControlsLayout(StandControlsLayoutState.Layout layout) implements StandCommand {
+    }
+
+    /** Указатель на кнопках GL-панели: индексы hover/pressed/focus (0..3 или −1). */
+    record SetUiPointer(int hover, int pressed, int focus) implements StandCommand {
+    }
+
+    /** Пристыковка панели визуализации: меняет тултип/имя кнопки dock. */
+    record SetUiDocked(boolean docked) implements StandCommand {
+    }
+
+    /** Стиль GL-панели — токены темы в ARGB (tint, accent, border, icon, shadow). */
+    record SetUiStyle(int tintArgb, int accentArgb, int borderArgb, int iconArgb, int shadowArgb)
+            implements StandCommand {
+        /** Один маппинг токенов UiTheme для GUI и постера (Color → ARGB через getRGB()). */
+        public static SetUiStyle fromUiTheme() {
+            return new SetUiStyle(
+                    UiTheme.alpha(UiTheme.surfaceRaised(), 150).getRGB(),
+                    UiTheme.coral().getRGB(),
+                    UiTheme.alpha(UiTheme.borderLight(), 215).getRGB(),
+                    UiTheme.alpha(UiTheme.text(), 240).getRGB(),
+                    0x73000000);
+        }
     }
 }
