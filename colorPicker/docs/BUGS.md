@@ -1193,3 +1193,14 @@ dispose, закрытие главного окна вызывает dispose в�
   `testSelectedClearButtonTrashPinnedTopRight` (проверяет плоскую иерархию, прижатие к правому верхнему
   углу на всех уровнях 0→5, отсутствие ухода вниз/в тело), обновлён `testSelectedColorsHeaderLayout`.
   Итог `PASS (150/150)`. Закрыт.
+
+## Равные малые отступы кнопки-мусорки справа и сверху (02.01.2027)
+
+- **BUG-MAC-UI-12 (P3, у кнопки-мусорки справа был большой отступ 14 px, а сверху почти нет).**
+  Кнопка позиционировалась как `container.x2 - SIDE_PADDING(14) - buttonW` и `topPaddingAt(level)`
+  (2–10 px), поэтому правый отступ вдвое больше верхнего. **Фикс:** константа
+  `BUTTON_CORNER_PADDING = SIDE_PADDING / 2` (7 px), кнопка ставится в
+  `pos (container.x2-BUTTON_CORNER_PADDING-buttonW) BUTTON_CORNER_PADDING` — равные небольшие отступы
+  сверху и справа независимо от ступени деградации. Тест `testSelectedClearButtonTrashPinnedTopRight`
+  проверяет равенство отступов (±1 px), диапазон 5..8 px и отсутствие вертикального смещения при
+  скрытии заголовка. Итог `PASS (150/150)`. Закрыт.
