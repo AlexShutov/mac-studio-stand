@@ -28,6 +28,8 @@ public final class StandTargets {
     public int bloomTexD;
     public int finalFbo;
     public int finalTex;
+    public int postFbo;
+    public int postTex;
     public int idFbo;
     public int idTex;
     public int idDepth;
@@ -91,6 +93,8 @@ public final class StandTargets {
         bloomFboD = makeColorFbo(bloomTexD, "bloomD");
         finalTex = makeTexture(width, height, GL11.GL_RGBA8, GL11.GL_NEAREST);
         finalFbo = makeColorFbo(finalTex, "final");
+        postTex = makeTexture(width, height, GL11.GL_RGBA8, GL11.GL_NEAREST);
+        postFbo = makeColorFbo(postTex, "post");
 
         idTex = makeTexture(width, height, GL11.GL_RGBA8, GL11.GL_NEAREST);
         idFbo = GL30.glGenFramebuffers();
@@ -161,6 +165,7 @@ public final class StandTargets {
         GL30.glDeleteFramebuffers(bloomFboC);
         GL30.glDeleteFramebuffers(bloomFboD);
         GL30.glDeleteFramebuffers(finalFbo);
+        GL30.glDeleteFramebuffers(postFbo);
         GL30.glDeleteFramebuffers(idFbo);
         GL30.glDeleteRenderbuffers(sceneMsColor);
         GL30.glDeleteRenderbuffers(sceneMsDepth);
@@ -171,7 +176,10 @@ public final class StandTargets {
         GL11.glDeleteTextures(bloomTexC);
         GL11.glDeleteTextures(bloomTexD);
         GL11.glDeleteTextures(finalTex);
+        GL11.glDeleteTextures(postTex);
         GL11.glDeleteTextures(idTex);
         sceneMsFbo = 0;
+        postFbo = 0;
+        postTex = 0;
     }
 }
