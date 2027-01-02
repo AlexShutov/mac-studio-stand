@@ -81,7 +81,7 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
         title = new JLabel("Назначение цветов окнам 1–44");
         title.setFont(UiTheme.font(Font.BOLD, 15));
         title.setForeground(UiTheme.text());
-        assignmentSubtitle = new JLabel("Цвета назначаются по кругу: окно N получает цвет с индексом (N − 1) mod M");
+        assignmentSubtitle = new JLabel("Цвета окон повторяются по кругу в порядке списка");
         assignmentSubtitle.setFont(UiTheme.font(Font.PLAIN, 12));
         assignmentSubtitle.setForeground(UiTheme.textMuted());
         titles.add(title);
@@ -562,8 +562,7 @@ public final class AssignmentCard extends CardPanel implements ThemeAware, Compr
             assignmentSubtitle.setText("Список пуст → цвет роли «Нижняя подсветка» для всех 44 окон");
         } else {
             cyclePill.set("Цикл: " + m + " " + RussianPlural.colorsWord(m) + " · 44 окна", UiTheme::cyan, UiTheme::ice);
-            assignmentSubtitle.setText("Цвета назначаются по кругу: окно N получает цвет с индексом (N − 1) mod " + m
-                    + " (порядок — как в списке)");
+            assignmentSubtitle.setText("Цвета окон повторяются по кругу в порядке списка");
         }
     }
 
