@@ -103,6 +103,7 @@ import ru.macstudio.colorpicker.presentation.render.StandSceneRenderer;
 import ru.macstudio.colorpicker.presentation.render.StandShaders;
 import ru.macstudio.colorpicker.presentation.controller.StandRotationState;
 import ru.macstudio.colorpicker.presentation.controller.StandTonemap;
+import ru.macstudio.colorpicker.presentation.controller.StandUiControlsState;
 import ru.macstudio.colorpicker.presentation.controller.StatusMessage;
 import ru.macstudio.colorpicker.presentation.controller.StandCommand;
 import ru.macstudio.colorpicker.presentation.controller.ThemeController;
@@ -309,6 +310,8 @@ public final class PresentationSelfTest extends TestSuite {
                 this::testFreshDefaultsMatchIconScheme);
         test("stand controls layout: constants, H/V rects/centers, hysteresis thresholds, sweep, hit-test, texts",
                 this::testStandControlsLayoutState);
+        test("stand ui commands: records instanceof StandCommand, SetUiStyle.fromUiTheme tokens/shadow, state immutable",
+                this::testStandUiCommandsAndStyle);
         test("stand controls: bar fits minimum view width 490 with all buttons clickable/tooltipped", this::testStandControlsBarFitsMinimumView);
         test("WindowLayoutOrchestrator: docked content height puts header above left pane only, right tables start at top", this::testDockedContentHeight);
         test("StandDockHost: restored window position is kept only when its corner lies on a connected screen", this::testDockWindowVisible);
@@ -2914,6 +2917,77 @@ public final class PresentationSelfTest extends TestSuite {
                 "width 234 fits capsule with margins");
         Layout forcedNarrow = StandControlsLayoutState.layoutFor(Orientation.VERTICAL, 233, 840);
         eq(169, forcedNarrow.capsuleX(), "narrow V capsule x=233-64=169");
+    }
+
+    private void testStandUiCommandsAndStyle() {
+        Layout layout = StandControlsLayoutState.layoutFor(Orientation.HORIZONTAL, 800, 840);
+        StandCommand.SetUiControlsLayout setLayout = new StandCommand.SetUiControlsLayout(layout);
+        check(setLayout instanceof StandCommand, "SetUiControlsLayout is a StandCommand");
+        eq(layout, setLayout.layout(), "SetUiControlsLayout carries layout");
+        StandCommand.SetUiPointer pointer = new StandCommand.SetUiPointer(1, 2, 3);
+        check(pointer instanceof StandCommand, "SetUiPointer is a StandCommand");
+        eq(1, pointer.hover(), "pointer hover");
+        eq(2, pointer.pressed(), "pointer pressed");
+        eq(3, pointer.focus(), "pointer focus");
+        StandCommand.SetUiDocked docked = new StandCommand.SetUiDocked(false);
+        check(docked instanceof StandCommand, "SetUiDocked is a StandCommand");
+        eq(false, docked.docked(), "SetUiDocked carries flag");
+        StandCommand.SetUiStyle style = StandCommand.SetUiStyle.fromUiTheme();
+        check(style instanceof StandCommand, "SetUiStyle is a StandCommand");
+        eq(UiTheme.alpha(UiTheme.surfaceRaised(), 150).getRGB(), style.tintArgb(),
+                "tint ARGB = surfaceRaised alpha 150");
+        eq(UiTheme.coral().getRGB(), style.accentArgb(), "accent ARGB = coral");
+        eq(UiTheme.alpha(UiTheme.borderLight(), 215).getRGB(), style.borderArgb(),
+                "border ARGB = borderLight alpha 215");
+        eq(UiTheme.alpha(UiTheme.text(), 240).getRGB(), style.iconArgb(), "icon ARGB = text alpha 240");
+        eq(0x73000000, style.shadowArgb(), "shadow ARGB = black alpha 115");
+        eq(150, (style.tintArgb() >>> 24) & 0xFF, "tint alpha byte 150");
+        eq(215, (style.borderArgb() >>> 24) & 0xFF, "border alpha byte 215");
+        eq(240, (style.iconArgb() >>> 24) & 0xFF, "icon alpha byte 240");
+        check(StandCommand.SetUiStyle.class.isRecord(), "SetUiStyle is a record");
+
+        int[] bx = {10, 20, 30, 40};
+        int[] by = {11, 21, 31, 41};
+        Layout defensive = new Layout(Orientation.HORIZONTAL, 100, 100, 1, 2, 3, 4, bx, by);
+        bx[0] = 999;
+        by[0] = 999;
+        eq(10, defensive.buttonX()[0], "layout copies buttonX array on construction");
+        eq(11, defensive.buttonY()[0], "layout copies buttonY array on construction");
+        int[] returned = defensive.buttonX();
+        returned[1] = 777;
+        eq(20, defensive.buttonX()[1], "layout buttonX accessor returns defensive copy");
+
+        StandUiControlsState state = new StandUiControlsState(layout, 1, 2, 3, true, true, false,
+                style.tintArgb(), style.accentArgb(), style.borderArgb(), style.iconArgb(), style.shadowArgb());
+        check(StandUiControlsState.class.isRecord(), "StandUiControlsState is a record");
+        eq(layout, state.layout(), "state keeps layout");
+        eq(1, state.hover(), "state hover");
+        eq(2, state.pressed(), "state pressed");
+        eq(3, state.focus(), "state focus");
+        eq(true, state.docked(), "state docked");
+        eq(true, state.rotating(), "state rotating");
+        eq(false, state.clockwise(), "state clockwise");
+        eq(style.tintArgb(), state.tintArgb(), "state tint");
+        eq(style.accentArgb(), state.accentArgb(), "state accent");
+        eq(style.borderArgb(), state.borderArgb(), "state border");
+        eq(style.iconArgb(), state.iconArgb(), "state icon");
+        eq(style.shadowArgb(), state.shadowArgb(), "state shadow");
+        boolean allFinal = true;
+        for (java.lang.reflect.Field field : StandUiControlsState.class.getDeclaredFields()) {
+            allFinal &= java.lang.reflect.Modifier.isFinal(field.getModifiers());
+        }
+        check(allFinal, "StandUiControlsState fields are final");
+        standProgramSetVec4();
+    }
+
+    private static void standProgramSetVec4() {
+        try {
+            java.lang.reflect.Method m = ru.macstudio.colorpicker.presentation.render.StandProgram.class
+                    .getMethod("setVec4Array", String.class, float[].class);
+            eq(void.class, m.getReturnType(), "StandProgram.setVec4Array returns void");
+        } catch (NoSuchMethodException ex) {
+            throw new AssertionError("StandProgram.setVec4Array missing");
+        }
     }
 
     private void testStandGrabStopsRotation() {

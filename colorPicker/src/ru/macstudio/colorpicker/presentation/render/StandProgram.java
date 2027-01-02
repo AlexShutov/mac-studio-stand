@@ -54,6 +54,11 @@ public final class StandProgram {
         GL20.glUniform3fv(uniform(name), values);
     }
 
+    /** Массив vec4: length/4 элементов. */
+    public void setVec4Array(String name, float[] values) {
+        GL20.glUniform4fv(uniform(name), values);
+    }
+
     public void setMat4(String name, float[] columnMajor) {
         GL20.glUniformMatrix4fv(uniform(name), false, columnMajor);
     }
